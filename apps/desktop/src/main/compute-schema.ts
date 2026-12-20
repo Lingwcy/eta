@@ -3,8 +3,7 @@ import { COMPUTE_PROVIDERS } from "@eta/compute/types";
 import type { DesktopApplication } from "./bootstrap.ts";
 
 const Id = Schema.NonEmptyString;
-const AuthStrategy = Schema.Literals(["oauth2", "adc"]);
-const GpuVariant = Schema.Literals(["T4", "L4", "G4", "A100", "H100"]);
+const AuthStrategy = Schema.Literals(["oauth2", "adc", "token"]);
 const TpuVariant = Schema.Literals(["V5E1", "V6E1"]);
 const PluginCategory = Schema.Literals(["model-serving", "workspace", "diagnostics", "custom"]);
 const PluginParamValue = Schema.Union([Schema.String, Schema.Finite, Schema.Boolean]);
@@ -21,6 +20,10 @@ export const ComputeCommandSchemas = [
       authStrategy: Schema.optional(AuthStrategy),
       configPath: Schema.optional(Id),
       oauthConfigPath: Schema.optional(Id),
+      apiKey: Schema.optional(Id),
+      apiBaseUrl: Schema.optional(Id),
+      defaultImage: Schema.optional(Id),
+      defaultRegion: Schema.optional(Id),
     }),
   }),
   Schema.Struct({
@@ -31,6 +34,10 @@ export const ComputeCommandSchemas = [
       authStrategy: Schema.optional(AuthStrategy),
       configPath: Schema.optional(Id),
       oauthConfigPath: Schema.optional(Schema.NullOr(Schema.String)),
+      apiKey: Schema.optional(Schema.NullOr(Schema.String)),
+      apiBaseUrl: Schema.optional(Schema.NullOr(Schema.String)),
+      defaultImage: Schema.optional(Schema.NullOr(Schema.String)),
+      defaultRegion: Schema.optional(Schema.NullOr(Schema.String)),
     }),
   }),
   Schema.Struct({ type: Schema.Literal("compute-remove-account"), accountId: Id }),
@@ -56,12 +63,21 @@ export const ComputeCommandSchemas = [
     input: Schema.Struct({
       accountId: Schema.optional(Id),
       name: Schema.optional(Id),
-      gpu: Schema.optional(GpuVariant),
+      gpu: Schema.optional(Id),
       tpu: Schema.optional(TpuVariant),
+      gpuCount: Schema.optional(Schema.Int),
+      image: Schema.optional(Id),
+      diskGb: Schema.optional(Schema.Int),
+      region: Schema.optional(Id),
       highMem: Schema.optional(Schema.Boolean),
       minVramGb: Schema.optional(Schema.Finite),
       maxRetries: Schema.optional(Schema.Finite),
     }),
+  }),
+  Schema.Struct({
+    type: Schema.Literal("compute-start-session"),
+    accountId: Id,
+    sessionName: Id,
   }),
   Schema.Struct({
     type: Schema.Literal("compute-stop-session"),
@@ -191,6 +207,8 @@ export function dispatchComputeCommand(
       return application.computeCheckCostGuard(command.accountId);
     case "compute-create-session":
       return application.computeCreateSession(command.input);
+    case "compute-start-session":
+      return application.computeStartSession(command.accountId, command.sessionName);
     case "compute-stop-session":
       return application.computeStopSession(command.accountId, command.sessionName);
     case "compute-restart-kernel":

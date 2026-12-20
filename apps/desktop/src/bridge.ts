@@ -233,6 +233,7 @@ export interface DesktopBridge extends AgentBridge {
   ): Promise<ComputeSnapshot>;
   computeCheckCostGuard(accountId?: string): Promise<ComputeSnapshot>;
   computeCreateSession(input: CreateComputeSessionInput): Promise<ComputeSnapshot>;
+  computeStartSession(accountId: string, sessionName: string): Promise<ComputeSnapshot>;
   computeStopSession(accountId: string, sessionName: string): Promise<ComputeSnapshot>;
   computeRestartKernel(accountId: string, sessionName: string): Promise<ComputeSnapshot>;
   computeSessionUrl(accountId: string, sessionName: string): Promise<string>;

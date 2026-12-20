@@ -1,19 +1,14 @@
 import { defineTool } from "@eta/agent";
 import type { Extension, ToolExecutionResult } from "@eta/agent";
 import { Type } from "typebox";
-import {
-  COLAB_GPU_VARIANTS,
-  COLAB_TPU_VARIANTS,
-  type ComputeGpuVariant,
-  type ComputeManager,
-  type ComputeTpuVariant,
-} from "@eta/compute";
+import { COLAB_TPU_VARIANTS, type ComputeManager, type ComputeTpuVariant } from "@eta/compute";
 
 const computeParameters = Type.Object(
   {
     action: Type.Union([
       Type.Literal("status"),
       Type.Literal("create_session"),
+      Type.Literal("start_session"),
       Type.Literal("stop_session"),
       Type.Literal("restart_kernel"),
       Type.Literal("session_url"),
@@ -44,8 +39,24 @@ const computeParameters = Type.Object(
           "Canonical session name (e.g. 'svp-challenge' from snapshot.sessions[accountId][i].name). Optional when exactly one active session exists; required when multiple sessions are active.",
       }),
     ),
-    gpu: Type.Optional(Type.Union(COLAB_GPU_VARIANTS.map((variant) => Type.Literal(variant)))),
+    gpu: Type.Optional(
+      Type.String({
+        minLength: 1,
+        description:
+          "Provider-specific GPU variant/spec ID (e.g. Colab 'L4'/'A100', AutoDL 'v-48g'/'h800', RunPod 'NVIDIA GeForce RTX 4090', Vast.ai 'RTX 4090').",
+      }),
+    ),
     tpu: Type.Optional(Type.Union(COLAB_TPU_VARIANTS.map((variant) => Type.Literal(variant)))),
+    gpuCount: Type.Optional(Type.Integer({ minimum: 1, maximum: 16 })),
+    image: Type.Optional(
+      Type.String({
+        minLength: 1,
+        description:
+          "Container image tag or provider image UUID (required by AutoDL when no account default is set).",
+      }),
+    ),
+    diskGb: Type.Optional(Type.Integer({ minimum: 0, maximum: 2000 })),
+    region: Type.Optional(Type.String({ minLength: 1 })),
     highMem: Type.Optional(Type.Boolean()),
     minVramGb: Type.Optional(Type.Number({ exclusiveMinimum: 0 })),
     maxRetries: Type.Optional(Type.Integer({ minimum: 1, maximum: 10 })),
@@ -105,16 +116,16 @@ function structuredResult(payload: Record<string, unknown>, isError = false): To
   };
 }
 
-/** Exposes managed cloud compute (Colab runtimes, CU usage, tunnels, plugins) as an agent tool. */
+/** Exposes managed cloud compute (Colab, AutoDL, RunPod, Vast.ai) as an agent tool. */
 export function createComputeExtension(manager: ComputeManager): Extension {
   const tool = defineTool({
     name: "compute",
     description: [
-      "Manage cloud compute resources (Google Colab accounts, CU balance, GPU/TPU runtimes, remote Python execution, file transfer, local port forwards, and runtime plugins such as 'deploy-gguf').",
+      "Manage cloud compute resources across Google Colab, AutoDL, RunPod, and Vast.ai (accounts, balances/CU, GPU/TPU instances, start/stop lifecycle, remote Python execution on supported providers, file transfer, SSH port forwards, and runtime plugins such as 'deploy-gguf').",
       "Returns a structured JSON object directly (no JSON.parse needed in Code mode).",
-      "Use action='status' (with optional refresh:true) to inspect connected accounts, CU balance, burn rate, active sessions (each session's `name` is the exact canonical CLI session name), tunnels, and plugins.",
-      "For single-session actions (exec, inspect_hardware, stop_session, restart_kernel, session_url, run_plugin, start_tunnel, upload, download), `sessionName` can be omitted when exactly one active session exists — it will be selected automatically. When multiple sessions exist, pass the canonical `session.name`.",
-      "Use action='create_session' to provision a CPU/GPU/TPU runtime (supports highMem, minVramGb, and maxRetries for automatic release-and-retry if allocated VRAM is below target). Always stop unused runtimes with stop_session to save CU.",
+      "Use action='status' (with optional refresh:true) to inspect connected accounts, balances and currencies (CU/CNY/USD), burn rate, active/stopped sessions (each session's `name` is the canonical ID accepted by follow-up calls), tunnels, and plugins.",
+      "For single-session actions (exec, inspect_hardware, start_session, stop_session, restart_kernel, session_url, run_plugin, start_tunnel, upload, download), `sessionName` can be omitted when exactly one active session exists — it will be selected automatically. When multiple sessions exist, pass the canonical `session.name`.",
+      "Use action='create_session' to provision a runtime (supports gpu, tpu, gpuCount, image, diskGb, region, highMem, minVramGb, and maxRetries). Use action='start_session' to power on a stopped AutoDL/RunPod/Vast.ai instance. Always stop unused runtimes with stop_session to save balance/CU.",
     ].join(" "),
     parameters: computeParameters,
     structuredOutputSchema: computeResultSchema,
@@ -140,8 +151,12 @@ export function createComputeExtension(manager: ComputeManager): Extension {
             const snap = await manager.createSession({
               ...(args.accountId ? { accountId: args.accountId } : {}),
               ...(args.sessionName ? { name: args.sessionName } : {}),
-              ...(args.gpu ? { gpu: args.gpu as ComputeGpuVariant } : {}),
+              ...(args.gpu ? { gpu: args.gpu } : {}),
               ...(args.tpu ? { tpu: args.tpu as ComputeTpuVariant } : {}),
+              ...(args.gpuCount !== undefined ? { gpuCount: args.gpuCount } : {}),
+              ...(args.image ? { image: args.image } : {}),
+              ...(args.diskGb !== undefined ? { diskGb: args.diskGb } : {}),
+              ...(args.region ? { region: args.region } : {}),
               ...(args.highMem ? { highMem: true } : {}),
               ...(args.minVramGb !== undefined ? { minVramGb: args.minVramGb } : {}),
               ...(args.maxRetries !== undefined ? { maxRetries: args.maxRetries } : {}),
@@ -155,6 +170,21 @@ export function createComputeExtension(manager: ComputeManager): Extension {
               ...(availableSessions[0] ? { sessionName: availableSessions[0] } : {}),
               availableSessions,
               snapshot: snap,
+            });
+          }
+          case "start_session": {
+            const { account, sessionName } = await manager.resolveSession(
+              args.accountId,
+              args.sessionName,
+            );
+            const next = await manager.startSession(account.id, sessionName);
+            const availableSessions = await manager.availableSessionNames(account.id);
+            return structuredResult({
+              ok: true,
+              action: args.action,
+              sessionName,
+              availableSessions,
+              snapshot: next,
             });
           }
           case "stop_session": {

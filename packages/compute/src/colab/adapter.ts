@@ -1,10 +1,12 @@
 import {
   COLAB_GPU_VARIANTS,
   COLAB_TPU_VARIANTS,
+  COMPUTE_PROVIDER_CAPABILITIES,
   ComputeError,
   type ComputeAccount,
   type ComputeCliStatus,
   type ComputeExecResult,
+  type ComputeGpuVariant,
   type ComputeHardwareInfo,
   type ComputeProviderAdapter,
   type ComputeSession,
@@ -100,6 +102,7 @@ function assertSessionName(rawName: string): string {
 
 export class ColabAdapter implements ComputeProviderAdapter {
   readonly provider = "colab" as const;
+  readonly capabilities = COMPUTE_PROVIDER_CAPABILITIES.colab;
   readonly binaryPath: string;
   private readonly runner: CommandRunner;
   private readonly timeoutMs: number;
@@ -205,7 +208,7 @@ export class ColabAdapter implements ComputeProviderAdapter {
         "Cannot specify both GPU and TPU for a Colab runtime.",
       );
     }
-    if (input.gpu && !COLAB_GPU_VARIANTS.includes(input.gpu)) {
+    if (input.gpu && !COLAB_GPU_VARIANTS.includes(input.gpu as ComputeGpuVariant)) {
       throw new ComputeError("InvalidInput", `Unsupported GPU variant: ${input.gpu}`);
     }
     if (input.tpu && !COLAB_TPU_VARIANTS.includes(input.tpu)) {

@@ -1,12 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { CircleAlert, CreditCard, Plus, RefreshCw, Trash2 } from "lucide-react";
-import {
-  COLAB_PAY_URL,
-  getOwn,
-  type ComputeSnapshot,
-  type ComputeSwitchImpact,
-} from "@eta/compute/types";
+import { getOwn, type ComputeSnapshot, type ComputeSwitchImpact } from "@eta/compute/types";
 import { t } from "@/i18n";
 import { localizedMessage, type Message } from "@/i18n/messages";
 import { DesktopLayout } from "@/components/desktop-layout";
@@ -22,6 +17,7 @@ import { AddAccountDialog } from "./add-account-dialog";
 import { ComputeSidebar } from "./compute-sidebar";
 import { ConsolePanel } from "./console-panel";
 import { CostGuardPanel } from "./cost-guard-panel";
+import { computePlatform } from "./platforms";
 import { PluginsPanel } from "./plugins-panel";
 import { RuntimesPanel } from "./runtimes-panel";
 import { ActionMenu, formatNumber } from "./shared";
@@ -120,13 +116,40 @@ export function DesktopCompute({
 
   const activeAccountId = snapshot?.activeAccountId ?? null;
   const account = snapshot?.accounts.find((item) => item.id === activeAccountId) ?? null;
+  const platform = account ? computePlatform(account.provider) : null;
+  const capabilities = platform?.capabilities;
   const usage = getOwn(snapshot?.usage, activeAccountId);
+  const currencyLabel = usage?.currencyLabel ?? capabilities?.currencyLabel ?? "CU";
   const sessions = getOwn(snapshot?.sessions, activeAccountId) ?? [];
+  const providerReady = capabilities?.kind === "api" ? true : Boolean(snapshot?.cli.available);
   const problem =
     getOwn(snapshot?.errors, activeAccountId) ??
-    (snapshot && !snapshot.cli.available
+    (account?.provider === "colab" && snapshot && !snapshot.cli.available
       ? (snapshot.cli.error ?? t("compute:account.cliUnavailable"))
       : null);
+
+  const sectionOptions: Array<{ value: Section; label: string }> = [
+    { value: "runtimes", label: t("compute:section.runtimes") },
+    { value: "guard", label: t("compute:section.guard") },
+    ...(capabilities?.supportsTunnels
+      ? [{ value: "tunnels" as const, label: t("compute:section.tunnels") }]
+      : []),
+    ...(capabilities?.supportsExec
+      ? [
+          { value: "plugins" as const, label: t("compute:section.plugins") },
+          { value: "console" as const, label: t("compute:section.console") },
+        ]
+      : []),
+  ];
+  const visibleSection = sectionOptions.some((item) => item.value === section)
+    ? section
+    : "runtimes";
+
+  useEffect(() => {
+    if (account && visibleSection !== section) {
+      setSection("runtimes");
+    }
+  }, [account, visibleSection, section]);
 
   const selectAccount = async (targetId: string, targetLabel: string) => {
     if (targetId === activeAccountId) return;
@@ -144,9 +167,11 @@ export function DesktopCompute({
   const hours = formatNumber(usage?.estimatedHoursRemaining, 1);
   const spent = formatNumber(usage?.spentSinceBaseline);
   const usageDetail = [
-    burn ? t("compute:usage.burnRate", { value: burn }) : null,
+    burn ? t("compute:usage.burnRate", { value: burn, unit: currencyLabel }) : null,
     hours ? t("compute:usage.hoursLeft", { value: hours }) : null,
-    spent && usage?.spentSinceBaseline ? t("compute:usage.spent", { value: spent }) : null,
+    spent && usage?.spentSinceBaseline
+      ? t("compute:usage.spent", { value: spent, unit: currencyLabel })
+      : null,
   ].filter(Boolean);
 
   return (
@@ -196,10 +221,12 @@ export function DesktopCompute({
                     </Button>
                     <ActionMenu label={t("compute:account.actions")}>
                       <ContextMenuItem
-                        onClick={() => void window.eta.openExternalUrl(COLAB_PAY_URL)}
+                        onClick={() => void window.eta.openExternalUrl(capabilities!.billingUrl)}
                       >
                         <CreditCard />
-                        {t("compute:account.manageCu")}
+                        {account.provider === "colab"
+                          ? t("compute:account.manageCu")
+                          : t("compute:account.manageBilling")}
                       </ContextMenuItem>
                       <ContextMenuSeparator />
                       <ContextMenuItem
@@ -219,7 +246,8 @@ export function DesktopCompute({
                 <div className="mt-1 flex flex-wrap items-baseline gap-x-3 gap-y-1">
                   {balance ? (
                     <span className="text-lg font-semibold tabular-nums text-heading">
-                      {balance} <span className="text-xs font-normal text-subtle">CU</span>
+                      {balance}{" "}
+                      <span className="text-xs font-normal text-subtle">{currencyLabel}</span>
                     </span>
                   ) : (
                     <span className="text-sm text-subtle">
@@ -246,28 +274,26 @@ export function DesktopCompute({
                 <div className="mt-7">
                   <SegmentedControl
                     aria-label={t("compute:section.label")}
-                    value={section}
-                    options={[
-                      { value: "runtimes", label: t("compute:section.runtimes") },
-                      { value: "guard", label: t("compute:section.guard") },
-                      { value: "tunnels", label: t("compute:section.tunnels") },
-                      { value: "plugins", label: t("compute:section.plugins") },
-                      { value: "console", label: t("compute:section.console") },
-                    ]}
+                    value={visibleSection}
+                    options={sectionOptions}
                     onValueChange={setSection}
                   />
                 </div>
 
                 <div className="mt-4">
-                  {section === "runtimes" && (
+                  {visibleSection === "runtimes" && (
                     <RuntimesPanel
                       accountId={account.id}
-                      cliAvailable={Boolean(snapshot?.cli.available)}
+                      provider={account.provider}
+                      cliAvailable={providerReady}
                       busy={busy}
                       usage={usage}
                       sessions={sessions}
                       onCreateSession={(input) =>
                         apply(() => window.eta.computeCreateSession(input))
+                      }
+                      onStartSession={(name) =>
+                        apply(() => window.eta.computeStartSession(account.id, name))
                       }
                       onStopSession={(name) =>
                         apply(() => window.eta.computeStopSession(account.id, name))
@@ -288,9 +314,10 @@ export function DesktopCompute({
                       }}
                     />
                   )}
-                  {section === "guard" && (
+                  {visibleSection === "guard" && (
                     <CostGuardPanel
                       accountId={account.id}
+                      currencyLabel={currencyLabel}
                       policy={account.costGuard}
                       events={snapshot?.guardEvents ?? []}
                       busy={busy}
@@ -300,7 +327,7 @@ export function DesktopCompute({
                       onCheckNow={() => apply(() => window.eta.computeCheckCostGuard(account.id))}
                     />
                   )}
-                  {section === "tunnels" && (
+                  {visibleSection === "tunnels" && (
                     <TunnelsPanel
                       accountId={account.id}
                       sessions={sessions}
@@ -312,7 +339,7 @@ export function DesktopCompute({
                       onOpenUrl={onOpenBrowserUrl}
                     />
                   )}
-                  {section === "plugins" && (
+                  {visibleSection === "plugins" && (
                     <PluginsPanel
                       accountId={account.id}
                       sessions={sessions}
@@ -329,7 +356,7 @@ export function DesktopCompute({
                       onOpenUrl={onOpenBrowserUrl}
                     />
                   )}
-                  {section === "console" && (
+                  {visibleSection === "console" && (
                     <ConsolePanel
                       accountId={account.id}
                       sessions={sessions}

@@ -31,6 +31,7 @@ function fromField(raw: string): number | null {
 
 interface Props {
   accountId: string;
+  currencyLabel?: string;
   policy: ComputeCostGuardPolicy;
   events: readonly ComputeGuardEvent[];
   busy: boolean;
@@ -38,7 +39,15 @@ interface Props {
   onCheckNow: () => Promise<unknown>;
 }
 
-export function CostGuardPanel({ accountId, policy, events, busy, onSave, onCheckNow }: Props) {
+export function CostGuardPanel({
+  accountId,
+  currencyLabel = "CU",
+  policy,
+  events,
+  busy,
+  onSave,
+  onCheckNow,
+}: Props) {
   useTranslation();
   const saved = draftOf(policy);
   const savedKey = JSON.stringify(saved);
@@ -50,8 +59,8 @@ export function CostGuardPanel({ accountId, policy, events, busy, onSave, onChec
   const accountEvents = events.filter((event) => event.accountId === accountId).slice(0, 20);
 
   const limits: Array<{ key: LimitKey; title: string; unit: string; description?: string }> = [
-    { key: "balanceFloorCu", title: t("compute:guard.balanceFloor"), unit: "CU" },
-    { key: "sessionSpendCapCu", title: t("compute:guard.spendCap"), unit: "CU" },
+    { key: "balanceFloorCu", title: t("compute:guard.balanceFloor"), unit: currencyLabel },
+    { key: "sessionSpendCapCu", title: t("compute:guard.spendCap"), unit: currencyLabel },
     {
       key: "maxRuntimeMinutes",
       title: t("compute:guard.maxRuntime"),

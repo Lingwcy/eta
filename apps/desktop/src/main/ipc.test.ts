@@ -330,4 +330,38 @@ test("IPC dispatches compute commands and rejects invalid compute payloads", asy
       input: { sessionName: "train-gpu", localPort: 8080.5, remotePort: 8080 },
     }),
   ).rejects.toThrow();
+
+  const added: unknown[] = [];
+  const started: unknown[] = [];
+  const multiApp = {
+    computeAddAccount: async (input: unknown) => {
+      added.push(input);
+      return { ok: true };
+    },
+    computeStartSession: async (accountId: string, sessionName: string) => {
+      started.push({ accountId, sessionName });
+      return { ok: true };
+    },
+  } as unknown as DesktopApplication;
+
+  await dispatchCommand(multiApp, {
+    type: "compute-add-account",
+    input: { provider: "autodl", label: "AutoDL", authStrategy: "token", apiKey: "tok" },
+  });
+  await dispatchCommand(multiApp, {
+    type: "compute-start-session",
+    accountId: "autodl-1",
+    sessionName: "pro-abc",
+  });
+  expect(added).toEqual([
+    { provider: "autodl", label: "AutoDL", authStrategy: "token", apiKey: "tok" },
+  ]);
+  expect(started).toEqual([{ accountId: "autodl-1", sessionName: "pro-abc" }]);
+
+  await expect(
+    dispatchCommand(multiApp, {
+      type: "compute-add-account",
+      input: { provider: "unknown-cloud", label: "Bad" },
+    }),
+  ).rejects.toThrow();
 });
