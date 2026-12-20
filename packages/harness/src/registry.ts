@@ -38,6 +38,7 @@ const ALL_THINKING_LEVELS: readonly HarnessThinkingLevel[] = [
 ];
 
 const DEFAULT_DISCOVER_TIMEOUT_MS = 8_000;
+const DEFAULT_MODEL_CACHE_TTL_MS = 5 * 60_000;
 
 export interface HarnessThreadContext {
   readonly cwd: string;
@@ -48,6 +49,7 @@ export interface ExternalHarnessRegistryOptions {
   readonly dataRoot: string;
   readonly adapters?: readonly HarnessAdapter[];
   readonly discoverTimeoutMs?: number;
+  readonly modelCacheTtlMs?: number;
 }
 
 function toThinkingLevel(value: string | undefined): HarnessThinkingLevel | undefined {
@@ -114,6 +116,7 @@ export class ExternalHarnessRegistry {
   private readonly adapters: readonly HarnessAdapter[];
   private readonly customAdapters: boolean;
   private readonly discoverTimeoutMs: number;
+  private readonly modelCacheTtlMs: number;
   private readonly sessions: ExternalHarnessSessionStore;
   private readonly threadContexts = new Map<string, HarnessThreadContext>();
   private detectedList: DetectedHarness[] = [];
@@ -127,6 +130,7 @@ export class ExternalHarnessRegistry {
       createPiAdapter(),
     ];
     this.discoverTimeoutMs = options.discoverTimeoutMs ?? DEFAULT_DISCOVER_TIMEOUT_MS;
+    this.modelCacheTtlMs = options.modelCacheTtlMs ?? DEFAULT_MODEL_CACHE_TTL_MS;
     this.sessions = new ExternalHarnessSessionStore(options.dataRoot);
   }
 
@@ -195,8 +199,9 @@ export class ExternalHarnessRegistry {
   }
 
   private buildProvider(adapter: HarnessAdapter, initial: DetectedHarness): Provider {
-    const initialModels = initial.models.map((spec) => toPiModel(adapter.id, spec));
+    let currentModels = initial.models.map((spec) => toPiModel(adapter.id, spec));
     let currentBinary = initial.binaryPath;
+    let lastRefreshedAt = Date.now();
 
     const executeStream = (
       model: Model<Api>,
@@ -422,7 +427,7 @@ export class ExternalHarnessRegistry {
       id: adapter.id,
       name: adapter.name,
       baseUrl: `local-harness://${adapter.id}`,
-      models: initialModels,
+      models: currentModels,
       api,
       auth: {
         apiKey: {
@@ -433,12 +438,17 @@ export class ExternalHarnessRegistry {
           }),
         },
       },
-      fetchModels: async ({ signal }) => {
+      fetchModels: async ({ force, signal }) => {
+        if (!force && Date.now() - lastRefreshedAt < this.modelCacheTtlMs) {
+          return currentModels;
+        }
         const probeSignal = combineSignalWithTimeout(signal, this.discoverTimeoutMs);
         const binaryPath = (await adapter.detect(probeSignal)) ?? currentBinary;
         currentBinary = binaryPath;
         const specs = await adapter.listModels(binaryPath, probeSignal);
-        if (specs.length === 0) return initialModels;
+        if (specs.length === 0) return currentModels;
+        lastRefreshedAt = Date.now();
+        currentModels = specs.map((spec) => toPiModel(adapter.id, spec));
         const nextDetected: DetectedHarness = {
           id: adapter.id,
           name: adapter.name,
@@ -449,7 +459,7 @@ export class ExternalHarnessRegistry {
         this.detectedList = this.detectedList.map((item) =>
           item.id === adapter.id ? nextDetected : item,
         );
-        return specs.map((spec) => toPiModel(adapter.id, spec));
+        return currentModels;
       },
     });
   }

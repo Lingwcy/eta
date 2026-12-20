@@ -44,22 +44,26 @@ describe("ExternalHarnessRegistry", () => {
   it("isolates discovery failures and exposes detected harnesses as pi-ai providers", async () => {
     const dir = await makeTempDir();
     const calls: HarnessRunRequest[] = [];
+    let listModelsCount = 0;
 
     const workingAdapter: HarnessAdapter = {
       id: "antigravity",
       name: "Antigravity",
       detect: async () => "/usr/local/bin/agy",
-      listModels: async () => [
-        {
-          id: "gemini-4-neon-high",
-          name: "Gemini Neon (High)",
-          contextWindow: 200_000,
-          maxTokens: 32_768,
-          input: ["text", "image"],
-          reasoning: true,
-          thinkingLevels: ["low", "medium", "high"],
-        },
-      ],
+      listModels: async () => {
+        listModelsCount++;
+        return [
+          {
+            id: "gemini-4-neon",
+            name: "Gemini Neon",
+            contextWindow: 200_000,
+            maxTokens: 32_768,
+            input: ["text", "image"],
+            reasoning: true,
+            thinkingLevels: ["low", "medium", "high"],
+          },
+        ];
+      },
       runTurn: async (_bin, req, emit) => {
         calls.push(req);
         emit({ type: "session", sessionId: req.nativeSessionId ?? "agy-session-1" });
@@ -108,6 +112,13 @@ describe("ExternalHarnessRegistry", () => {
     const available = await models.getAvailable("antigravity");
     expect(available).toHaveLength(1);
     const model = available[0]!;
+
+    // Non-forced refreshes return cached models immediately without re-invoking the CLI.
+    expect(listModelsCount).toBe(1);
+    await models.refresh({ providers: ["antigravity"] });
+    expect(listModelsCount).toBe(1);
+    await models.refresh({ providers: ["antigravity"], force: true });
+    expect(listModelsCount).toBe(2);
 
     const unregister = registry.registerThread("thread-1", {
       cwd: "/tmp/project-a",

@@ -9,6 +9,7 @@ import { modelRecents } from "./model-recents";
 import { useThinkingStatus } from "./use-thinking-status";
 import { useThreadAgent } from "./use-thread-agent";
 import { DraftThread } from "./draft-thread";
+import type { SubmittedInput } from "./submitted-inputs";
 import type { ConversationTab } from "./desktop-tabs";
 import type { DesktopLibraryController } from "./use-desktop-library";
 import type { DesktopTabController } from "./use-desktop-tabs";
@@ -32,6 +33,7 @@ export function useDesktopController(
   const reconnect = () => setLocalVersion((value) => value + 1);
   const agent = useThreadAgent(tab.threadId ?? null, version + localVersion, active);
   const [pending, setPending] = useState(false);
+  const [draftSubmitted, setDraftSubmitted] = useState<SubmittedInput | null>(null);
   const [error, setError] = useState<Message>();
   const modelChangeGeneration = useRef(0);
   const modelChangeTail = useRef<Promise<void> | undefined>(undefined);
@@ -172,13 +174,38 @@ export function useDesktopController(
   const preferredSandboxMode =
     modelLibrary?.settings.defaultSandboxMode ??
     (cloud ? defaultSandboxMode : defaultDesktopSandboxMode);
-  const hasMessages = Boolean(
-    agent.submittedInputs.length ||
+  const snapshotHasMessages = Boolean(
     snapshot?.queuedInputs?.length ||
     snapshot?.transcript.some(
       (entry) => entry.message.role === "user" || entry.message.role === "assistant",
     ),
   );
+  useEffect(() => {
+    if (draftSubmitted && (snapshotHasMessages || snapshot?.lastResult)) {
+      setDraftSubmitted(null);
+    }
+  }, [draftSubmitted, snapshotHasMessages, snapshot?.lastResult]);
+  const activeDraftSubmitted =
+    draftSubmitted && !snapshotHasMessages && !snapshot?.lastResult && !agent.submittedInputs.length
+      ? draftSubmitted
+      : null;
+  const submittedInputs = activeDraftSubmitted
+    ? [activeDraftSubmitted, ...agent.submittedInputs]
+    : agent.submittedInputs;
+  const hasMessages = Boolean(submittedInputs.length || snapshotHasMessages);
+  const optimisticThinking =
+    !thinking &&
+    running &&
+    submittedInputs.length > 0 &&
+    !snapshot?.recoveryRequired &&
+    !snapshot?.faulted &&
+    !snapshot?.blockedReason
+      ? {
+          label: t("chat:useThinkingStatus.waitingForTheFirstResponse"),
+          startedAt: submittedInputs[0]!.submittedAt,
+          waiting: true,
+        }
+      : null;
   useEffect(() => {
     if (threadId && snapshot && hasThreadActivity(snapshot)) navigation.activity.watch(threadId);
   }, [threadId, snapshot, navigation.activity]);
@@ -195,12 +222,12 @@ export function useDesktopController(
   };
   return {
     transcript: {
-      submittedInputs: agent.submittedInputs,
+      submittedInputs,
       snapshot,
       running,
     },
     loading:
-      threadId && !snapshot
+      threadId && !snapshot && !activeDraftSubmitted
         ? { loading: agent.connection === "connecting", onRetry: reconnect }
         : null,
     welcome:
@@ -245,7 +272,7 @@ export function useDesktopController(
           }
         : null,
     stopped: snapshot?.lastResult?.status === "aborted" && !running,
-    thinking,
+    thinking: thinking ?? optimisticThinking,
     approval: {
       requests: snapshot?.approvals ?? [],
       // Automatic decisions stay visible while the run that produced them is still going.
@@ -385,33 +412,46 @@ export function useDesktopController(
           let id = threadId;
           if (id) await agent.submit(prompt, images, whenBusy);
           else {
-            id = await draft.submit(
-              tab.workspaceId,
-              prompt,
+            setDraftSubmitted({
+              requestId: tab.id,
+              prompt: prompt.trim(),
               images,
-              mainModel
-                ? {
-                    provider: mainModel.provider,
-                    modelId: mainModel.id,
-                    thinkingLevel: resolveThinkingLevel(
-                      mainModel,
-                      cloudSelection?.thinkingLevel ??
-                        recentSelection?.thinkingLevel ??
-                        modelLibrary?.settings.defaultThinkingLevel ??
-                        "off",
-                    ),
-                    sandboxMode: tab.sandboxMode ?? preferredSandboxMode,
-                  }
-                : undefined,
-              worktreeDraft.enabled && worktreeDraft.branch && workspace?.projectId
-                ? {
-                    projectId: workspace.projectId,
-                    baseWorkspaceId: workspace.id,
-                    branch: worktreeDraft.branch,
-                  }
-                : undefined,
-              cloud ? "cloud" : "local",
-            );
+              mode: "reject",
+              submittedAt: Date.now(),
+              status: "sending",
+            });
+            try {
+              id = await draft.submit(
+                tab.workspaceId,
+                prompt,
+                images,
+                mainModel
+                  ? {
+                      provider: mainModel.provider,
+                      modelId: mainModel.id,
+                      thinkingLevel: resolveThinkingLevel(
+                        mainModel,
+                        cloudSelection?.thinkingLevel ??
+                          recentSelection?.thinkingLevel ??
+                          modelLibrary?.settings.defaultThinkingLevel ??
+                          "off",
+                      ),
+                      sandboxMode: tab.sandboxMode ?? preferredSandboxMode,
+                    }
+                  : undefined,
+                worktreeDraft.enabled && worktreeDraft.branch && workspace?.projectId
+                  ? {
+                      projectId: workspace.projectId,
+                      baseWorkspaceId: workspace.id,
+                      branch: worktreeDraft.branch,
+                    }
+                  : undefined,
+                cloud ? "cloud" : "local",
+              );
+            } catch (submitError) {
+              setDraftSubmitted(null);
+              throw submitError;
+            }
             navigation.tabs.updateConversation(tab.id, {
               threadId: id,
               workspaceId: draft.persistedWorkspaceId ?? tab.workspaceId,

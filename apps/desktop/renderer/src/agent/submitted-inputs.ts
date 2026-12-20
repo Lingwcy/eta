@@ -35,11 +35,22 @@ export function unplacedInputs(snapshot: AgentSnapshot, inputs: readonly Submitt
       !requests.has(input.requestId) &&
       !withdrawnRequests.has(input.requestId) &&
       (!input.operationId || !withdrawnOperations.has(input.operationId)) &&
+      (!input.operationId || snapshot.lastResult?.operationId !== input.operationId) &&
       (!input.inputEntryId || !entries.has(input.inputEntryId)),
   );
 }
 
-export function submittedMessages(snapshot: AgentSnapshot, inputs: readonly SubmittedInput[] = []) {
+export function submittedMessages(
+  snapshot: AgentSnapshot | undefined,
+  inputs: readonly SubmittedInput[] = [],
+) {
+  if (!snapshot) {
+    return inputs.map((input) => ({
+      id: inputMessageId(input.requestId),
+      message: { role: "user" as const, content: content(input), timestamp: input.submittedAt },
+      streaming: false,
+    }));
+  }
   const local = unplacedInputs(snapshot, inputs);
   const byRequest = new Map(local.map((input) => [input.requestId, input]));
   const byOperation = new Map(

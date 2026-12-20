@@ -1036,3 +1036,35 @@ test("withdrawing a queued input retires its optimistic row while a stopped inpu
   bridge.emit({ snapshot: crossClientWithdrawn, contextTokens: 0 });
   expect(client.getSnapshot().submittedInputs).toEqual([]);
 });
+
+test("idle sends appear optimistically before admission and clear if the run fails and withdraws", async () => {
+  const held = Promise.withResolvers<OperationAdmission>();
+  bridge.submit = vi.fn<AgentBridge["submit"]>(() => held.promise);
+  const client = await connectedClient();
+  const sending = client.submit("instant message");
+  try {
+    expect(client.getSnapshot().submittedInputs).toMatchObject([
+      { prompt: "instant message", status: "sending" },
+    ]);
+    held.resolve({ ...admission, operationId: "op-fail" });
+    await sending;
+    expect(client.getSnapshot().submittedInputs).toHaveLength(1);
+
+    // If a failed run withdraws the entry from the transcript, lastResult retires the optimistic row.
+    const failed = structuredClone(session.snapshot);
+    failed.lastResult = {
+      ...admission,
+      operationId: "op-fail",
+      status: "failed",
+      fromTipId: null,
+      tipId: null,
+      endedAt: 10,
+      error: { message: "boom" },
+    };
+    bridge.emit({ snapshot: failed, contextTokens: 0 });
+    expect(client.getSnapshot().submittedInputs).toEqual([]);
+  } finally {
+    held.resolve(admission);
+    await sending;
+  }
+});

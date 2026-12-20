@@ -8,6 +8,7 @@ import type {
 } from "../types.ts";
 
 const AGY_THINKING_LEVELS: readonly HarnessThinkingLevel[] = [
+  "minimal",
   "low",
   "medium",
   "high",
@@ -15,30 +16,99 @@ const AGY_THINKING_LEVELS: readonly HarnessThinkingLevel[] = [
   "max",
 ];
 
+const EFFORT_SUFFIX_RE = /^(.+)([-:])(minimal|low|medium|high|xhigh|max)$/i;
+
+interface ParsedEffortModelId {
+  readonly family: string;
+  readonly separator: "-" | ":";
+  readonly level: HarnessThinkingLevel;
+}
+
+function parseEffortSuffix(modelId: string): ParsedEffortModelId | undefined {
+  const match = EFFORT_SUFFIX_RE.exec(modelId.trim());
+  if (!match) return undefined;
+  const family = match[1]!;
+  const separator = match[2] as "-" | ":";
+  const level = match[3]!.toLowerCase() as HarnessThinkingLevel;
+  return { family, separator, level };
+}
+
+function stripEffortDisplaySuffix(displayName: string): string {
+  return displayName
+    .replace(/\s*\((?:minimal|low|medium|high|xhigh|extra high|max)\)\s*$/i, "")
+    .trim();
+}
+
 /**
- * Parse `agy models` stdout (`<id>\t<displayName>` per line), matching Orca's `parseAgyModelListing`.
+ * Parse `agy models` stdout (`<id>\t<displayName>` per line).
+ * Collapses sibling effort variants (e.g. `gemini-helium-{low,medium,high,xhigh}`) into one
+ * family entry with its supported `thinkingLevels`, matching Orca's Antigravity model picker.
  */
 export function parseAntigravityModels(stdout: string): HarnessModelSpec[] {
-  const seen = new Set<string>();
-  const models: HarnessModelSpec[] = [];
+  const rawEntries: { id: string; name: string }[] = [];
+  const seenRaw = new Set<string>();
   for (const rawLine of stdout.split(/\r?\n/)) {
     const line = rawLine.trim();
     if (!line || !line.includes("\t")) continue;
     const parts = line.split("\t").map((field) => field.trim());
     const id = parts[0];
     const name = parts[1];
-    if (!id || !name || parts.length !== 2 || seen.has(id)) continue;
-    seen.add(id);
+    if (!id || !name || parts.length !== 2 || seenRaw.has(id)) continue;
+    seenRaw.add(id);
+    rawEntries.push({ id, name });
+  }
+
+  const familyVariants = new Map<string, { name: string; levels: Set<HarnessThinkingLevel> }>();
+  for (const entry of rawEntries) {
+    const parsed = parseEffortSuffix(entry.id);
+    if (!parsed) continue;
+    if (parsed.separator === "-" && seenRaw.has(parsed.family)) continue;
+    let bucket = familyVariants.get(parsed.family);
+    if (!bucket) {
+      bucket = {
+        name: stripEffortDisplaySuffix(entry.name) || parsed.family,
+        levels: new Set<HarnessThinkingLevel>(),
+      };
+      familyVariants.set(parsed.family, bucket);
+    }
+    bucket.levels.add(parsed.level);
+  }
+
+  const models: HarnessModelSpec[] = [];
+  const emitted = new Set<string>();
+
+  for (const entry of rawEntries) {
+    const parsed = parseEffortSuffix(entry.id);
+    const bucket = parsed ? familyVariants.get(parsed.family) : undefined;
+    if (parsed && bucket && bucket.levels.size > 1) {
+      if (emitted.has(parsed.family)) continue;
+      emitted.add(parsed.family);
+      const orderedLevels = AGY_THINKING_LEVELS.filter((level) => bucket.levels.has(level));
+      models.push({
+        id: parsed.family,
+        name: bucket.name,
+        contextWindow: 1_000_000,
+        maxTokens: 65_536,
+        input: ["text", "image"],
+        reasoning: true,
+        thinkingLevels: orderedLevels,
+      });
+      continue;
+    }
+
+    if (emitted.has(entry.id)) continue;
+    emitted.add(entry.id);
     models.push({
-      id,
-      name,
+      id: entry.id,
+      name: entry.name,
       contextWindow: 1_000_000,
       maxTokens: 65_536,
       input: ["text", "image"],
-      reasoning: true,
-      thinkingLevels: AGY_THINKING_LEVELS,
+      reasoning: false,
+      thinkingLevels: [],
     });
   }
+
   return models;
 }
 
@@ -47,7 +117,8 @@ export function buildAntigravityArgs(request: HarnessRunRequest): string[] {
   if (request.nativeSessionId && !request.ephemeral) {
     args.push("--conversation", request.nativeSessionId);
   }
-  if (request.thinkingLevel) {
+  // Never pass --effort when modelId already encodes a fixed effort suffix; agy rejects the pair.
+  if (request.thinkingLevel && !parseEffortSuffix(request.modelId)) {
     args.push("--effort", request.thinkingLevel);
   }
   if (request.ephemeral || request.sandboxMode === "read-only") {

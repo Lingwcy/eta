@@ -38,29 +38,43 @@ afterEach(async () => {
 });
 
 describe("Antigravity adapter", () => {
-  it("parses `agy models` TSV output", () => {
+  it("parses `agy models` TSV output and collapses effort variants into families", () => {
     const raw = [
       "gemini-4-neon-high\tGemini Neon (High)",
+      "gemini-4-neon-xhigh\tGemini Neon (XHigh)",
+      "gemini-4-neon-medium\tGemini Neon (Medium)",
+      "gemini-4-neon-low\tGemini Neon (Low)",
+      "claude-opus-5-5-low\tClaude Opus 5.5 (Low)",
       "claude-opus-5-5-high\tClaude Opus 5.5 (High)",
+      "gemini-pro-orchestrator\tOrchestrator (Carbon)",
       "gemini-4-neon-high\tDuplicate Should Be Ignored",
     ].join("\n");
 
     const models = parseAntigravityModels(raw);
-    expect(models).toHaveLength(2);
+    expect(models).toHaveLength(3);
     expect(models[0]).toMatchObject({
-      id: "gemini-4-neon-high",
-      name: "Gemini Neon (High)",
+      id: "gemini-4-neon",
+      name: "Gemini Neon",
       reasoning: true,
+      thinkingLevels: ["low", "medium", "high", "xhigh"],
     });
     expect(models[1]).toMatchObject({
-      id: "claude-opus-5-5-high",
-      name: "Claude Opus 5.5 (High)",
+      id: "claude-opus-5-5",
+      name: "Claude Opus 5.5",
+      reasoning: true,
+      thinkingLevels: ["low", "high"],
+    });
+    expect(models[2]).toMatchObject({
+      id: "gemini-pro-orchestrator",
+      name: "Orchestrator (Carbon)",
+      reasoning: false,
+      thinkingLevels: [],
     });
   });
 
-  it("builds `agy` args with `-p=<prompt>` after options", () => {
-    const args = buildAntigravityArgs({
-      modelId: "gemini-4-neon-high",
+  it("builds `agy` args with `--effort` for family IDs and omits `--effort` for fixed-effort IDs", () => {
+    const familyArgs = buildAntigravityArgs({
+      modelId: "gemini-4-neon",
       prompt: "Reply OK",
       cwd: "/tmp/work",
       sandboxMode: "read-only",
@@ -68,17 +82,35 @@ describe("Antigravity adapter", () => {
       thinkingLevel: "high",
     });
 
-    expect(args).toEqual([
+    expect(familyArgs).toEqual([
       "--output-format",
       "stream-json",
       "--model",
-      "gemini-4-neon-high",
+      "gemini-4-neon",
       "--conversation",
       "conv-123",
       "--effort",
       "high",
       "--mode",
       "plan",
+      "-p=Reply OK",
+    ]);
+
+    const fixedEffortArgs = buildAntigravityArgs({
+      modelId: "gemini-helium-medium",
+      prompt: "Reply OK",
+      cwd: "/tmp/work",
+      sandboxMode: "workspace-write",
+      thinkingLevel: "high",
+    });
+
+    expect(fixedEffortArgs).toEqual([
+      "--output-format",
+      "stream-json",
+      "--model",
+      "gemini-helium-medium",
+      "--mode",
+      "accept-edits",
       "-p=Reply OK",
     ]);
   });

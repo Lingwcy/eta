@@ -36,13 +36,12 @@ export function getChatMessages(
         !snapshot.operation.retry &&
         !snapshot.operation.deferred,
     });
-  if (snapshot)
-    messages.push(
-      ...submittedMessages(snapshot, submittedInputs).map((entry) => ({
-        ...entry,
-        sourceId: entry.id,
-      })),
-    );
+  messages.push(
+    ...submittedMessages(snapshot, submittedInputs).map((entry) => ({
+      ...entry,
+      sourceId: entry.id,
+    })),
+  );
   const occurrences = new Map<string, number>();
   return messages
     .filter(
