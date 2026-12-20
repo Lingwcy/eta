@@ -1,0 +1,256 @@
+import { spawn } from "node:child_process";
+import { accessSync, constants, readdirSync } from "node:fs";
+import { homedir } from "node:os";
+import { delimiter, join } from "node:path";
+import { NdjsonLineSplitter } from "./ndjson.ts";
+
+export interface ExecCommandResult {
+  readonly exitCode: number;
+  readonly stdout: string;
+  readonly stderr: string;
+}
+
+export interface StreamingRunResult {
+  readonly exitCode: number;
+  readonly stderr: string;
+}
+
+function isExecutable(filePath: string): boolean {
+  try {
+    accessSync(filePath, process.platform === "win32" ? constants.F_OK : constants.X_OK);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function compareSemverDesc(a: string, b: string): number {
+  const parse = (value: string) =>
+    value
+      .replace(/^v/, "")
+      .split(".")
+      .map((part) => Number.parseInt(part, 10) || 0);
+  const pa = parse(a);
+  const pb = parse(b);
+  for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
+    const diff = (pb[i] ?? 0) - (pa[i] ?? 0);
+    if (diff !== 0) return diff;
+  }
+  return b.localeCompare(a);
+}
+
+function collectVersionedBins(parentDir: string, suffix: readonly string[]): string[] {
+  try {
+    const entries = readdirSync(parentDir).sort(compareSemverDesc);
+    return entries.map((entry) => join(parentDir, entry, ...suffix));
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * Locate a CLI binary across PATH and standard user/package-manager install directories
+ * (including nvm/fnm/volta/Homebrew/local bin so packaged Electron apps find user CLIs).
+ */
+export function findLocalBinary(
+  name: string,
+  options: { envPath?: string; home?: string; extraDirs?: readonly string[] } = {},
+): string | undefined {
+  const home = options.home ?? homedir();
+  const envPath = options.envPath ?? process.env.PATH ?? "";
+  const names = process.platform === "win32" ? [`${name}.exe`, `${name}.cmd`, name] : [name];
+
+  const searchDirs = [
+    ...envPath.split(delimiter).filter(Boolean),
+    ...(options.extraDirs ?? []),
+    join(home, ".local", "bin"),
+    join(home, ".volta", "bin"),
+    join(home, ".npm-global", "bin"),
+    join(home, ".pnpm"),
+    "/opt/homebrew/bin",
+    "/usr/local/bin",
+    ...collectVersionedBins(join(home, ".nvm", "versions", "node"), ["bin"]),
+    ...collectVersionedBins(join(home, ".fnm", "node-versions"), ["installation", "bin"]),
+  ];
+
+  const seen = new Set<string>();
+  for (const dir of searchDirs) {
+    if (seen.has(dir)) continue;
+    seen.add(dir);
+    for (const candidateName of names) {
+      const candidate = join(dir, candidateName);
+      if (isExecutable(candidate)) return candidate;
+    }
+  }
+  return undefined;
+}
+
+export function buildChildEnv(extra?: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+  return {
+    ...process.env,
+    ...extra,
+    NO_COLOR: "1",
+    TERM: "dumb",
+  };
+}
+
+export function runCommand(
+  binary: string,
+  args: readonly string[],
+  options: {
+    cwd?: string;
+    stdin?: string;
+    timeoutMs?: number;
+    signal?: AbortSignal;
+    env?: NodeJS.ProcessEnv;
+  } = {},
+): Promise<ExecCommandResult> {
+  return new Promise((resolve, reject) => {
+    const timeoutMs = options.timeoutMs ?? 15_000;
+    const child = spawn(binary, [...args], {
+      cwd: options.cwd,
+      env: buildChildEnv(options.env),
+      stdio: [options.stdin !== undefined ? "pipe" : "ignore", "pipe", "pipe"],
+    });
+
+    let stdout = "";
+    let stderr = "";
+    let settled = false;
+
+    const cleanup = () => {
+      clearTimeout(timer);
+      options.signal?.removeEventListener("abort", onAbort);
+    };
+
+    const terminate = (reason: Error) => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      child.kill("SIGTERM");
+      const force = setTimeout(() => child.kill("SIGKILL"), 2000);
+      force.unref?.();
+      reject(reason);
+    };
+
+    const onAbort = () => terminate(new Error(`Command aborted: ${binary}`));
+    const timer = setTimeout(
+      () => terminate(new Error(`Command timed out after ${timeoutMs}ms: ${binary}`)),
+      timeoutMs,
+    );
+
+    if (options.signal) {
+      if (options.signal.aborted) {
+        onAbort();
+        return;
+      }
+      options.signal.addEventListener("abort", onAbort, { once: true });
+    }
+
+    if (options.stdin !== undefined && child.stdin) {
+      child.stdin.on("error", () => {});
+      child.stdin.end(options.stdin, "utf8");
+    }
+
+    child.stdout?.setEncoding("utf8");
+    child.stderr?.setEncoding("utf8");
+    child.stdout?.on("data", (chunk: string) => {
+      if (stdout.length < 2 * 1024 * 1024) stdout += chunk;
+    });
+    child.stderr?.on("data", (chunk: string) => {
+      if (stderr.length < 256 * 1024) stderr += chunk;
+    });
+
+    child.on("error", (error) => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      reject(error);
+    });
+    child.on("close", (code) => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      resolve({ exitCode: code ?? 1, stdout, stderr });
+    });
+  });
+}
+
+export function spawnStreamingCommand(
+  binary: string,
+  args: readonly string[],
+  options: {
+    cwd: string;
+    stdin?: string;
+    signal?: AbortSignal;
+    env?: NodeJS.ProcessEnv;
+    onLine: (line: string) => void;
+    onOversizedLine?: (byteLength: number) => void;
+  },
+): Promise<StreamingRunResult> {
+  return new Promise((resolve, reject) => {
+    const child = spawn(binary, [...args], {
+      cwd: options.cwd,
+      env: buildChildEnv(options.env),
+      stdio: [options.stdin !== undefined ? "pipe" : "ignore", "pipe", "pipe"],
+    });
+
+    const splitter = new NdjsonLineSplitter({
+      onLine: options.onLine,
+      onOversizedLine: options.onOversizedLine,
+    });
+
+    let stderr = "";
+    let settled = false;
+    let killTimer: ReturnType<typeof setTimeout> | undefined;
+
+    const cleanup = () => {
+      if (killTimer) clearTimeout(killTimer);
+      options.signal?.removeEventListener("abort", onAbort);
+    };
+
+    const onAbort = () => {
+      if (settled) return;
+      child.kill("SIGTERM");
+      killTimer = setTimeout(() => {
+        if (!settled) child.kill("SIGKILL");
+      }, 2500);
+      killTimer.unref?.();
+    };
+
+    if (options.signal) {
+      if (options.signal.aborted) {
+        onAbort();
+      } else {
+        options.signal.addEventListener("abort", onAbort, { once: true });
+      }
+    }
+
+    if (options.stdin !== undefined && child.stdin) {
+      child.stdin.on("error", () => {});
+      child.stdin.end(options.stdin, "utf8");
+    }
+
+    child.stdout?.on("data", (chunk: Buffer) => {
+      splitter.push(chunk);
+    });
+    child.stderr?.setEncoding("utf8");
+    child.stderr?.on("data", (chunk: string) => {
+      if (stderr.length < 64 * 1024) stderr += chunk;
+    });
+
+    child.on("error", (error) => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      reject(error);
+    });
+
+    child.on("close", (code) => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      splitter.flush();
+      resolve({ exitCode: code ?? 1, stderr: stderr.trim() });
+    });
+  });
+}

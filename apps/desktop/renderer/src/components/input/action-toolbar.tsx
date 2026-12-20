@@ -21,6 +21,7 @@ export function ActionToolbar({
   models = [],
   recentModels,
   providers = [],
+  quotaConnections,
   onModelChange,
   thinkingLevel,
   contextTokens = 0,
@@ -99,6 +100,7 @@ export function ActionToolbar({
             models={models}
             recentModels={recentModels}
             providers={providers}
+            quotaConnections={quotaConnections}
             thinkingLevel={thinkingLevel}
             disabled={disabled || isRunning}
             onChange={onModelChange}

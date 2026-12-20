@@ -187,6 +187,8 @@ const bridge: DesktopBridge = {
       ...(accountId ? { accountId } : {}),
     }),
   computeCreateSession: (input) => invoke("eta:command", { type: "compute-create-session", input }),
+  computeStartSession: (accountId, sessionName) =>
+    invoke("eta:command", { type: "compute-start-session", accountId, sessionName }),
   computeStopSession: (accountId, sessionName) =>
     invoke("eta:command", { type: "compute-stop-session", accountId, sessionName }),
   computeRestartKernel: (accountId, sessionName) =>

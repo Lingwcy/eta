@@ -1,10 +1,19 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Activity, ExternalLink, Network, RotateCw, SlidersHorizontal, Square } from "lucide-react";
+import {
+  Activity,
+  Copy,
+  ExternalLink,
+  Network,
+  Play,
+  RotateCw,
+  SlidersHorizontal,
+  Square,
+} from "lucide-react";
 import {
   COLAB_GPU_VARIANTS,
   COLAB_TPU_VARIANTS,
-  type ComputeGpuVariant,
+  type ComputeProviderId,
   type ComputeSession,
   type ComputeTpuVariant,
   type ComputeUsage,
@@ -19,21 +28,18 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { Select } from "@/components/ui/select";
 import { Spinner } from "@/components/ui/spinner";
 import { Switch } from "@/components/ui/switch";
+import { computePlatform } from "./platforms";
 import { ActionMenu, formatAccelerator, formatElapsed, StatusDot } from "./shared";
-
-const hardwareOptions = [
-  { value: "cpu", label: "CPU" },
-  ...COLAB_GPU_VARIANTS.map((gpu) => ({ value: gpu, label: gpu })),
-  ...COLAB_TPU_VARIANTS.map((tpu) => ({ value: tpu, label: `TPU ${tpu}` })),
-];
 
 interface Props {
   accountId: string;
+  provider: ComputeProviderId;
   cliAvailable: boolean;
   busy: boolean;
   usage: ComputeUsage | undefined;
   sessions: readonly ComputeSession[];
   onCreateSession: (input: CreateComputeSessionInput) => Promise<unknown>;
+  onStartSession: (name: string) => Promise<unknown>;
   onStopSession: (name: string) => Promise<unknown>;
   onRestartKernel: (name: string) => Promise<unknown>;
   onInspectHardware: (name: string) => Promise<unknown>;
@@ -43,11 +49,13 @@ interface Props {
 
 export function RuntimesPanel({
   accountId,
+  provider,
   cliAvailable,
   busy,
   usage,
   sessions,
   onCreateSession,
+  onStartSession,
   onStopSession,
   onRestartKernel,
   onInspectHardware,
@@ -56,6 +64,9 @@ export function RuntimesPanel({
 }: Props) {
   useTranslation();
   const [pending, setPending] = useState<string | null>(null);
+  const [copiedSsh, setCopiedSsh] = useState<string | null>(null);
+  const platform = computePlatform(provider);
+  const capabilities = platform.capabilities;
 
   /** Tracks which runtime row owns the in-flight action so only it shows progress. */
   const act = async (key: string, action: () => Promise<unknown>) => {
@@ -67,10 +78,17 @@ export function RuntimesPanel({
     }
   };
 
+  const copySsh = (sessionName: string, command: string) => {
+    void navigator.clipboard?.writeText(command);
+    setCopiedSsh(sessionName);
+    setTimeout(() => setCopiedSsh((curr) => (curr === sessionName ? null : curr)), 1500);
+  };
+
   return (
     <div className="flex flex-col gap-4">
       <LaunchBar
         accountId={accountId}
+        provider={provider}
         disabled={busy || !cliAvailable}
         launching={pending === "launch"}
         onLaunch={(input) => act("launch", () => onCreateSession(input))}
@@ -85,6 +103,10 @@ export function RuntimesPanel({
             const meta = [
               formatAccelerator(session.accelerator),
               session.machineShape,
+              session.region,
+              session.hourlyCost !== undefined
+                ? `${session.hourlyCost.toFixed(2)} ${session.costCurrency ?? capabilities.currencyLabel}/hr`
+                : null,
               formatElapsed(session.startedAt),
             ].filter(Boolean);
             const details = [
@@ -97,6 +119,7 @@ export function RuntimesPanel({
                 : null,
             ].filter(Boolean);
             const rowBusy = pending?.endsWith(`:${session.name}`) ?? false;
+            const stopped = session.status === "stopped";
             return (
               <div key={session.id} className="flex items-center gap-3 py-2.5">
                 <StatusDot
@@ -116,18 +139,33 @@ export function RuntimesPanel({
                   </p>
                 </div>
                 {rowBusy && <Spinner size="sm" />}
-                <Button
-                  variant="ghost-muted"
-                  size="icon-xs"
-                  aria-label={t("compute:runtimes.stop")}
-                  title={t("compute:runtimes.stop")}
-                  disabled={pending !== null}
-                  onClick={() =>
-                    void act(`stop:${session.name}`, () => onStopSession(session.name))
-                  }
-                >
-                  <Square size={13} />
-                </Button>
+                {stopped && capabilities.supportsStart ? (
+                  <Button
+                    variant="ghost-muted"
+                    size="icon-xs"
+                    aria-label={t("compute:runtimes.start")}
+                    title={t("compute:runtimes.start")}
+                    disabled={pending !== null}
+                    onClick={() =>
+                      void act(`start:${session.name}`, () => onStartSession(session.name))
+                    }
+                  >
+                    <Play size={13} />
+                  </Button>
+                ) : (
+                  <Button
+                    variant="ghost-muted"
+                    size="icon-xs"
+                    aria-label={t("compute:runtimes.stop")}
+                    title={t("compute:runtimes.stop")}
+                    disabled={pending !== null || stopped}
+                    onClick={() =>
+                      void act(`stop:${session.name}`, () => onStopSession(session.name))
+                    }
+                  >
+                    <Square size={13} />
+                  </Button>
+                )}
                 <ActionMenu
                   label={t("compute:runtimes.actions", { name: session.name })}
                   disabled={pending !== null}
@@ -140,27 +178,43 @@ export function RuntimesPanel({
                     <Activity />
                     {t("compute:runtimes.inspect")}
                   </ContextMenuItem>
-                  <ContextMenuItem onClick={() => onForwardPort(session.name)}>
-                    <Network />
-                    {t("compute:runtimes.forward")}
-                  </ContextMenuItem>
+                  {capabilities.supportsTunnels && !stopped && (
+                    <ContextMenuItem onClick={() => onForwardPort(session.name)}>
+                      <Network />
+                      {t("compute:runtimes.forward")}
+                    </ContextMenuItem>
+                  )}
+                  {session.sshCommand && (
+                    <ContextMenuItem onClick={() => copySsh(session.name, session.sshCommand!)}>
+                      <Copy />
+                      {copiedSsh === session.name
+                        ? t("compute:runtimes.sshCopied")
+                        : t("compute:runtimes.copySsh")}
+                    </ContextMenuItem>
+                  )}
                   <ContextMenuItem
                     onClick={() =>
                       void act(`url:${session.name}`, () => onOpenSessionUrl(session.name))
                     }
                   >
                     <ExternalLink />
-                    {t("compute:runtimes.openColab")}
+                    {provider === "colab"
+                      ? t("compute:runtimes.openColab")
+                      : t("compute:runtimes.openConsole")}
                   </ContextMenuItem>
-                  <ContextMenuSeparator />
-                  <ContextMenuItem
-                    onClick={() =>
-                      void act(`restart:${session.name}`, () => onRestartKernel(session.name))
-                    }
-                  >
-                    <RotateCw />
-                    {t("compute:runtimes.restart")}
-                  </ContextMenuItem>
+                  {capabilities.supportsRestart && !stopped && (
+                    <>
+                      <ContextMenuSeparator />
+                      <ContextMenuItem
+                        onClick={() =>
+                          void act(`restart:${session.name}`, () => onRestartKernel(session.name))
+                        }
+                      >
+                        <RotateCw />
+                        {t("compute:runtimes.restart")}
+                      </ContextMenuItem>
+                    </>
+                  )}
                 </ActionMenu>
               </div>
             );
@@ -179,35 +233,69 @@ export function RuntimesPanel({
 
 function LaunchBar({
   accountId,
+  provider,
   disabled,
   launching,
   onLaunch,
 }: {
   accountId: string;
+  provider: ComputeProviderId;
   disabled: boolean;
   launching: boolean;
   onLaunch: (input: CreateComputeSessionInput) => Promise<void>;
 }) {
+  const platform = computePlatform(provider);
+  const options = platform.hardwareOptions;
+  const isColab = provider === "colab";
   const [name, setName] = useState("");
-  const [hardware, setHardware] = useState("cpu");
+  const [hardware, setHardware] = useState(options[0]!.value);
   const [highMem, setHighMem] = useState(false);
   const [minVramGb, setMinVramGb] = useState("");
   const [maxRetries, setMaxRetries] = useState("3");
-  const gpu = (COLAB_GPU_VARIANTS as readonly string[]).includes(hardware);
-  const tpu = (COLAB_TPU_VARIANTS as readonly string[]).includes(hardware);
+  const [gpuCount, setGpuCount] = useState("1");
+  const [diskGb, setDiskGb] = useState("");
+  const [image, setImage] = useState("");
+  const [region, setRegion] = useState("");
+
+  useEffect(() => {
+    setHardware((current) =>
+      options.some((item) => item.value === current) ? current : options[0]!.value,
+    );
+  }, [provider, options]);
+
+  const colabGpu = isColab && (COLAB_GPU_VARIANTS as readonly string[]).includes(hardware);
+  const colabTpu = isColab && (COLAB_TPU_VARIANTS as readonly string[]).includes(hardware);
 
   const launch = async () => {
     const vram = Number(minVramGb.trim());
     const retries = Number(maxRetries.trim());
+    const count = Number(gpuCount.trim());
+    const disk = Number(diskGb.trim());
     await onLaunch({
       accountId,
       ...(name.trim() ? { name: name.trim() } : {}),
-      ...(gpu ? { gpu: hardware as ComputeGpuVariant } : {}),
-      ...(tpu ? { tpu: hardware as ComputeTpuVariant } : {}),
-      ...(highMem ? { highMem: true } : {}),
-      ...(gpu && minVramGb.trim() && Number.isFinite(vram) && vram > 0
-        ? { minVramGb: vram, maxRetries: Number.isFinite(retries) && retries > 0 ? retries : 3 }
-        : {}),
+      ...(isColab
+        ? {
+            ...(colabGpu ? { gpu: hardware } : {}),
+            ...(colabTpu ? { tpu: hardware as ComputeTpuVariant } : {}),
+            ...(highMem ? { highMem: true } : {}),
+            ...(colabGpu && minVramGb.trim() && Number.isFinite(vram) && vram > 0
+              ? {
+                  minVramGb: vram,
+                  maxRetries: Number.isFinite(retries) && retries > 0 ? retries : 3,
+                }
+              : {}),
+          }
+        : {
+            gpu: hardware,
+            ...(Number.isInteger(count) && count > 1 ? { gpuCount: count } : {}),
+            ...(image.trim() ? { image: image.trim() } : {}),
+            ...(diskGb.trim() && Number.isInteger(disk) && disk >= 0 ? { diskGb: disk } : {}),
+            ...(region.trim() ? { region: region.trim() } : {}),
+            ...(provider === "vast" && minVramGb.trim() && Number.isFinite(vram) && vram > 0
+              ? { minVramGb: vram }
+              : {}),
+          }),
     });
     setName("");
   };
@@ -229,7 +317,7 @@ function LaunchBar({
       />
       <Select
         value={hardware}
-        options={hardwareOptions}
+        options={options}
         size="compact"
         variant="menu"
         popupSizing="content"
@@ -250,38 +338,110 @@ function LaunchBar({
           <SlidersHorizontal size={14} />
         </PopoverTrigger>
         <PopoverContent variant="menu" side="bottom">
-          <label className="flex h-7 items-center justify-between gap-3 px-2">
-            {t("compute:launch.highMem")}
-            <Switch checked={highMem} onCheckedChange={setHighMem} />
-          </label>
-          {gpu && (
+          {isColab ? (
             <>
               <label className="flex h-7 items-center justify-between gap-3 px-2">
-                <span className="shrink-0">{t("compute:launch.minVram")}</span>
+                {t("compute:launch.highMem")}
+                <Switch checked={highMem} onCheckedChange={setHighMem} />
+              </label>
+              {colabGpu && (
+                <>
+                  <label className="flex h-7 items-center justify-between gap-3 px-2">
+                    <span className="shrink-0">{t("compute:launch.minVram")}</span>
+                    <span className="w-16">
+                      <Input
+                        variant="menu"
+                        type="number"
+                        min="0"
+                        placeholder={t("compute:launch.any")}
+                        value={minVramGb}
+                        onChange={(event) => setMinVramGb(event.target.value)}
+                      />
+                    </span>
+                  </label>
+                  <label className="flex h-7 items-center justify-between gap-3 px-2">
+                    <span className="shrink-0">{t("compute:launch.retries")}</span>
+                    <span className="w-16">
+                      <Input
+                        variant="menu"
+                        type="number"
+                        min="1"
+                        max="10"
+                        value={maxRetries}
+                        onChange={(event) => setMaxRetries(event.target.value)}
+                      />
+                    </span>
+                  </label>
+                </>
+              )}
+            </>
+          ) : (
+            <>
+              <label className="flex h-7 items-center justify-between gap-3 px-2">
+                <span className="shrink-0">{t("compute:launch.gpuCount")}</span>
+                <span className="w-16">
+                  <Input
+                    variant="menu"
+                    type="number"
+                    min="1"
+                    max={provider === "autodl" ? "4" : "8"}
+                    value={gpuCount}
+                    onChange={(event) => setGpuCount(event.target.value)}
+                  />
+                </span>
+              </label>
+              <label className="flex h-7 items-center justify-between gap-3 px-2">
+                <span className="shrink-0">{t("compute:launch.diskGb")}</span>
                 <span className="w-16">
                   <Input
                     variant="menu"
                     type="number"
                     min="0"
                     placeholder={t("compute:launch.any")}
-                    value={minVramGb}
-                    onChange={(event) => setMinVramGb(event.target.value)}
+                    value={diskGb}
+                    onChange={(event) => setDiskGb(event.target.value)}
                   />
                 </span>
               </label>
+              {provider === "vast" && (
+                <label className="flex h-7 items-center justify-between gap-3 px-2">
+                  <span className="shrink-0">{t("compute:launch.minVram")}</span>
+                  <span className="w-16">
+                    <Input
+                      variant="menu"
+                      type="number"
+                      min="0"
+                      placeholder={t("compute:launch.any")}
+                      value={minVramGb}
+                      onChange={(event) => setMinVramGb(event.target.value)}
+                    />
+                  </span>
+                </label>
+              )}
               <label className="flex h-7 items-center justify-between gap-3 px-2">
-                <span className="shrink-0">{t("compute:launch.retries")}</span>
-                <span className="w-16">
+                <span className="shrink-0">{t("compute:launch.image")}</span>
+                <span className="w-28">
                   <Input
                     variant="menu"
-                    type="number"
-                    min="1"
-                    max="10"
-                    value={maxRetries}
-                    onChange={(event) => setMaxRetries(event.target.value)}
+                    placeholder={provider === "autodl" ? "image-uuid" : "default"}
+                    value={image}
+                    onChange={(event) => setImage(event.target.value)}
                   />
                 </span>
               </label>
+              {provider !== "vast" && (
+                <label className="flex h-7 items-center justify-between gap-3 px-2">
+                  <span className="shrink-0">{t("compute:launch.region")}</span>
+                  <span className="w-28">
+                    <Input
+                      variant="menu"
+                      placeholder={t("compute:launch.any")}
+                      value={region}
+                      onChange={(event) => setRegion(event.target.value)}
+                    />
+                  </span>
+                </label>
+              )}
             </>
           )}
         </PopoverContent>

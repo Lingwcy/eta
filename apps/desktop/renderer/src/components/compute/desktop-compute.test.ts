@@ -230,3 +230,100 @@ test("adding an account submits the chosen platform with its settings", async ()
   });
   await poll(() => (document.querySelector('[role="dialog"]') ? null : true));
 });
+
+test("adding an AutoDL account requires a token and submits API settings", async () => {
+  bridge.computeAddAccount = vi.fn(async () => snapshot);
+  const add = await poll(() => byText<HTMLButtonElement>("aside button", "Add account"));
+  await act(async () => add.click());
+  const platformTrigger = await poll(() =>
+    document.querySelector<HTMLElement>('[role="dialog"] [aria-label="Platform"]'),
+  );
+  await act(async () => platformTrigger.click());
+  const autodlOption = await poll(() => byText<HTMLElement>('[role="option"]', "AutoDL"));
+  await act(async () => autodlOption.click());
+
+  const name = await poll(() =>
+    document.querySelector<HTMLInputElement>('[role="dialog"] input[aria-label="Account name"]'),
+  );
+  const token = await poll(() =>
+    document.querySelector<HTMLInputElement>('[role="dialog"] input[aria-label="API token / key"]'),
+  );
+  const connect = () => byText<HTMLButtonElement>('[role="dialog"] button', "Connect")!;
+
+  await type(name, "AutoDL CN");
+  expect(connect().disabled).toBe(true);
+  await type(token, "adl-tok-123");
+  expect(connect().disabled).toBe(false);
+
+  await act(async () => connect().click());
+  await poll(() => bridge.computeAddAccount!.mock.calls.length > 0 || null);
+  expect(bridge.computeAddAccount).toHaveBeenCalledWith({
+    provider: "autodl",
+    label: "AutoDL CN",
+    authStrategy: "token",
+    apiKey: "adl-tok-123",
+  });
+});
+
+test("AutoDL account shows CNY balance, hides unsupported tabs, and can start stopped instances", async () => {
+  snapshot = {
+    cli: { available: false, error: "colab missing" },
+    accounts: [
+      {
+        id: "autodl-1",
+        provider: "autodl",
+        label: "AutoDL Main",
+        authStrategy: "token",
+        configPath: "https://api.autodl.com",
+        hasApiKey: true,
+        connected: true,
+        costGuard: { ...DEFAULT_COST_GUARD_POLICY },
+      },
+    ],
+    activeAccountId: "autodl-1",
+    usage: {
+      "autodl-1": {
+        balance: 88.5,
+        burnRatePerHour: null,
+        estimatedHoursRemaining: null,
+        baselineBalance: 88.5,
+        spentSinceBaseline: 0,
+        currencyLabel: "CNY",
+        checkedAt: 1,
+      },
+    },
+    sessions: {
+      "autodl-1": [
+        {
+          id: "autodl-1:pro-1",
+          name: "pro-1",
+          provider: "autodl",
+          accountId: "autodl-1",
+          status: "stopped",
+          accelerator: { kind: "gpu", variant: "RTX 4090 (48G)" },
+        },
+      ],
+    },
+    errors: {},
+    tunnels: [],
+    plugins: [],
+    pluginRuns: [],
+    guardEvents: [],
+    updatedAt: 1,
+  };
+  bridge.computeStartSession = vi.fn(async () => snapshot);
+
+  await act(async () => listeners.forEach((listener) => listener()));
+  await poll(() => byText("span", "88.50"));
+  expect(document.body.textContent).toContain("CNY");
+  expect(document.body.textContent).not.toContain("Colab CLI not found");
+  expect(byText('[role="radio"]', "Plugins")).toBeUndefined();
+  expect(byText('[role="radio"]', "Console")).toBeUndefined();
+
+  const startBtn = await poll(() =>
+    document.querySelector<HTMLButtonElement>('button[aria-label="Start"]'),
+  );
+  await act(async () => startBtn.click());
+  await poll(() => bridge.computeStartSession!.mock.calls.length > 0 || null);
+  expect(bridge.computeStartSession).toHaveBeenCalledWith("autodl-1", "pro-1");
+});

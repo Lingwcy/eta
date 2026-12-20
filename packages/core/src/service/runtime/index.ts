@@ -123,6 +123,7 @@ export class RuntimeRegistryService extends Context.Service<
         let harness: Harness | undefined;
         let runtimeRecord: ThreadRuntime | undefined;
         let computer: Awaited<ReturnType<typeof createComputerRuntime>> | undefined;
+        let unregisterHarnessThread: (() => void) | undefined;
         let settingsDelivery = Promise.resolve();
         let unsubscribeSettings: (() => void) | undefined;
         let environmentScope = { active: true, retiring: 0 };
@@ -349,6 +350,16 @@ export class RuntimeRegistryService extends Context.Service<
               code: "StorageCorrupt",
               message: "持久会话缺少根 conversation",
             });
+          if (environment.harnesses) {
+            const activeHarness = harness;
+            unregisterHarnessThread = environment.harnesses.registerThread(ref.metadata.id, {
+              cwd: ref.metadata.cwd,
+              getSandboxMode: async () => {
+                const state = await activeHarness.snapshot(SandboxDoc, BACKGROUND_CONTEXT);
+                return state?.mode ?? defaultSandboxMode;
+              },
+            });
+          }
           if (environment.computer) {
             const capability = environment.computer;
             computer = await createComputerRuntime({
@@ -544,6 +555,7 @@ export class RuntimeRegistryService extends Context.Service<
                   await conversation.abort(BACKGROUND_CONTEXT);
               },
               () => harness!.close(BACKGROUND_CONTEXT),
+              () => unregisterHarnessThread?.(),
               () => codemode.close(),
               () => closeAll([...environments].map((env) => () => env.cleanup(BACKGROUND_CONTEXT))),
               () => rm(scratchRoot, { recursive: true, force: true }),
@@ -562,6 +574,7 @@ export class RuntimeRegistryService extends Context.Service<
               () => computer?.close(),
               () =>
                 harness ? harness.close(BACKGROUND_CONTEXT) : storage.close(BACKGROUND_CONTEXT),
+              () => unregisterHarnessThread?.(),
               () => codemode.close(),
               () => closeAll([...environments].map((env) => () => env.cleanup(BACKGROUND_CONTEXT))),
               () => rm(scratchRoot, { recursive: true, force: true }),

@@ -1,12 +1,23 @@
 import type { CredentialStore, Models } from "@earendil-works/pi-ai";
-import type { QuotaConnection, SubscriptionQuota } from "../../shared/subscription-quota.ts";
+import type {
+  QuotaConnection,
+  QuotaWindow,
+  SubscriptionQuota,
+} from "../../shared/subscription-quota.ts";
 import { codexWindows, copilotWindows } from "./adapters.ts";
+
+type ExternalQuotaSource = {
+  list: () => readonly QuotaConnection[] | Promise<readonly QuotaConnection[]>;
+  isCurrent: (providerId: string, connectionId: string) => boolean;
+  query: (providerId: string, signal: AbortSignal) => Promise<readonly QuotaWindow[]>;
+};
 
 type Options = {
   models: Models;
   credentials: CredentialStore;
   connections: () => Promise<readonly QuotaConnection[]>;
   isCurrent: (providerId: string, connectionId: string) => boolean;
+  externalQuotas?: ExternalQuotaSource;
   fetch?: typeof fetch;
   now?: () => number;
 };
@@ -84,8 +95,16 @@ export function createSubscriptionQuotaService(options: Options) {
       waiting.shift()?.();
     };
   }
+  function isExternal(providerId: string, connectionId: string) {
+    return Boolean(!closed && options.externalQuotas?.isCurrent(providerId, connectionId));
+  }
+  function isCurrentConnection(providerId: string, connectionId: string) {
+    return isExternal(providerId, connectionId) || options.isCurrent(providerId, connectionId);
+  }
   async function eligible(providerId: string, connectionId: string) {
-    if (closed || !supported.has(providerId)) return false;
+    if (closed) return false;
+    if (isExternal(providerId, connectionId)) return true;
+    if (!supported.has(providerId)) return false;
     const provider = options.models.getProviders().find((entry) => entry.id === providerId);
     if (!provider?.auth.oauth) return false;
     const connections = await options.connections();
@@ -111,29 +130,36 @@ export function createSubscriptionQuotaService(options: Options) {
   }
   async function list(): Promise<QuotaConnection[]> {
     const connections = await options.connections();
-    const results = await Promise.all(
+    const oauthResults = await Promise.all(
       connections.map(async (c) => ((await eligible(c.providerId, c.connectionId)) ? c : null)),
     );
+    const externalResults = options.externalQuotas ? await options.externalQuotas.list() : [];
     return closed
       ? []
-      : results.filter(
-          (c): c is QuotaConnection =>
-            c !== null && options.isCurrent(c.providerId, c.connectionId),
-        );
+      : [
+          ...oauthResults.filter(
+            (c): c is QuotaConnection =>
+              c !== null && options.isCurrent(c.providerId, c.connectionId),
+          ),
+          ...externalResults.filter((c) => isExternal(c.providerId, c.connectionId)),
+        ];
   }
   async function query(
     providerId: string,
     connectionId: string,
     refresh = false,
   ): Promise<SubscriptionQuota | null> {
-    if (!(await eligible(providerId, connectionId)) || !options.isCurrent(providerId, connectionId))
+    if (
+      !(await eligible(providerId, connectionId)) ||
+      !isCurrentConnection(providerId, connectionId)
+    )
       return null;
     const oldFlight = flights.get(providerId);
     if (oldFlight?.connectionId === connectionId) {
       const result = await oldFlight.promise;
       return result &&
         (await eligible(providerId, connectionId)) &&
-        options.isCurrent(providerId, connectionId)
+        isCurrentConnection(providerId, connectionId)
         ? structuredClone(result)
         : null;
     }
@@ -150,7 +176,7 @@ export function createSubscriptionQuotaService(options: Options) {
         now() - previous.readAt < TTL)
     )
       return (await eligible(providerId, connectionId)) &&
-        options.isCurrent(providerId, connectionId)
+        isCurrentConnection(providerId, connectionId)
         ? structuredClone(previous)
         : null;
     const controller = new AbortController();
@@ -166,96 +192,108 @@ export function createSubscriptionQuotaService(options: Options) {
     owner.promise = (async () => {
       let result: SubscriptionQuota;
       try {
-        const credential = await options.credentials.read(providerId, { signal });
-        if (
-          credential?.type !== "oauth" ||
-          !(await eligible(providerId, connectionId)) ||
-          !options.isCurrent(providerId, connectionId)
-        )
-          return null;
-        let url: string;
-        let headers: Record<string, string>;
-        if (providerId === "openai-codex") {
-          const auth = await options.models.getAuth(providerId, { signal });
+        if (isExternal(providerId, connectionId) && options.externalQuotas) {
+          const release = await acquire(signal);
+          try {
+            if (!isExternal(providerId, connectionId) || signal.aborted) return null;
+            const windows = [...(await options.externalQuotas.query(providerId, signal))];
+            if (!windows.length) throw new QueryFailure("unavailable");
+            result = { providerId, connectionId, status: "ready", windows, readAt: now() };
+          } finally {
+            release();
+          }
+        } else {
+          const credential = await options.credentials.read(providerId, { signal });
           if (
+            credential?.type !== "oauth" ||
             !(await eligible(providerId, connectionId)) ||
             !options.isCurrent(providerId, connectionId)
           )
             return null;
-          const latest = await options.credentials.read(providerId, { signal });
-          if (
-            latest?.type !== "oauth" ||
-            typeof latest.accountId !== "string" ||
-            !latest.accountId ||
-            !auth?.auth.apiKey
-          )
-            throw new QueryFailure("unauthorized");
-          url = "https://chatgpt.com/backend-api/wham/usage";
-          headers = {
-            Authorization: `Bearer ${auth.auth.apiKey}`,
-            "ChatGPT-Account-Id": latest.accountId,
-            Accept: "application/json",
-          };
-        } else {
-          if (typeof credential.enterpriseUrl === "string" && credential.enterpriseUrl)
-            throw new QueryFailure("unavailable");
-          if (!credential.refresh) throw new QueryFailure("unauthorized");
-          url = "https://api.github.com/copilot_internal/user";
-          headers = {
-            Authorization: `token ${credential.refresh}`,
-            Accept: "application/json",
-            "User-Agent": "Eta",
-            "Editor-Version": "vscode/1.99.0",
-            "Editor-Plugin-Version": "copilot-chat/0.26.7",
-            "Copilot-Integration-Id": "vscode-chat",
-          };
-        }
-        if (
-          !(await eligible(providerId, connectionId)) ||
-          !options.isCurrent(providerId, connectionId) ||
-          signal.aborted
-        )
-          return null;
-        const release = await acquire(signal);
-        try {
+          let url: string;
+          let headers: Record<string, string>;
+          if (providerId === "openai-codex") {
+            const auth = await options.models.getAuth(providerId, { signal });
+            if (
+              !(await eligible(providerId, connectionId)) ||
+              !options.isCurrent(providerId, connectionId)
+            )
+              return null;
+            const latest = await options.credentials.read(providerId, { signal });
+            if (
+              latest?.type !== "oauth" ||
+              typeof latest.accountId !== "string" ||
+              !latest.accountId ||
+              !auth?.auth.apiKey
+            )
+              throw new QueryFailure("unauthorized");
+            url = "https://chatgpt.com/backend-api/wham/usage";
+            headers = {
+              Authorization: `Bearer ${auth.auth.apiKey}`,
+              "ChatGPT-Account-Id": latest.accountId,
+              Accept: "application/json",
+            };
+          } else {
+            if (typeof credential.enterpriseUrl === "string" && credential.enterpriseUrl)
+              throw new QueryFailure("unavailable");
+            if (!credential.refresh) throw new QueryFailure("unauthorized");
+            url = "https://api.github.com/copilot_internal/user";
+            headers = {
+              Authorization: `token ${credential.refresh}`,
+              Accept: "application/json",
+              "User-Agent": "Eta",
+              "Editor-Version": "vscode/1.99.0",
+              "Editor-Plugin-Version": "copilot-chat/0.26.7",
+              "Copilot-Integration-Id": "vscode-chat",
+            };
+          }
           if (
             !(await eligible(providerId, connectionId)) ||
             !options.isCurrent(providerId, connectionId) ||
             signal.aborted
           )
             return null;
-          const response = await fetcher(url, { headers, signal, redirect: "manual" });
-          if (!response.ok) {
-            void response.body?.cancel().catch(() => {});
-            if (response.status === 401 || response.status === 403)
-              throw new QueryFailure("unauthorized");
-            if (response.status === 429) {
-              const header = response.headers.get("retry-after");
-              const seconds = header === null ? NaN : Number(header);
-              const date = header === null ? NaN : Date.parse(header);
-              const retryAt =
-                Number.isFinite(seconds) && seconds >= 0
-                  ? now() + seconds * 1000
-                  : Number.isFinite(date)
-                    ? date
-                    : now() + TTL;
-              // Finite seconds can still overflow or exceed Date range after conversion.
-              throw new QueryFailure(
-                "rate-limit",
-                Number.isFinite(retryAt) && retryAt >= 0 && retryAt <= 8.64e15
-                  ? retryAt
-                  : now() + TTL,
-              );
+          const release = await acquire(signal);
+          try {
+            if (
+              !(await eligible(providerId, connectionId)) ||
+              !options.isCurrent(providerId, connectionId) ||
+              signal.aborted
+            )
+              return null;
+            const response = await fetcher(url, { headers, signal, redirect: "manual" });
+            if (!response.ok) {
+              void response.body?.cancel().catch(() => {});
+              if (response.status === 401 || response.status === 403)
+                throw new QueryFailure("unauthorized");
+              if (response.status === 429) {
+                const header = response.headers.get("retry-after");
+                const seconds = header === null ? NaN : Number(header);
+                const date = header === null ? NaN : Date.parse(header);
+                const retryAt =
+                  Number.isFinite(seconds) && seconds >= 0
+                    ? now() + seconds * 1000
+                    : Number.isFinite(date)
+                      ? date
+                      : now() + TTL;
+                // Finite seconds can still overflow or exceed Date range after conversion.
+                throw new QueryFailure(
+                  "rate-limit",
+                  Number.isFinite(retryAt) && retryAt >= 0 && retryAt <= 8.64e15
+                    ? retryAt
+                    : now() + TTL,
+                );
+              }
+              throw new QueryFailure("unavailable");
             }
-            throw new QueryFailure("unavailable");
+            const body = await json(response);
+            const windows =
+              providerId === "openai-codex" ? codexWindows(body, now()) : copilotWindows(body);
+            if (!windows.length) throw new QueryFailure("unavailable");
+            result = { providerId, connectionId, status: "ready", windows, readAt: now() };
+          } finally {
+            release();
           }
-          const body = await json(response);
-          const windows =
-            providerId === "openai-codex" ? codexWindows(body, now()) : copilotWindows(body);
-          if (!windows.length) throw new QueryFailure("unavailable");
-          result = { providerId, connectionId, status: "ready", windows, readAt: now() };
-        } finally {
-          release();
         }
       } catch (error) {
         const failure = error instanceof QueryFailure ? error : new QueryFailure("unavailable");
@@ -273,7 +311,7 @@ export function createSubscriptionQuotaService(options: Options) {
         (signal.aborted && controller.signal.aborted) ||
         !(await eligible(providerId, connectionId)) ||
         flights.get(providerId) !== owner ||
-        !options.isCurrent(providerId, connectionId)
+        !isCurrentConnection(providerId, connectionId)
       )
         return null;
       result = { ...result, retryAt: Math.max(result.retryAt ?? 0, minimumRetryAt) };
@@ -286,15 +324,15 @@ export function createSubscriptionQuotaService(options: Options) {
   }
   function invalidate() {
     for (const [providerId, flight] of flights) {
-      if (!options.isCurrent(providerId, flight.connectionId)) {
+      if (!isCurrentConnection(providerId, flight.connectionId)) {
         flight.controller.abort();
         flights.delete(providerId);
       }
     }
     for (const [providerId, value] of cache)
-      if (!options.isCurrent(providerId, value.connectionId)) cache.delete(providerId);
+      if (!isCurrentConnection(providerId, value.connectionId)) cache.delete(providerId);
     for (const [providerId, value] of cooldowns)
-      if (!options.isCurrent(providerId, value.connectionId)) cooldowns.delete(providerId);
+      if (!isCurrentConnection(providerId, value.connectionId)) cooldowns.delete(providerId);
   }
   function close() {
     closed = true;

@@ -4,12 +4,14 @@ import {
   ModelCatalogService as CoreModelCatalogService,
 } from "@eta/core/service/models/index";
 import { CredentialService } from "@eta/core/service/credentials/index";
+import { CoreEnvironmentService } from "@eta/core/service/environment";
 import { loadMagpieProvider } from "@eta/core/service/models/magpie";
 
 export class ModelCatalogService extends CoreModelCatalogService {
   static readonly layer = Layer.unwrap(
     Effect.gen(function* () {
       const { store } = yield* CredentialService;
+      const environment = yield* CoreEnvironmentService;
       const models = createBuiltinModels({ credentials: store });
       // Magpie owns this opt-in file. A broken integration must not prevent normal startup.
       const magpie = yield* Effect.tryPromise(() => loadMagpieProvider()).pipe(
@@ -37,6 +39,22 @@ export class ModelCatalogService extends CoreModelCatalogService {
             Effect.logWarning("Magpie model discovery failed; other providers remain available"),
           ),
         );
+      }
+      // Scan locally installed native harnesses (Antigravity, Codex, Pi) without blocking startup.
+      if (environment.harnesses) {
+        const harnesses = environment.harnesses;
+        yield* Effect.tryPromise((signal) =>
+          harnesses.discover(AbortSignal.any([signal, AbortSignal.timeout(8000)])),
+        ).pipe(
+          Effect.catch(() =>
+            Effect.logWarning(
+              "Local external harness discovery failed; built-in providers remain available",
+            ).pipe(Effect.as([])),
+          ),
+        );
+        for (const provider of harnesses.createProviders()) {
+          models.setProvider(provider);
+        }
       }
       return CoreModelCatalogService.layerWith(models);
     }),

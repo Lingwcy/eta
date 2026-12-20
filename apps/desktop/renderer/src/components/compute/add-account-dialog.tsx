@@ -12,7 +12,7 @@ import { Dialog, DialogClose, DialogContent, DialogTitle } from "@/components/ui
 import { Input } from "@/components/ui/input";
 import { SegmentedControl } from "@/components/ui/segmented-control";
 import { Select } from "@/components/ui/select";
-import { computePlatforms, PlatformIcon } from "./platforms";
+import { computePlatform, computePlatforms, PlatformIcon } from "./platforms";
 
 interface Props {
   open: boolean;
@@ -43,6 +43,13 @@ interface ColabSettings {
   oauthConfigPath: string;
 }
 
+interface ApiSettings {
+  apiKey: string;
+  defaultImage: string;
+  defaultRegion: string;
+  apiBaseUrl: string;
+}
+
 function AddAccountForm({
   busy,
   onClose,
@@ -61,10 +68,20 @@ function AddAccountForm({
     configPath: "",
     oauthConfigPath: "",
   });
+  const [api, setApi] = useState<ApiSettings>({
+    apiKey: "",
+    defaultImage: "",
+    defaultRegion: "",
+    apiBaseUrl: "",
+  });
+
+  const platform = computePlatform(provider);
+  const isApi = platform.capabilities.kind === "api";
+  const canSubmit = Boolean(label.trim()) && (!isApi || Boolean(api.apiKey.trim()));
 
   const submit = async () => {
     const trimmed = label.trim();
-    if (!trimmed || busy) return;
+    if (!canSubmit || busy) return;
     const added = await onSubmit({
       provider,
       label: trimmed,
@@ -76,7 +93,13 @@ function AddAccountForm({
               ? { oauthConfigPath: colab.oauthConfigPath.trim() }
               : {}),
           }
-        : {}),
+        : {
+            authStrategy: "token",
+            apiKey: api.apiKey.trim(),
+            ...(api.defaultImage.trim() ? { defaultImage: api.defaultImage.trim() } : {}),
+            ...(api.defaultRegion.trim() ? { defaultRegion: api.defaultRegion.trim() } : {}),
+            ...(api.apiBaseUrl.trim() ? { apiBaseUrl: api.apiBaseUrl.trim() } : {}),
+          }),
     });
     if (added) onClose();
   };
@@ -105,10 +128,10 @@ function AddAccountForm({
         </div>
         <Select
           value={provider}
-          options={computePlatforms.map((platform) => ({
-            value: platform.id,
-            label: platform.name,
-            icon: <PlatformIcon provider={platform.id} />,
+          options={computePlatforms.map((item) => ({
+            value: item.id,
+            label: item.name,
+            icon: <PlatformIcon provider={item.id} />,
           }))}
           label={t("compute:add.platform")}
           disabled={busy}
@@ -123,12 +146,22 @@ function AddAccountForm({
           disabled={busy}
           required
         />
-        {provider === "colab" && <ColabFields value={colab} busy={busy} onChange={setColab} />}
+        {provider === "colab" ? (
+          <ColabFields value={colab} busy={busy} onChange={setColab} />
+        ) : (
+          <ApiTokenFields
+            provider={provider}
+            defaultBaseUrl={platform.capabilities.defaultBaseUrl}
+            value={api}
+            busy={busy}
+            onChange={setApi}
+          />
+        )}
         <div className="mt-1 flex justify-end gap-2">
           <Button variant="ghost-muted" size="compact" disabled={busy} onClick={onClose}>
             {t("compute:action.cancel")}
           </Button>
-          <Button size="compact" type="submit" disabled={busy || !label.trim()}>
+          <Button size="compact" type="submit" disabled={busy || !canSubmit}>
             {t("compute:add.submit")}
           </Button>
         </div>
@@ -189,6 +222,78 @@ function ColabFields({
             placeholder={t("compute:add.oauthPath")}
             value={value.oauthConfigPath}
             onChange={(event) => onChange({ ...value, oauthConfigPath: event.target.value })}
+            disabled={busy}
+          />
+        </div>
+      )}
+    </>
+  );
+}
+
+function ApiTokenFields({
+  provider,
+  defaultBaseUrl,
+  value,
+  busy,
+  onChange,
+}: {
+  provider: ComputeProviderId;
+  defaultBaseUrl?: string;
+  value: ApiSettings;
+  busy: boolean;
+  onChange: (value: ApiSettings) => void;
+}) {
+  const [advanced, setAdvanced] = useState(false);
+  const imageLabel =
+    provider === "autodl" ? t("compute:add.defaultImageAutoDL") : t("compute:add.defaultImage");
+  return (
+    <>
+      <Input
+        type="password"
+        autoComplete="off"
+        aria-label={t("compute:add.apiKey")}
+        placeholder={t("compute:add.apiKey")}
+        value={value.apiKey}
+        onChange={(event) => onChange({ ...value, apiKey: event.target.value })}
+        disabled={busy}
+        required
+      />
+      <Button
+        variant="ghost-muted"
+        size="toolbar"
+        aria-expanded={advanced}
+        className="self-start"
+        onClick={() => setAdvanced((open) => !open)}
+      >
+        <ChevronRight
+          size={13}
+          className={advanced ? "rotate-90 transition-transform" : "transition-transform"}
+        />
+        {t("compute:add.advanced")}
+      </Button>
+      {advanced && (
+        <div className="flex flex-col gap-2">
+          <Input
+            aria-label={imageLabel}
+            placeholder={provider === "autodl" ? "base-image-l2t43iu6uk" : imageLabel}
+            value={value.defaultImage}
+            onChange={(event) => onChange({ ...value, defaultImage: event.target.value })}
+            disabled={busy}
+          />
+          <Input
+            aria-label={t("compute:add.defaultRegion")}
+            placeholder={
+              provider === "autodl" ? "westDC3 / beijingDC2" : t("compute:add.defaultRegion")
+            }
+            value={value.defaultRegion}
+            onChange={(event) => onChange({ ...value, defaultRegion: event.target.value })}
+            disabled={busy}
+          />
+          <Input
+            aria-label={t("compute:add.apiBaseUrl")}
+            placeholder={defaultBaseUrl ?? t("compute:add.apiBaseUrl")}
+            value={value.apiBaseUrl}
+            onChange={(event) => onChange({ ...value, apiBaseUrl: event.target.value })}
             disabled={busy}
           />
         </div>

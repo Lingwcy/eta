@@ -178,21 +178,17 @@ export class ThreadAgentClient {
     this.update({
       submitting: true,
       error: null,
-      ...(append
-        ? {
-            submittedInputs: [
-              ...this.state.submittedInputs.filter((input) => input.requestId !== requestId),
-              {
-                requestId,
-                prompt,
-                images,
-                mode: whenBusy,
-                submittedAt: Date.now(),
-                status: "sending",
-              },
-            ],
-          }
-        : {}),
+      submittedInputs: [
+        ...this.state.submittedInputs.filter((input) => input.requestId !== requestId),
+        {
+          requestId,
+          prompt,
+          images,
+          mode: whenBusy,
+          submittedAt: Date.now(),
+          status: "sending",
+        },
+      ],
     });
     try {
       const admission = await submitMessage(

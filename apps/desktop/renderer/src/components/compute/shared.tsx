@@ -112,7 +112,9 @@ export function ActionMenu({
 export function formatAccelerator(accelerator: ComputeAccelerator): string {
   const base =
     accelerator.kind === "cpu" ? "CPU" : (accelerator.variant ?? accelerator.kind.toUpperCase());
-  return accelerator.highMem ? `${base} · ${t("compute:launch.highMem")}` : base;
+  const counted =
+    accelerator.gpuCount && accelerator.gpuCount > 1 ? `${base} ×${accelerator.gpuCount}` : base;
+  return accelerator.highMem ? `${counted} · ${t("compute:launch.highMem")}` : counted;
 }
 
 export function formatElapsed(startedAt: number | undefined): string | null {

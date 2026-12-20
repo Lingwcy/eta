@@ -76,6 +76,8 @@ export function evaluateCostGuard(input: {
     });
   };
 
+  const unit = input.usage?.currencyLabel || "CU";
+
   // 1. Account balance floor check -> stop all active runtimes on this account.
   if (
     policy.balanceFloorCu !== null &&
@@ -83,7 +85,7 @@ export function evaluateCostGuard(input: {
     input.usage?.balance !== undefined &&
     input.usage.balance <= policy.balanceFloorCu
   ) {
-    const reason = `CU balance (${input.usage.balance.toFixed(2)} CU) reached floor (${policy.balanceFloorCu} CU). Auto-stopping active runtimes.`;
+    const reason = `Balance (${input.usage.balance.toFixed(2)} ${unit}) reached floor (${policy.balanceFloorCu} ${unit}). Auto-stopping active runtimes.`;
     for (const session of activeSessions) {
       queueStop(session.name, "balance_floor", reason);
     }
@@ -96,7 +98,7 @@ export function evaluateCostGuard(input: {
     input.usage?.spentSinceBaseline !== undefined &&
     input.usage.spentSinceBaseline >= policy.sessionSpendCapCu
   ) {
-    const reason = `CU spend (${input.usage.spentSinceBaseline.toFixed(2)} CU) exceeded cap (${policy.sessionSpendCapCu} CU). Auto-stopping active runtimes.`;
+    const reason = `Spend (${input.usage.spentSinceBaseline.toFixed(2)} ${unit}) exceeded cap (${policy.sessionSpendCapCu} ${unit}). Auto-stopping active runtimes.`;
     for (const session of activeSessions) {
       queueStop(session.name, "spend_cap", reason);
     }

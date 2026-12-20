@@ -2,7 +2,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
-import { ColabAdapter, ComputeManager } from "@eta/compute";
+import { AutoDLAdapter, ColabAdapter, ComputeManager } from "@eta/compute";
 import { createComputeExtension } from "../../src/compute/extension.ts";
 
 describe("createComputeExtension", () => {
@@ -188,6 +188,78 @@ describe("createComputeExtension", () => {
       availableSessions: ["svp-challenge"],
     });
     expect((missRes.structuredOutput as { error: string }).error).toContain("svp-challenge");
+
+    manager.dispose();
+  });
+
+  it("supports start_session and provider-specific GPU specs on AutoDL accounts", async () => {
+    const calledUrls: string[] = [];
+    const manager = new ComputeManager({
+      dataRoot,
+      defaultConfigPath: join(dataRoot, "absent.json"),
+      disableGuardTimer: true,
+      adapters: [
+        new AutoDLAdapter({
+          transport: async (req) => {
+            calledUrls.push(req.url);
+            if (req.url.endsWith("/wallet/balance")) {
+              return {
+                status: 200,
+                text: JSON.stringify({ code: "Success", data: { assets: 50000 } }),
+              };
+            }
+            if (req.url.endsWith("/instance/pro/list")) {
+              return {
+                status: 200,
+                text: JSON.stringify({
+                  code: "Success",
+                  data: {
+                    list: [{ uuid: "pro-xyz", status: "shutdown", gpu_spec_uuid: "v-48g" }],
+                    page_index: 1,
+                    max_page: 1,
+                  },
+                }),
+              };
+            }
+            if (req.url.endsWith("/instance/pro/power_on")) {
+              return { status: 200, text: JSON.stringify({ code: "Success", data: null }) };
+            }
+            if (req.url.endsWith("/instance/pro/create")) {
+              return {
+                status: 200,
+                text: JSON.stringify({ code: "Success", data: "pro-created" }),
+              };
+            }
+            return { status: 200, text: JSON.stringify({ code: "Success", data: {} }) };
+          },
+        }),
+      ],
+    });
+
+    await manager.addAccount({
+      provider: "autodl",
+      label: "AutoDL",
+      apiKey: "tok",
+      defaultImage: "base-image-l2t43iu6uk",
+    });
+    const ext = createComputeExtension(manager);
+    const tool = ext.tools![0]!;
+
+    const startRes = await tool.execute(
+      { action: "start_session", sessionName: "pro-xyz" },
+      {} as never,
+      {} as never,
+    );
+    expect(startRes.isError).toBe(false);
+    expect(calledUrls.some((url) => url.endsWith("/power_on"))).toBe(true);
+
+    const createRes = await tool.execute(
+      { action: "create_session", gpu: "v-48g", gpuCount: 2, image: "base-image-l2t43iu6uk" },
+      {} as never,
+      {} as never,
+    );
+    expect(createRes.isError).toBe(false);
+    expect(calledUrls.some((url) => url.endsWith("/create"))).toBe(true);
 
     manager.dispose();
   });

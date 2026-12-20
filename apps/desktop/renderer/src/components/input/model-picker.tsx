@@ -3,14 +3,32 @@ import { t } from "@/i18n";
 import { useRef, useState } from "react";
 import { Popover } from "@base-ui/react/popover";
 import { Button as BaseButton } from "@base-ui/react/button";
-import { Brain, ChevronDown, ChevronUp, Grid2X2, Search, Check } from "lucide-react";
+import {
+  Brain,
+  ChevronDown,
+  ChevronRight,
+  ChevronUp,
+  Gauge,
+  Grid2X2,
+  Search,
+  Check,
+} from "lucide-react";
 import type { ThinkingLevel } from "@eta/core/agent/protocol";
+import type { QuotaConnection } from "@eta/core/shared/subscription-quota";
+import { isExternalHarnessProvider } from "@eta/harness/types";
 import { Button } from "@/components/ui/button";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { cn } from "@/lib/utils";
 import type { InputModel, InputProvider } from "./types";
 import { resolveThinkingLevel, thinkingOptions } from "./model-thinking";
-import { modelPickerProviders, visiblePickerModels } from "./model-picker-options";
+import {
+  ETA_HARNESS_CATEGORY_ID,
+  modelPickerCategoryForProvider,
+  modelPickerProviderName,
+  modelPickerProviders,
+  visiblePickerModels,
+} from "./model-picker-options";
+import { HarnessUsagePanel } from "./harness-usage-panel";
 import { ProviderMark } from "./provider-mark";
 import { ThinkingLevelControl } from "./thinking-level-control";
 
@@ -20,6 +38,7 @@ export function ModelPicker({
   models,
   recentModels = [],
   providers = [],
+  quotaConnections = [],
   thinkingLevel = "off",
   showThinking = true,
   responsive = false,
@@ -39,6 +58,7 @@ export function ModelPicker({
   models: readonly InputModel[];
   recentModels?: readonly { provider: string; modelId: string }[];
   providers?: readonly InputProvider[];
+  quotaConnections?: readonly QuotaConnection[];
   thinkingLevel?: ThinkingLevel;
   showThinking?: boolean;
   responsive?: boolean;
@@ -52,13 +72,21 @@ export function ModelPicker({
   useTranslation();
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
-  const [providerId, setProviderId] = useState<string | null>(model?.provider ?? null);
+  const [usageOpen, setUsageOpen] = useState(false);
+  const [providerId, setProviderId] = useState<string | null>(
+    model ? modelPickerCategoryForProvider(model.provider) : null,
+  );
   const searchInput = useRef<HTMLInputElement>(null);
   const availableProviders = modelPickerProviders(models, providers);
   const activeProvider = availableProviders.some((provider) => provider.id === providerId)
     ? providerId
     : null;
-  const visible = visiblePickerModels(models, availableProviders, activeProvider, query);
+  const activeQuotaConnection =
+    activeProvider && isExternalHarnessProvider(activeProvider) && !query.trim()
+      ? quotaConnections.find((entry) => entry.providerId === activeProvider)
+      : undefined;
+  const showingUsage = Boolean(usageOpen && activeQuotaConnection);
+  const visible = visiblePickerModels(models, providers, activeProvider, query);
   const recent =
     !selection && !query.trim() && activeProvider === null
       ? recentModels.flatMap((item) => {
@@ -85,7 +113,15 @@ export function ModelPicker({
         }
         setOpen(next);
         setQuery("");
-        if (next) setProviderId(recentModels.length ? null : (model?.provider ?? null));
+        setUsageOpen(false);
+        if (next)
+          setProviderId(
+            recentModels.length
+              ? null
+              : model
+                ? modelPickerCategoryForProvider(model.provider)
+                : null,
+          );
       }}
     >
       <Popover.Trigger
@@ -106,8 +142,8 @@ export function ModelPicker({
         )}
       >
         {(model || responsive) && (
-          <span aria-hidden="true" className="size-[18px] shrink-0 opacity-60">
-            {model ? <ProviderMark id={model.provider} /> : <Brain size={18} />}
+          <span aria-hidden="true" className="size-[18px] shrink-0">
+            {model ? <ProviderMark id={model.provider} modelId={model.id} /> : <Brain size={18} />}
           </span>
         )}
         <span
@@ -160,6 +196,7 @@ export function ModelPicker({
                 onClick={() => {
                   setProviderId(null);
                   setQuery("");
+                  setUsageOpen(false);
                 }}
                 className={cn(
                   "mb-0.5 flex size-8 cursor-pointer items-center justify-center rounded-full text-subtle outline-none hover:bg-surface-hover/60 focus-visible:ring-2 focus-visible:ring-focus-ring-400",
@@ -177,6 +214,7 @@ export function ModelPicker({
                   onClick={() => {
                     setProviderId(provider.id);
                     setQuery("");
+                    setUsageOpen(false);
                   }}
                   className={cn(
                     "mb-0.5 flex size-8 cursor-pointer items-center justify-center rounded-full text-subtle outline-none hover:bg-surface-hover/60 focus-visible:ring-2 focus-visible:ring-focus-ring-400",
@@ -185,190 +223,215 @@ export function ModelPicker({
                       "bg-surface-hover/70 text-strong",
                   )}
                 >
-                  <span aria-hidden="true" className="size-5 opacity-60">
+                  <span aria-hidden="true" className="size-5">
                     <ProviderMark id={provider.id} />
                   </span>
                 </BaseButton>
               ))}
             </nav>
-            <div className="flex min-w-0 flex-1 flex-col pl-1.5">
-              <div className="flex h-8 shrink-0 items-center gap-2 pr-2 pl-1.5">
-                {!query && (
-                  <span className="text-xs text-subtle">{t("chat:modelPicker.models")}</span>
-                )}
-                <div className="relative min-w-0 flex-1">
-                  <input
-                    ref={searchInput}
-                    type="search"
-                    aria-label={t("chat:modelPicker.searchModelsOrProviders")}
-                    placeholder={t("chat:modelPicker.quickSearch")}
-                    value={query}
-                    onChange={(event) => setQuery(event.target.value)}
-                    className="h-7 w-full min-w-0 bg-transparent pr-5 text-xs text-foreground outline-none placeholder:text-subtle [&::-webkit-search-cancel-button]:hidden"
-                  />
-                  <Search
-                    size={15}
-                    aria-hidden="true"
-                    className="pointer-events-none absolute top-1/2 right-0 -translate-y-1/2 text-subtle"
-                  />
-                </div>
-              </div>
-              <ScrollArea className="min-h-0 flex-1">
-                <div className="space-y-0.5 pb-1">
-                  {defaultOption && (
-                    <BaseButton
-                      aria-pressed={defaultOption.selected}
-                      disabled={disabled}
-                      onClick={() => {
-                        defaultOption.onSelect();
-                        setOpen(false);
+            {showingUsage && activeQuotaConnection ? (
+              <HarnessUsagePanel
+                providerId={activeQuotaConnection.providerId}
+                connectionId={activeQuotaConnection.connectionId}
+                onBack={() => setUsageOpen(false)}
+              />
+            ) : (
+              <div className="flex min-w-0 flex-1 flex-col pl-1.5">
+                <div className="flex h-8 shrink-0 items-center gap-2 pr-2 pl-1.5">
+                  {!query && (
+                    <span className="text-xs text-subtle">{t("chat:modelPicker.models")}</span>
+                  )}
+                  <div className="relative min-w-0 flex-1">
+                    <input
+                      ref={searchInput}
+                      type="search"
+                      aria-label={t("chat:modelPicker.searchModelsOrProviders")}
+                      placeholder={t("chat:modelPicker.quickSearch")}
+                      value={query}
+                      onChange={(event) => {
+                        setQuery(event.target.value);
+                        setUsageOpen(false);
                       }}
-                      className={cn(
-                        "flex min-h-8 w-full cursor-pointer items-center gap-2 rounded-[8px] py-1.5 pr-2 pl-1.5 text-left text-[13px] text-foreground outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-focus-ring-400 disabled:cursor-default",
-                        defaultOption.selected ? "bg-surface-subtle" : "hover:bg-surface-soft",
-                      )}
-                    >
-                      <Grid2X2 size={18} aria-hidden="true" className="shrink-0 opacity-50" />
-                      <span className="min-w-0 flex-1 truncate">{defaultOption.label}</span>
-                      <span
-                        aria-hidden="true"
+                      className="h-7 w-full min-w-0 bg-transparent pr-5 text-xs text-foreground outline-none placeholder:text-subtle [&::-webkit-search-cancel-button]:hidden"
+                    />
+                    <Search
+                      size={15}
+                      aria-hidden="true"
+                      className="pointer-events-none absolute top-1/2 right-0 -translate-y-1/2 text-subtle"
+                    />
+                  </div>
+                </div>
+                <ScrollArea className="min-h-0 flex-1">
+                  <div className="space-y-0.5 pb-1">
+                    {defaultOption && (
+                      <BaseButton
+                        aria-pressed={defaultOption.selected}
+                        disabled={disabled}
+                        onClick={() => {
+                          defaultOption.onSelect();
+                          setOpen(false);
+                        }}
                         className={cn(
-                          "flex size-3.5 shrink-0 items-center justify-center rounded-full border border-border-strong",
-                          defaultOption.selected && "border-solid-border bg-solid",
+                          "flex min-h-8 w-full cursor-pointer items-center gap-2 rounded-[8px] py-1.5 pr-2 pl-1.5 text-left text-[13px] text-foreground outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-focus-ring-400 disabled:cursor-default",
+                          defaultOption.selected ? "bg-surface-subtle" : "hover:bg-surface-soft",
                         )}
                       >
-                        {defaultOption.selected && (
-                          <span className="size-[5px] rounded-full bg-surface" />
-                        )}
-                      </span>
-                    </BaseButton>
-                  )}
-                  {ordered.map((entry, index) => {
-                    const selected = selection
-                      ? selection.models.some(
-                          (model) =>
-                            model.provider === entry.provider && model.modelId === entry.id,
-                        )
-                      : entry.provider === model?.provider && entry.id === model.id;
-                    const showThinkingControl =
-                      !selection &&
-                      showThinking &&
-                      selected &&
-                      entry.thinkingLevels.some((value) => value !== "off");
-                    const providerName =
-                      availableProviders.find((provider) => provider.id === entry.provider)?.name ??
-                      entry.provider;
-                    return (
-                      <div key={JSON.stringify([entry.provider, entry.id])}>
-                        {recent.length > 0 && (index === 0 || index === recent.length) && (
-                          <p className="px-1.5 pt-2 pb-1 text-xs text-subtle">
-                            {index === 0
-                              ? t("chat:modelPicker.recentModels")
-                              : t("chat:modelPicker.models")}
-                          </p>
-                        )}
-                        <div
+                        <Grid2X2 size={18} aria-hidden="true" className="shrink-0 opacity-50" />
+                        <span className="min-w-0 flex-1 truncate">{defaultOption.label}</span>
+                        <span
+                          aria-hidden="true"
                           className={cn(
-                            "relative min-h-8 rounded-[8px]",
-                            selected && "bg-surface-subtle",
+                            "flex size-3.5 shrink-0 items-center justify-center rounded-full border border-border-strong",
+                            defaultOption.selected && "border-solid-border bg-solid",
                           )}
                         >
-                          <BaseButton
-                            aria-pressed={selected}
-                            disabled={disabled || (!onChange && !selection)}
-                            title={`${entry.provider}/${entry.id}`}
-                            onClick={() => {
-                              if (selection)
-                                selection.onChange(
-                                  selected
-                                    ? selection.models.filter(
-                                        (model) =>
-                                          model.provider !== entry.provider ||
-                                          model.modelId !== entry.id,
-                                      )
-                                    : [
-                                        ...selection.models,
-                                        { provider: entry.provider, modelId: entry.id },
-                                      ],
-                                );
-                              else {
-                                onChange?.(entry, resolveThinkingLevel(entry, thinkingLevel));
-                                if (!showThinking) setOpen(false);
-                              }
-                            }}
+                          {defaultOption.selected && (
+                            <span className="size-[5px] rounded-full bg-surface" />
+                          )}
+                        </span>
+                      </BaseButton>
+                    )}
+                    {ordered.map((entry, index) => {
+                      const selected = selection
+                        ? selection.models.some(
+                            (model) =>
+                              model.provider === entry.provider && model.modelId === entry.id,
+                          )
+                        : entry.provider === model?.provider && entry.id === model.id;
+                      const showThinkingControl =
+                        !selection &&
+                        showThinking &&
+                        selected &&
+                        entry.thinkingLevels.some((value) => value !== "off");
+                      const providerName = modelPickerProviderName(entry.provider, providers);
+                      return (
+                        <div key={JSON.stringify([entry.provider, entry.id])}>
+                          {recent.length > 0 && (index === 0 || index === recent.length) && (
+                            <p className="px-1.5 pt-2 pb-1 text-xs text-subtle">
+                              {index === 0
+                                ? t("chat:modelPicker.recentModels")
+                                : t("chat:modelPicker.models")}
+                            </p>
+                          )}
+                          <div
                             className={cn(
-                              "flex w-full min-w-0 cursor-pointer items-center gap-2 rounded-[8px] py-1.5 pr-2 pl-1.5 text-left outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-focus-ring-400 disabled:cursor-default",
-                              selected ? "hover:bg-surface-subtle" : "hover:bg-surface-soft",
+                              "relative min-h-8 rounded-[8px]",
+                              selected && "bg-surface-subtle",
                             )}
                           >
-                            <span aria-hidden="true" className="size-[18px] shrink-0 opacity-50">
-                              <ProviderMark id={entry.provider} />
-                            </span>
-                            <span className="min-w-0 flex-1 truncate text-[13px] text-foreground">
-                              {entry.name}
-                              {(query.trim() || activeProvider === null) && (
-                                <span className="ml-1.5 text-subtle">{providerName}</span>
-                              )}
-                            </span>
-                            {showThinkingControl && (
-                              <span aria-hidden="true" className="w-14 shrink-0" />
-                            )}
-                            <span
-                              aria-hidden="true"
+                            <BaseButton
+                              aria-pressed={selected}
+                              disabled={disabled || (!onChange && !selection)}
+                              title={`${entry.provider}/${entry.id}`}
+                              onClick={() => {
+                                if (selection)
+                                  selection.onChange(
+                                    selected
+                                      ? selection.models.filter(
+                                          (model) =>
+                                            model.provider !== entry.provider ||
+                                            model.modelId !== entry.id,
+                                        )
+                                      : [
+                                          ...selection.models,
+                                          { provider: entry.provider, modelId: entry.id },
+                                        ],
+                                  );
+                                else {
+                                  onChange?.(entry, resolveThinkingLevel(entry, thinkingLevel));
+                                  if (!showThinking) setOpen(false);
+                                }
+                              }}
                               className={cn(
-                                "flex size-3.5 shrink-0 items-center justify-center rounded-full border border-border-strong",
-                                selected && "border-solid-border bg-solid",
-                                selection && "rounded-[4px]",
+                                "flex w-full min-w-0 cursor-pointer items-center gap-2 rounded-[8px] py-1.5 pr-2 pl-1.5 text-left outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-focus-ring-400 disabled:cursor-default",
+                                selected ? "hover:bg-surface-subtle" : "hover:bg-surface-soft",
                               )}
                             >
-                              {selected &&
-                                (selection ? (
-                                  <Check size={10} className="text-on-solid" />
-                                ) : (
-                                  <span className="size-[5px] rounded-full bg-surface" />
-                                ))}
-                            </span>
-                          </BaseButton>
-                          {showThinkingControl && (
-                            <div className="absolute top-1/2 right-8 -translate-y-1/2">
-                              <ThinkingLevelControl
-                                key={`${entry.provider}/${entry.id}`}
-                                level={level}
-                                levels={entry.thinkingLevels}
-                                disabled={disabled || (!onChange && !selection)}
-                                onChange={(next) => onChange?.(entry, next)}
-                              />
-                            </div>
-                          )}
+                              <span aria-hidden="true" className="size-[18px] shrink-0">
+                                <ProviderMark id={entry.provider} modelId={entry.id} />
+                              </span>
+                              <span className="min-w-0 flex-1 truncate text-[13px] text-foreground">
+                                {entry.name}
+                                {(query.trim() ||
+                                  activeProvider === null ||
+                                  activeProvider === ETA_HARNESS_CATEGORY_ID) && (
+                                  <span className="ml-1.5 text-subtle">{providerName}</span>
+                                )}
+                              </span>
+                              {showThinkingControl && (
+                                <span aria-hidden="true" className="w-14 shrink-0" />
+                              )}
+                              <span
+                                aria-hidden="true"
+                                className={cn(
+                                  "flex size-3.5 shrink-0 items-center justify-center rounded-full border border-border-strong",
+                                  selected && "border-solid-border bg-solid",
+                                  selection && "rounded-[4px]",
+                                )}
+                              >
+                                {selected &&
+                                  (selection ? (
+                                    <Check size={10} className="text-on-solid" />
+                                  ) : (
+                                    <span className="size-[5px] rounded-full bg-surface" />
+                                  ))}
+                              </span>
+                            </BaseButton>
+                            {showThinkingControl && (
+                              <div className="absolute top-1/2 right-8 -translate-y-1/2">
+                                <ThinkingLevelControl
+                                  key={`${entry.provider}/${entry.id}`}
+                                  level={level}
+                                  levels={entry.thinkingLevels}
+                                  disabled={disabled || (!onChange && !selection)}
+                                  onChange={(next) => onChange?.(entry, next)}
+                                />
+                              </div>
+                            )}
+                          </div>
                         </div>
-                      </div>
-                    );
-                  })}
-                  {!visible.length && (
-                    <p className="px-3 py-10 text-center text-xs text-subtle">
-                      {models.length
-                        ? t("chat:modelPicker.noMatchingModels")
-                        : t("chat:modelPicker.connectAModelProviderFirst")}
-                    </p>
-                  )}
-                </div>
-              </ScrollArea>
-              {!models.length && (
-                <div className="p-2">
-                  <Button
-                    variant="secondary"
-                    size="sm"
-                    disabled={!onSettings}
-                    onClick={() => {
-                      setOpen(false);
-                      onSettings?.();
-                    }}
-                  >
-                    {t("chat:modelPicker.connectAModelProvider")}
-                  </Button>
-                </div>
-              )}
-            </div>
+                      );
+                    })}
+                    {!visible.length && (
+                      <p className="px-3 py-10 text-center text-xs text-subtle">
+                        {models.length
+                          ? t("chat:modelPicker.noMatchingModels")
+                          : t("chat:modelPicker.connectAModelProviderFirst")}
+                      </p>
+                    )}
+                  </div>
+                </ScrollArea>
+                {activeQuotaConnection && (
+                  <div className="shrink-0 border-t border-border/60 pt-1">
+                    <BaseButton
+                      onClick={() => setUsageOpen(true)}
+                      className="flex h-7 w-full cursor-pointer items-center gap-2 rounded-[8px] px-1.5 text-left text-xs text-foreground outline-none hover:bg-surface-soft focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-focus-ring-400"
+                    >
+                      <Gauge size={14} aria-hidden="true" className="shrink-0 text-subtle" />
+                      <span className="min-w-0 flex-1 truncate">
+                        {t("chat:modelPicker.viewUsage")}
+                      </span>
+                      <ChevronRight size={13} aria-hidden="true" className="shrink-0 text-subtle" />
+                    </BaseButton>
+                  </div>
+                )}
+                {!models.length && (
+                  <div className="p-2">
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      disabled={!onSettings}
+                      onClick={() => {
+                        setOpen(false);
+                        onSettings?.();
+                      }}
+                    >
+                      {t("chat:modelPicker.connectAModelProvider")}
+                    </Button>
+                  </div>
+                )}
+              </div>
+            )}
           </Popover.Popup>
         </Popover.Positioner>
       </Popover.Portal>

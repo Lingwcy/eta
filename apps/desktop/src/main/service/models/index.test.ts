@@ -1,5 +1,5 @@
 import { createServer } from "node:http";
-import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, mkdir, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ManagedRuntime } from "effect";
@@ -13,6 +13,7 @@ import { CredentialService } from "@eta/core/service/credentials/index";
 import { ModelCatalogService } from "./index.ts";
 import { DesktopSettingsService } from "../settings/index.ts";
 import { DesktopAuthentication } from "../../authentication/index.ts";
+import { ExternalHarnessRegistry, type HarnessAdapter, type HarnessRunRequest } from "@eta/harness";
 
 // Keep unrelated built-in providers offline, but exercise the real Magpie provider and catalog.
 vi.mock("@earendil-works/pi-ai/providers/all", async () => {
@@ -40,6 +41,7 @@ async function setup() {
   vi.stubEnv("HOME", root);
   vi.stubEnv("USERPROFILE", root);
   vi.stubEnv("XDG_CONFIG_HOME", join(root, "xdg"));
+  vi.stubEnv("ETA_DISABLE_EXTERNAL_HARNESSES", "1");
   const config = join(root, ".config", "eta", "magpie.json");
   await mkdir(join(root, ".config", "eta"), { recursive: true });
   let ids = ["group/smart-split-2", "vendor/model"];
@@ -287,4 +289,117 @@ test("a Magpie route completes a real thread tool loop and retains its session a
   expect(
     turns.every((call) => call.model === "group/smart-split-2" && call.session === session),
   ).toBe(true);
+});
+
+test("detected local external harnesses run full native turns and persist native sessions across restarts", async () => {
+  const root = await mkdtemp(join(tmpdir(), "eta-external-harness-"));
+  cleanup.push(() => rm(root, { recursive: true, force: true }));
+  vi.stubEnv("HOME", root);
+  vi.stubEnv("USERPROFILE", root);
+  vi.stubEnv("XDG_CONFIG_HOME", join(root, "xdg"));
+
+  const calls: HarnessRunRequest[] = [];
+  const adapter: HarnessAdapter = {
+    id: "antigravity",
+    name: "Antigravity",
+    detect: async () => "/usr/local/bin/agy",
+    listModels: async () => [
+      {
+        id: "gemini-4-neon-high",
+        name: "Gemini Neon (High)",
+        contextWindow: 1_000_000,
+        maxTokens: 65_536,
+        input: ["text", "image"],
+        reasoning: true,
+        thinkingLevels: ["low", "medium", "high"],
+      },
+    ],
+    runTurn: async (_bin, request, emit) => {
+      calls.push(request);
+      const sessionId = request.nativeSessionId ?? "agy-native-1";
+      if (!request.ephemeral) emit({ type: "session", sessionId });
+      emit({ type: "thinking_delta", delta: "Working in native harness..." });
+      emit({ type: "text_delta", delta: `Native reply: ${request.prompt}` });
+      return { finalText: `Native reply: ${request.prompt}`, nativeSessionId: sessionId };
+    },
+  };
+
+  const openRuntime = () => {
+    const harnesses = new ExternalHarnessRegistry({
+      dataRoot: join(root, "data"),
+      adapters: [adapter],
+    });
+    const runtime = ManagedRuntime.make(
+      desktopServices(
+        join(root, "data"),
+        undefined,
+        undefined,
+        SkillsService.layerWith(root),
+        undefined,
+        undefined,
+        harnesses,
+      ),
+    );
+    cleanup.push(() => runtime.dispose());
+    return runtime;
+  };
+
+  const firstApp = openRuntime();
+  const catalog = await firstApp.runPromise(ModelCatalogService);
+  const credentials = await firstApp.runPromise(CredentialService);
+  const available = await firstApp.runPromise(catalog.list);
+  expect(available.some((m) => m.provider === "antigravity" && m.id === "gemini-4-neon-high")).toBe(
+    true,
+  );
+  const auth = new DesktopAuthentication(catalog.models, credentials.store, async () => {}, "test");
+  expect(auth.providers().some((p) => p.id === "antigravity")).toBe(false);
+
+  const projects = await firstApp.runPromise(ProjectService);
+  const project = await firstApp.runPromise(projects.register({ rootPath: root }));
+  const workspaces = await firstApp.runPromise(WorkspaceService);
+  const workspace = (await firstApp.runPromise(workspaces.list(project.id)))[0]!;
+  const threads = await firstApp.runPromise(ThreadService);
+  const thread = await firstApp.runPromise(threads.create(workspace.id));
+  await firstApp.runPromise(
+    threads.configure(thread.id, "antigravity", "gemini-4-neon-high", "high"),
+  );
+  const op1 = await firstApp.runPromise(threads.submit(thread.id, "First native prompt"));
+  await expect
+    .poll(
+      async () => (await firstApp.runPromise(threads.operation(thread.id, op1.operationId))).status,
+      {
+        timeout: 15000,
+      },
+    )
+    .toBe("completed");
+  expect(JSON.stringify(await firstApp.runPromise(threads.open(thread.id)))).toContain(
+    "Native reply: First native prompt",
+  );
+  await firstApp.dispose();
+
+  // Reopen desktop runtime and verify native session continuity across restart.
+  const secondApp = openRuntime();
+  const threads2 = await secondApp.runPromise(ThreadService);
+  const op2 = await secondApp.runPromise(threads2.submit(thread.id, "Second native prompt"));
+  await expect
+    .poll(
+      async () =>
+        (await secondApp.runPromise(threads2.operation(thread.id, op2.operationId))).status,
+      { timeout: 15000 },
+    )
+    .toBe("completed");
+
+  const canonicalRoot = await realpath(root);
+  const foregroundCalls = calls.filter((call) => !call.ephemeral);
+  expect(foregroundCalls).toHaveLength(2);
+  expect(foregroundCalls[0]).toMatchObject({
+    cwd: canonicalRoot,
+    nativeSessionId: undefined,
+    prompt: "First native prompt",
+  });
+  expect(foregroundCalls[1]).toMatchObject({
+    cwd: canonicalRoot,
+    nativeSessionId: "agy-native-1",
+    prompt: "Second native prompt",
+  });
 });

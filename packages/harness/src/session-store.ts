@@ -1,0 +1,110 @@
+import { randomUUID } from "node:crypto";
+import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
+import { dirname, join } from "node:path";
+import type { ExternalHarnessId } from "./types.ts";
+
+interface PersistedHarnessSessions {
+  version: 1;
+  bindings: Record<string, string>;
+}
+
+function emptyDict(): Record<string, string> {
+  return Object.create(null) as Record<string, string>;
+}
+
+function bindingKey(threadId: string, harnessId: ExternalHarnessId): string {
+  return `${harnessId}\0${threadId}`;
+}
+
+/**
+ * Durable map of `(etaThreadId, harnessId) -> nativeSessionId` so multi-turn
+ * conversations resume their underlying Codex/Antigravity/Pi session across restarts.
+ */
+export class ExternalHarnessSessionStore {
+  readonly filePath: string;
+  private loaded = false;
+  private loadPromise: Promise<void> | undefined;
+  private persistChain: Promise<void> = Promise.resolve();
+  private bindings = emptyDict();
+
+  constructor(dataRoot: string) {
+    this.filePath = join(dataRoot, "harnesses", "sessions.json");
+  }
+
+  private ensureLoaded(): Promise<void> {
+    if (this.loaded) return Promise.resolve();
+    if (this.loadPromise) return this.loadPromise;
+    this.loadPromise = this.load().catch(() => {
+      this.loaded = true;
+    });
+    return this.loadPromise;
+  }
+
+  private async load(): Promise<void> {
+    try {
+      const raw = await readFile(this.filePath, "utf8");
+      const parsed = JSON.parse(raw) as unknown;
+      if (
+        parsed &&
+        typeof parsed === "object" &&
+        (parsed as PersistedHarnessSessions).version === 1 &&
+        (parsed as PersistedHarnessSessions).bindings &&
+        typeof (parsed as PersistedHarnessSessions).bindings === "object"
+      ) {
+        const next = emptyDict();
+        const entries = (parsed as PersistedHarnessSessions).bindings;
+        for (const key of Object.keys(entries)) {
+          const val = entries[key];
+          if (typeof val === "string" && val.length > 0) next[key] = val;
+        }
+        this.bindings = next;
+      }
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "ENOENT") {
+        // Preserve empty map rather than crashing startup if store is unreadable.
+      }
+    }
+    this.loaded = true;
+  }
+
+  async get(threadId: string, harnessId: ExternalHarnessId): Promise<string | undefined> {
+    await this.ensureLoaded();
+    const key = bindingKey(threadId, harnessId);
+    return Object.prototype.hasOwnProperty.call(this.bindings, key)
+      ? this.bindings[key]
+      : undefined;
+  }
+
+  async set(
+    threadId: string,
+    harnessId: ExternalHarnessId,
+    nativeSessionId: string,
+  ): Promise<void> {
+    await this.ensureLoaded();
+    const key = bindingKey(threadId, harnessId);
+    if (
+      Object.prototype.hasOwnProperty.call(this.bindings, key) &&
+      this.bindings[key] === nativeSessionId
+    ) {
+      return;
+    }
+    this.bindings[key] = nativeSessionId;
+    await this.persist();
+  }
+
+  private persist(): Promise<void> {
+    const copy = emptyDict();
+    for (const key of Object.keys(this.bindings)) {
+      copy[key] = this.bindings[key]!;
+    }
+    const payload: PersistedHarnessSessions = { version: 1, bindings: copy };
+    const next = this.persistChain.then(async () => {
+      await mkdir(dirname(this.filePath), { recursive: true });
+      const tempPath = `${this.filePath}.${process.pid}.${randomUUID()}.tmp`;
+      await writeFile(tempPath, `${JSON.stringify(payload, null, 2)}\n`, "utf8");
+      await rename(tempPath, this.filePath);
+    });
+    this.persistChain = next.catch(() => {});
+    return next;
+  }
+}

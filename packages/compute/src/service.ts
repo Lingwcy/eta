@@ -26,20 +26,25 @@ import {
   type CreateComputeTunnelInput,
   type RunComputePluginInput,
   type SaveCustomPluginInput,
+  type StoredComputeAccount,
   type UpdateComputeAccountInput,
 } from "./types.ts";
+import { AutoDLAdapter } from "./autodl/adapter.ts";
 import { ColabAdapter } from "./colab/adapter.ts";
 import { normalizeColabSessionName } from "./colab/parser.ts";
 import type { TunnelSpawner } from "./colab/runner.ts";
 import { evaluateCostGuard, normalizeCostGuardPolicy } from "./guard.ts";
+import { normalizeApiBaseUrl, round2 } from "./http.ts";
 import {
   BUILTIN_PLUGINS,
   buildBuiltinPluginScript,
   ComputePluginStore,
   renderCustomPluginScript,
 } from "./plugins.ts";
+import { RunPodAdapter } from "./runpod/adapter.ts";
 import { ComputeAccountStore, defaultColabConfigPath } from "./store.ts";
 import { TunnelManager } from "./tunnels.ts";
+import { VastAdapter } from "./vast/adapter.ts";
 
 const MAX_GUARD_EVENTS = 100;
 const MAX_PLUGIN_RUNS = 50;
@@ -52,9 +57,20 @@ function cloneDictionary<T>(record: Record<string, T>): Record<string, T> {
   return copy;
 }
 
+function toPublicAccount(account: StoredComputeAccount): ComputeAccount {
+  const { apiKey, ...rest } = account;
+  return {
+    ...rest,
+    ...(apiKey ? { hasApiKey: true } : {}),
+    costGuard: { ...account.costGuard },
+  };
+}
+
 export interface ComputeManagerOptions {
   dataRoot: string;
   colabAdapter?: ComputeProviderAdapter;
+  /** Additional or replacement provider adapters keyed by `adapter.provider`. */
+  adapters?: readonly ComputeProviderAdapter[];
   tunnelSpawner?: TunnelSpawner;
   defaultConfigPath?: string;
   /** Disable background guard interval timer (e.g. in deterministic unit tests). */
@@ -74,9 +90,10 @@ export class ComputeManager {
   private initPromise: Promise<void> | undefined;
   private persistChain: Promise<void> = Promise.resolve();
   private disposed = false;
-  private accounts: ComputeAccount[] = [];
+  private accounts: StoredComputeAccount[] = [];
   private activeAccountId: string | null = null;
   private cli: ComputeCliStatus = { available: false };
+  private providerStatuses = createDictionary<ComputeCliStatus>();
   private usage = createDictionary<ComputeUsage>();
   private baselineBalances = createDictionary<number>();
   private sessions = createDictionary<ComputeSession[]>();
@@ -92,7 +109,17 @@ export class ComputeManager {
     this.store = new ComputeAccountStore(options.dataRoot);
     this.pluginStore = new ComputePluginStore(options.dataRoot);
     const colab = options.colabAdapter ?? new ColabAdapter();
-    this.adapters = new Map([[colab.provider, colab]]);
+    this.adapters = new Map<string, ComputeProviderAdapter>([
+      [colab.provider, colab],
+      ["autodl", new AutoDLAdapter()],
+      ["runpod", new RunPodAdapter()],
+      ["vast", new VastAdapter()],
+    ]);
+    if (options.adapters) {
+      for (const adapter of options.adapters) {
+        this.adapters.set(adapter.provider, adapter);
+      }
+    }
     this.defaultConfigPath = options.defaultConfigPath ?? defaultColabConfigPath();
     this.disableGuardTimer = options.disableGuardTimer ?? false;
     this.tunnels = new TunnelManager({
@@ -208,7 +235,7 @@ export class ComputeManager {
     return adapter;
   }
 
-  private requireAccount(accountId?: string): ComputeAccount {
+  private requireAccount(accountId?: string): StoredComputeAccount {
     const targetId = accountId ?? this.activeAccountId;
     if (!targetId) {
       throw new ComputeError("AccountNotFound", "No compute account selected.");
@@ -272,10 +299,8 @@ export class ComputeManager {
     }
     return {
       cli: { ...this.cli },
-      accounts: this.accounts.map((account) => ({
-        ...account,
-        costGuard: { ...account.costGuard },
-      })),
+      providerStatuses: cloneDictionary(this.providerStatuses),
+      accounts: this.accounts.map(toPublicAccount),
       activeAccountId: this.activeAccountId,
       usage: usageCopy,
       sessions: sessionsCopy,
@@ -330,35 +355,66 @@ export class ComputeManager {
 
   async refresh(accountId?: string): Promise<ComputeSnapshot> {
     await this.ensureInitialized();
-    const colab = this.getAdapter("colab");
-    this.cli = await colab.probe();
-
     const targets = accountId
       ? [this.requireAccount(accountId)]
       : this.accounts.length > 0
         ? this.accounts
         : [];
 
-    if (!this.cli.available) {
-      for (const account of targets) {
-        this.errors[account.id] = this.cli.error ?? "Colab CLI is not available.";
-        account.connected = false;
-        account.lastCheckedAt = Date.now();
-        account.lastError = this.errors[account.id];
+    const needsColabProbe = !accountId || targets.some((account) => account.provider === "colab");
+    if (needsColabProbe) {
+      const colab = this.adapters.get("colab");
+      if (colab) {
+        this.cli = await colab.probe();
+        this.providerStatuses.colab = { ...this.cli };
       }
-      this.emit();
-      return this.snapshot();
     }
 
     await Promise.all(
       targets.map(async (account) => {
         const adapter = this.getAdapter(account.provider);
         const now = Date.now();
+        if (
+          adapter.capabilities.kind === "cli" &&
+          account.provider === "colab" &&
+          !this.cli.available
+        ) {
+          const message = this.cli.error ?? "Colab CLI is not available.";
+          this.errors[account.id] = message;
+          account.connected = false;
+          account.lastCheckedAt = now;
+          account.lastError = message;
+          return;
+        }
         try {
+          if (adapter.capabilities.kind === "api") {
+            this.providerStatuses[account.provider] = await adapter.probe();
+          }
           const [rawUsage, rawSessions] = await Promise.all([
             adapter.getUsage(account),
             adapter.listSessions(account),
           ]);
+          const mergedSessions = this.mergeSessions(account.id, rawSessions, now);
+          const runningCostSum = mergedSessions
+            .filter((session) => session.status === "running")
+            .reduce(
+              (sum, session) =>
+                sum +
+                (typeof session.hourlyCost === "number" &&
+                Number.isFinite(session.hourlyCost) &&
+                session.hourlyCost > 0
+                  ? session.hourlyCost
+                  : 0),
+              0,
+            );
+          const burnRatePerHour =
+            rawUsage.burnRatePerHour ?? (runningCostSum > 0 ? round2(runningCostSum) : null);
+          const estimatedHoursRemaining =
+            rawUsage.estimatedHoursRemaining ??
+            (rawUsage.balance !== null && burnRatePerHour !== null && burnRatePerHour > 0
+              ? Number((rawUsage.balance / burnRatePerHour).toFixed(1))
+              : null);
+
           if (
             rawUsage.balance !== null &&
             getOwn(this.baselineBalances, account.id) === undefined
@@ -372,10 +428,12 @@ export class ComputeManager {
               : null;
           this.usage[account.id] = {
             ...rawUsage,
+            burnRatePerHour,
+            estimatedHoursRemaining,
             baselineBalance: baseline,
             spentSinceBaseline,
           };
-          this.sessions[account.id] = this.mergeSessions(account.id, rawSessions, now);
+          this.sessions[account.id] = mergedSessions;
           delete this.errors[account.id];
           account.connected = true;
           account.lastCheckedAt = now;
@@ -470,6 +528,9 @@ export class ComputeManager {
         };
       }
     }
+    const adapter = this.getAdapter(account.provider);
+    const unit =
+      getOwn(this.usage, account.id)?.currencyLabel ?? adapter.capabilities.currencyLabel;
     this.pushGuardEvents([
       {
         id: randomUUID(),
@@ -477,7 +538,7 @@ export class ComputeManager {
         severity: "info",
         rule: "check",
         message: account.costGuard.enabled
-          ? `Cost guard enabled (floor: ${account.costGuard.balanceFloorCu ?? "off"} CU, cap: ${account.costGuard.sessionSpendCapCu ?? "off"} CU, max: ${account.costGuard.maxRuntimeMinutes ?? "off"}m, idle: ${account.costGuard.idleStopMinutes ?? "off"}m).`
+          ? `Cost guard enabled (floor: ${account.costGuard.balanceFloorCu ?? "off"} ${unit}, cap: ${account.costGuard.sessionSpendCapCu ?? "off"} ${unit}, max: ${account.costGuard.maxRuntimeMinutes ?? "off"}m, idle: ${account.costGuard.idleStopMinutes ?? "off"}m).`
           : "Cost guard disabled.",
         timestamp: Date.now(),
       },
@@ -494,17 +555,40 @@ export class ComputeManager {
     if (!label) {
       throw new ComputeError("InvalidInput", "Account label cannot be empty.");
     }
-    this.getAdapter(input.provider);
+    const adapter = this.getAdapter(input.provider);
+    const isApi = adapter.capabilities.kind === "api";
+    const apiKey = input.apiKey?.trim() || undefined;
+    if (isApi && !apiKey) {
+      throw new ComputeError(
+        "InvalidInput",
+        `API token/key is required for ${input.provider} accounts.`,
+      );
+    }
+    const apiBaseUrl =
+      isApi && input.apiBaseUrl?.trim()
+        ? normalizeApiBaseUrl(
+            input.apiBaseUrl,
+            adapter.capabilities.defaultBaseUrl ?? input.apiBaseUrl,
+          )
+        : undefined;
 
     const id = `${input.provider}-${randomUUID().slice(0, 8)}`;
-    const configPath = input.configPath?.trim() || this.defaultConfigPath;
-    const account: ComputeAccount = {
+    const configPath =
+      input.configPath?.trim() ||
+      (isApi
+        ? (apiBaseUrl ?? adapter.capabilities.defaultBaseUrl ?? input.provider)
+        : this.defaultConfigPath);
+    const account: StoredComputeAccount = {
       id,
       provider: input.provider,
       label,
-      authStrategy: input.authStrategy ?? "oauth2",
+      authStrategy: input.authStrategy ?? (isApi ? "token" : "oauth2"),
       configPath,
       ...(input.oauthConfigPath?.trim() ? { oauthConfigPath: input.oauthConfigPath.trim() } : {}),
+      ...(apiKey ? { apiKey, hasApiKey: true } : {}),
+      ...(apiBaseUrl ? { apiBaseUrl } : {}),
+      ...(input.defaultImage?.trim() ? { defaultImage: input.defaultImage.trim() } : {}),
+      ...(input.defaultRegion?.trim() ? { defaultRegion: input.defaultRegion.trim() } : {}),
       connected: false,
       costGuard: { ...DEFAULT_COST_GUARD_POLICY },
     };
@@ -519,6 +603,7 @@ export class ComputeManager {
   async updateAccount(input: UpdateComputeAccountInput): Promise<ComputeSnapshot> {
     await this.ensureInitialized();
     const account = this.requireAccount(input.accountId);
+    const adapter = this.getAdapter(account.provider);
     if (input.label !== undefined) {
       const label = input.label.trim();
       if (!label) throw new ComputeError("InvalidInput", "Account label cannot be empty.");
@@ -535,6 +620,44 @@ export class ComputeManager {
         delete account.oauthConfigPath;
       } else {
         account.oauthConfigPath = input.oauthConfigPath.trim();
+      }
+    }
+    if (input.apiKey !== undefined) {
+      if (input.apiKey === null || !input.apiKey.trim()) {
+        delete account.apiKey;
+        delete account.hasApiKey;
+      } else {
+        account.apiKey = input.apiKey.trim();
+        account.hasApiKey = true;
+      }
+    }
+    if (input.apiBaseUrl !== undefined) {
+      if (input.apiBaseUrl === null || !input.apiBaseUrl.trim()) {
+        delete account.apiBaseUrl;
+        if (adapter.capabilities.defaultBaseUrl) {
+          account.configPath = adapter.capabilities.defaultBaseUrl;
+        }
+      } else {
+        const normalized = normalizeApiBaseUrl(
+          input.apiBaseUrl,
+          adapter.capabilities.defaultBaseUrl ?? input.apiBaseUrl,
+        );
+        account.apiBaseUrl = normalized;
+        account.configPath = normalized;
+      }
+    }
+    if (input.defaultImage !== undefined) {
+      if (input.defaultImage === null || !input.defaultImage.trim()) {
+        delete account.defaultImage;
+      } else {
+        account.defaultImage = input.defaultImage.trim();
+      }
+    }
+    if (input.defaultRegion !== undefined) {
+      if (input.defaultRegion === null || !input.defaultRegion.trim()) {
+        delete account.defaultRegion;
+      } else {
+        account.defaultRegion = input.defaultRegion.trim();
       }
     }
     await this.persist();
@@ -638,7 +761,12 @@ export class ComputeManager {
       );
     }
 
-    const normalized = normalizeColabSessionName(raw);
+    const normalized =
+      account.provider === "colab"
+        ? normalizeColabSessionName(raw)
+        : raw.startsWith(`${account.id}:`)
+          ? raw.slice(account.id.length + 1).trim()
+          : raw;
     const matched = known.find(
       (session) =>
         session.name === normalized ||
@@ -661,13 +789,33 @@ export class ComputeManager {
     return { account, sessionName: normalized || raw, availableSessions };
   }
 
+  async startSession(accountId?: string, sessionName?: string): Promise<ComputeSnapshot> {
+    const { account, sessionName: target } = await this.resolveSession(accountId, sessionName);
+    const adapter = this.getAdapter(account.provider);
+    if (!adapter.startSession) {
+      throw new ComputeError(
+        "InvalidInput",
+        `Provider '${account.provider}' does not support restarting stopped instances.`,
+      );
+    }
+    await adapter.startSession(account, target);
+    this.touchSessionActivity(account.id, target);
+    this.emit();
+    return this.refresh(account.id);
+  }
+
   async stopSession(accountId?: string, sessionName?: string): Promise<ComputeSnapshot> {
     const { account, sessionName: target } = await this.resolveSession(accountId, sessionName);
     const adapter = this.getAdapter(account.provider);
     this.tunnels.stopForSession(account.id, target);
     await adapter.stopSession(account, target);
     const existing = getOwn(this.sessions, account.id) ?? [];
-    this.sessions[account.id] = existing.filter((entry) => entry.name !== target);
+    this.sessions[account.id] =
+      adapter.capabilities.kind === "cli"
+        ? existing.filter((entry) => entry.name !== target)
+        : existing.map((entry) =>
+            entry.name === target ? { ...entry, status: "stopped" as const } : entry,
+          );
     this.emit();
     return this.refresh(account.id);
   }

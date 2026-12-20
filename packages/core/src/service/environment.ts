@@ -9,6 +9,7 @@ import type { EtaSessionMetadata } from "../shared/sessions.ts";
 import type { GitHubAdapter } from "../platform/github.ts";
 import type { ComputerService } from "@eta/computer-use/service";
 import type { ComputeManager } from "@eta/compute";
+import type { ExternalHarnessRegistry } from "@eta/harness";
 
 export interface CoreEnvironment {
   readonly computer?: {
@@ -18,6 +19,7 @@ export interface CoreEnvironment {
   readonly compute?: {
     manager: ComputeManager;
   };
+  readonly harnesses?: ExternalHarnessRegistry;
   readonly github?: GitHubAdapter;
   readonly userAgent: string;
   readonly authorizeScheduleWorkspace: (workspaceId: string) => Promise<void>;
@@ -51,6 +53,7 @@ export class CoreEnvironmentService extends Context.Service<
       github: options.github,
       computer: options.computer,
       compute: options.compute,
+      harnesses: options.harnesses,
       shutdown: options.shutdown ?? "preserve",
       allowedSandboxModes: options.allowedSandboxModes ?? sandboxModes,
       sandboxWorkerPath: options.sandboxWorkerPath,

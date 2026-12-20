@@ -1,6 +1,6 @@
 {
   "name": "@eta/desktop",
-  "version": "0.1.173",
+  "version": "0.1.174",
   "private": true,
   "type": "module",
   "main": "dist/electron/main.cjs",
@@ -24,6 +24,7 @@
     "@eta/compute": "workspace:*",
     "@eta/computer-use": "workspace:*",
     "@eta/core": "workspace:*",
+    "@eta/harness": "workspace:*",
     "@pierre/diffs": "catalog:",
     "@tanstack/react-virtual": "catalog:",
     "class-variance-authority": "^0.7.1",

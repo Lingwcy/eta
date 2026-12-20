@@ -3,6 +3,7 @@ export type QuotaConnection = { providerId: string; connectionId: string };
 export type QuotaWindow = {
   id: string;
   name: string;
+  group?: string;
   usedPercent?: number;
   remaining?: number;
   total?: number;

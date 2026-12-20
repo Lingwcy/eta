@@ -4,6 +4,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, expect, test, vi } from "vite-plus/test";
 import { fauxAssistantMessage, fauxToolCall } from "@earendil-works/pi-ai";
 import type { AgentSnapshot } from "@eta/core/agent/protocol";
+import { HARNESS_TOOL_META_KEY } from "@eta/harness/types";
 import { i18n } from "@/i18n";
 import { getTools, indexTools, toolsForMessage } from "@/agent/selectors";
 import { getChatMessages } from "../chat/chat-messages";
@@ -306,4 +307,156 @@ test("computer tool displays description and surfaces recorded screenshots at th
   await act(async () => triggers[2]!.click());
   expect(container.querySelectorAll("img")).toHaveLength(3);
   expect(container.querySelectorAll("img")[2]!.src).toBe("data:image/png;base64,Ag==");
+});
+
+test("external harness native tool calls render as expandable Eta tool cards above final text without leaking metadata", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    },
+  );
+  Object.defineProperty(HTMLElement.prototype, "getAnimations", {
+    configurable: true,
+    value: () => [],
+  });
+  await i18n.changeLanguage("en");
+  const container = document.createElement("div");
+  document.body.append(container);
+  root = createRoot(container);
+
+  const streamingMessage = fauxAssistantMessage(
+    [
+      { type: "thinking", thinking: "Checking desktop directory" },
+      fauxToolCall(
+        "web",
+        {
+          query: "arXiv cs.AI",
+          [HARNESS_TOOL_META_KEY]: {
+            rawName: "search_web",
+            status: "settled",
+            description: "Search web: arXiv cs.AI",
+            output: "Found 8 papers",
+          },
+        },
+        { id: "agy:1" },
+      ),
+      fauxToolCall(
+        "bash",
+        {
+          command: "ls ~/Desktop",
+          [HARNESS_TOOL_META_KEY]: {
+            rawName: "run_command",
+            status: "running",
+            description: "ls ~/Desktop",
+          },
+        },
+        { id: "agy:2" },
+      ),
+    ],
+    { stopReason: "pending" },
+  );
+
+  const snapshot: AgentSnapshot = {
+    configuration: {
+      model: { provider: "antigravity", modelId: "gemini-helium" },
+      thinkingLevel: "low",
+    },
+    transcript: [],
+    operation: {
+      id: "run-1",
+      kind: "run",
+      startedAt: 1,
+      status: "running",
+      fromTipId: null,
+      runningTools: [],
+      streamingMessage,
+    },
+    lastResult: null,
+    faulted: false,
+  };
+
+  const renderSnapshot = async () =>
+    act(async () =>
+      root!.render(
+        getChatMessages(snapshot).map((entry) =>
+          createElement(ChatMessage, {
+            key: entry.id,
+            message: entry.message,
+            tools: toolsForMessage(
+              indexTools(getTools(snapshot)),
+              entry.message.role === "assistant"
+                ? entry.message.content.flatMap((part) =>
+                    part.type === "toolCall" ? [part.id] : [],
+                  )
+                : [],
+            ),
+            streaming: entry.streaming,
+            animate: false,
+          }),
+        ),
+      ),
+    );
+
+  // Live streaming: web tool settled, bash tool running.
+  await renderSnapshot();
+  expect(container.textContent).toContain("Search web: arXiv cs.AI");
+  expect(container.textContent).toContain("ls ~/Desktop");
+  expect(container.textContent).toContain("Running");
+  expect(container.textContent).not.toContain("[run_command]");
+
+  // Final persisted turn with answer text after tool calls: tool cards stay above final text and expand cleanly.
+  const settledMessage = fauxAssistantMessage(
+    [
+      { type: "thinking", thinking: "Checking desktop directory" },
+      fauxToolCall(
+        "web",
+        {
+          query: "arXiv cs.AI",
+          [HARNESS_TOOL_META_KEY]: {
+            rawName: "search_web",
+            status: "settled",
+            description: "Search web: arXiv cs.AI",
+            output: "Found 8 papers",
+          },
+        },
+        { id: "agy:1" },
+      ),
+      fauxToolCall(
+        "bash",
+        {
+          command: "ls ~/Desktop",
+          [HARNESS_TOOL_META_KEY]: {
+            rawName: "run_command",
+            status: "settled",
+            description: "ls ~/Desktop",
+            output: "software\ndoc\n",
+          },
+        },
+        { id: "agy:2" },
+      ),
+      { type: "text", text: "Here are your desktop files." },
+    ],
+    { stopReason: "stop" },
+  );
+  snapshot.transcript = [{ id: "m1", type: "message", message: settledMessage }];
+  snapshot.operation = null;
+  await renderSnapshot();
+
+  const textOrder = container.textContent ?? "";
+  expect(textOrder.indexOf("ls ~/Desktop")).toBeGreaterThan(-1);
+  expect(textOrder.indexOf("Here are your desktop files.")).toBeGreaterThan(
+    textOrder.indexOf("ls ~/Desktop"),
+  );
+
+  // Expand the bash tool card and verify clean args + output with no internal metadata leaked.
+  const triggers = [...container.querySelectorAll<HTMLButtonElement>("button[aria-expanded]")];
+  const bashTrigger = triggers.find((btn) => btn.textContent?.includes("ls ~/Desktop"))!;
+  await act(async () => bashTrigger.click());
+  expect(container.textContent).toContain('"command": "ls ~/Desktop"');
+  expect(container.textContent).toContain("software");
+  expect(container.textContent).not.toContain(HARNESS_TOOL_META_KEY);
 });

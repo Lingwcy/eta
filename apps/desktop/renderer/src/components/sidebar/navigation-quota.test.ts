@@ -311,3 +311,48 @@ test("refresh failure retains the last allowance and retry cooldown keeps the to
     await f.close();
   }
 });
+
+test("external local harness sessions load the sidebar quota ring without OAuth credentials", async () => {
+  const agyQuota: SubscriptionQuota = {
+    providerId: "antigravity",
+    connectionId: "harness:antigravity",
+    status: "ready",
+    readAt: Date.now(),
+    windows: [
+      {
+        id: "gemini-weekly",
+        group: "Gemini Models",
+        name: "Weekly limit",
+        usedPercent: 9,
+        windowMinutes: 10080,
+      },
+      {
+        id: "3p-weekly",
+        group: "Claude and GPT models",
+        name: "Weekly limit",
+        usedPercent: 32,
+        windowMinutes: 10080,
+      },
+    ],
+  };
+  const query = vi.fn<DesktopBridge["subscriptionQuota"]>(async () => agyQuota);
+  const f = await fixture(query);
+  try {
+    await f.render(
+      { provider: "antigravity", modelId: "gemini-4-neon", tabId: "chat-agy", cloud: false },
+      {
+        ...catalog,
+        credentials: [],
+        quotaConnections: [{ providerId: "antigravity", connectionId: "harness:antigravity" }],
+      },
+    );
+    expect(query).toHaveBeenCalledWith("antigravity", "harness:antigravity", false);
+    await f.focus();
+    expect(document.body.textContent).toContain("Gemini Models");
+    expect(document.body.textContent).toContain("91% remaining");
+    expect(document.body.textContent).toContain("Claude and GPT models");
+    expect(document.body.textContent).toContain("68% remaining");
+  } finally {
+    await f.close();
+  }
+});
