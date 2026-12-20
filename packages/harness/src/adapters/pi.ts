@@ -1,14 +1,9 @@
 import { randomUUID } from "node:crypto";
-import { readFile } from "node:fs/promises";
-import { homedir } from "node:os";
-import { join } from "node:path";
 import { findLocalBinary, runCommand, spawnStreamingCommand } from "../binary.ts";
 import { buildHarnessToolCallUpdate } from "../tool-normalizer.ts";
-import { parseCodexWhamUsage } from "./codex.ts";
 import type {
   HarnessAdapter,
   HarnessModelSpec,
-  HarnessQuotaWindow,
   HarnessRunRequest,
   HarnessThinkingLevel,
   HarnessUsage,
@@ -103,112 +98,13 @@ function parsePiUsage(raw: unknown): HarnessUsage | undefined {
 
 export interface PiAdapterOptions {
   readonly binaryPath?: string;
-  readonly agentDir?: string;
   readonly runCmd?: typeof runCommand;
   readonly spawnStream?: typeof spawnStreamingCommand;
-  readonly fetch?: typeof fetch;
-}
-
-interface PiAuthOAuthRecord {
-  readonly codex?: { access: string; accountId: string };
-  readonly copilot?: { refresh: string };
-}
-
-async function readPiQuotaAuth(agentDir: string): Promise<PiAuthOAuthRecord> {
-  try {
-    const raw = await readFile(join(agentDir, "auth.json"), "utf8");
-    const parsed = JSON.parse(raw) as Record<string, unknown>;
-    const codexRaw = parsed["openai-codex"];
-    const copilotRaw = parsed["github-copilot"];
-    const result: { codex?: { access: string; accountId: string }; copilot?: { refresh: string } } =
-      {};
-    if (codexRaw && typeof codexRaw === "object" && !Array.isArray(codexRaw)) {
-      const c = codexRaw as Record<string, unknown>;
-      if (
-        c.type === "oauth" &&
-        typeof c.access === "string" &&
-        c.access &&
-        typeof c.accountId === "string" &&
-        c.accountId
-      ) {
-        result.codex = { access: c.access, accountId: c.accountId };
-      }
-    }
-    if (copilotRaw && typeof copilotRaw === "object" && !Array.isArray(copilotRaw)) {
-      const g = copilotRaw as Record<string, unknown>;
-      if (
-        g.type === "oauth" &&
-        typeof g.refresh === "string" &&
-        g.refresh &&
-        !(typeof g.enterpriseUrl === "string" && g.enterpriseUrl)
-      ) {
-        result.copilot = { refresh: g.refresh };
-      }
-    }
-    return result;
-  } catch {
-    return {};
-  }
-}
-
-function parseCopilotUsage(value: unknown): HarnessQuotaWindow[] {
-  if (!value || typeof value !== "object" || Array.isArray(value)) return [];
-  const root = value as Record<string, unknown>;
-  const snapshots = root.quota_snapshots;
-  if (!snapshots || typeof snapshots !== "object" || Array.isArray(snapshots)) return [];
-  const snapObj = snapshots as Record<string, unknown>;
-  const resetText =
-    typeof root.quota_reset_date_utc === "string"
-      ? root.quota_reset_date_utc
-      : typeof root.quota_reset_date === "string"
-        ? root.quota_reset_date
-        : undefined;
-  const defaultReset = resetText ? Date.parse(resetText) : NaN;
-  const windows: HarnessQuotaWindow[] = [];
-  for (const id of ["chat", "completions", "premium_interactions"] as const) {
-    const raw = snapObj[id];
-    if (!raw || typeof raw !== "object" || Array.isArray(raw)) continue;
-    const row = raw as Record<string, unknown>;
-    const resetNum =
-      typeof row.quota_reset_at === "number" && row.quota_reset_at > 0
-        ? row.quota_reset_at * 1000
-        : undefined;
-    const resetsAt = resetNum ?? (Number.isFinite(defaultReset) ? defaultReset : undefined);
-    const label =
-      id === "chat" ? "Chat" : id === "completions" ? "Completions" : "Premium requests";
-    if (row.unlimited === true) {
-      windows.push({
-        id: `copilot:${id}`,
-        name: label,
-        group: "GitHub Copilot",
-        unlimited: true,
-        ...(resetsAt !== undefined ? { resetsAt } : {}),
-      });
-      continue;
-    }
-    const pct =
-      typeof row.percent_remaining === "number" && Number.isFinite(row.percent_remaining)
-        ? row.percent_remaining
-        : undefined;
-    if (pct !== undefined) {
-      windows.push({
-        id: `copilot:${id}`,
-        name: label,
-        group: "GitHub Copilot",
-        usedPercent: Math.max(0, Math.min(100, Math.round((100 - pct) * 10) / 10)),
-        ...(resetsAt !== undefined ? { resetsAt } : {}),
-      });
-    }
-  }
-  return windows;
 }
 
 export function createPiAdapter(options: PiAdapterOptions = {}): HarnessAdapter {
   const execCmd = options.runCmd ?? runCommand;
   const streamCmd = options.spawnStream ?? spawnStreamingCommand;
-  const fetcher = options.fetch ?? fetch;
-  const agentDir =
-    options.agentDir ?? process.env.PI_CODING_AGENT_DIR ?? join(homedir(), ".pi", "agent");
 
   return {
     id: "pi",
@@ -222,69 +118,6 @@ export function createPiAdapter(options: PiAdapterOptions = {}): HarnessAdapter 
       const result = await execCmd(binaryPath, ["--list-models"], { timeoutMs: 10_000, signal });
       if (result.exitCode !== 0) return [];
       return parsePiModelsList(result.stdout);
-    },
-
-    async supportsQuota() {
-      const auth = await readPiQuotaAuth(agentDir);
-      return Boolean(auth.codex || auth.copilot);
-    },
-
-    async readQuota(_binaryPath, signal) {
-      const auth = await readPiQuotaAuth(agentDir);
-      const reqSignal = signal
-        ? AbortSignal.any([signal, AbortSignal.timeout(15_000)])
-        : AbortSignal.timeout(15_000);
-      const tasks: Promise<HarnessQuotaWindow[]>[] = [];
-      if (auth.codex) {
-        const codex = auth.codex;
-        tasks.push(
-          fetcher("https://chatgpt.com/backend-api/wham/usage", {
-            headers: {
-              Authorization: `Bearer ${codex.access}`,
-              "ChatGPT-Account-Id": codex.accountId,
-              Accept: "application/json",
-            },
-            signal: reqSignal,
-            redirect: "manual",
-          })
-            .then(async (res) => {
-              if (!res.ok) {
-                void res.body?.cancel().catch(() => {});
-                return [];
-              }
-              return parseCodexWhamUsage(await res.json()).map((w) => ({
-                ...w,
-                id: `codex:${w.id}`,
-                group: "OpenAI Codex",
-              }));
-            })
-            .catch(() => []),
-        );
-      }
-      if (auth.copilot) {
-        const copilot = auth.copilot;
-        tasks.push(
-          fetcher("https://api.github.com/copilot_internal/user", {
-            headers: {
-              Authorization: `token ${copilot.refresh}`,
-              Accept: "application/json",
-              "User-Agent": "Eta",
-            },
-            signal: reqSignal,
-            redirect: "manual",
-          })
-            .then(async (res) => {
-              if (!res.ok) {
-                void res.body?.cancel().catch(() => {});
-                return [];
-              }
-              return parseCopilotUsage(await res.json());
-            })
-            .catch(() => []),
-        );
-      }
-      const batches = await Promise.all(tasks);
-      return batches.flat();
     },
 
     async runTurn(binaryPath, request, emit) {
