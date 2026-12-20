@@ -4,6 +4,12 @@ export { findLocalBinary, runCommand, spawnStreamingCommand } from "./binary.ts"
 export { ExternalHarnessSessionStore } from "./session-store.ts";
 export { buildHarnessPrompt, type HarnessPromptContext } from "./handoff.ts";
 export {
+  buildHarnessToolCallUpdate,
+  canonicalHarnessToolName,
+  describeHarnessToolCall,
+  normalizeHarnessToolArgs,
+} from "./tool-normalizer.ts";
+export {
   buildAntigravityArgs,
   createAntigravityAdapter,
   parseAntigravityModels,

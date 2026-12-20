@@ -6,11 +6,14 @@ import {
 } from "@/components/schedules/schedule-tool-notice";
 import { useMessageExpansion } from "@/components/chat/chat-message-state";
 import {
+  Bot,
   Clock3,
   CircleX,
   FileCode2,
   FilePenLine,
+  Globe,
   Monitor,
+  Plug,
   Search,
   Terminal,
   Wrench,
@@ -27,9 +30,13 @@ import { FileDiff } from "lucide-react";
 
 const toolIcons = {
   read: Search,
+  search: Search,
   edit: FilePenLine,
   write: FileCode2,
   bash: Terminal,
+  web: Globe,
+  subagent: Bot,
+  mcp: Plug,
   computer: Monitor,
 };
 

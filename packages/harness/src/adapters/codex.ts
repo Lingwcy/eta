@@ -3,6 +3,7 @@ import { readFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { findLocalBinary, spawnStreamingCommand } from "../binary.ts";
+import { buildHarnessToolCallUpdate } from "../tool-normalizer.ts";
 import type {
   HarnessAdapter,
   HarnessModelSpec,
@@ -210,6 +211,17 @@ export function createCodexAdapter(options: CodexAdapterOptions = {}): HarnessAd
       let usage: HarnessUsage | undefined;
       let streamError: string | undefined;
       const seenItemText = new Map<string, number>();
+      let toolSeq = 0;
+
+      const stringifyValue = (value: unknown): string | undefined => {
+        if (typeof value === "string") return value;
+        if (value === null || value === undefined) return undefined;
+        try {
+          return JSON.stringify(value, null, 2);
+        } catch {
+          return undefined;
+        }
+      };
 
       const emitDelta = (
         itemId: string,
@@ -244,30 +256,106 @@ export function createCodexAdapter(options: CodexAdapterOptions = {}): HarnessAd
           typeof record.item === "object"
         ) {
           const item = record.item as Record<string, unknown>;
-          const itemId = typeof item.id === "string" ? item.id : `item:${type}`;
+          const itemId = typeof item.id === "string" && item.id ? item.id : `item:${++toolSeq}`;
           const itemType = typeof item.type === "string" ? item.type : "";
           const text = typeof item.text === "string" ? item.text : "";
           if (itemType === "reasoning" && text) {
             emitDelta(`reasoning:${itemId}`, text, "thinking_delta");
           } else if (itemType === "agent_message" && text) {
             emitDelta(`message:${itemId}`, text, "text_delta");
-          } else if (
-            itemType === "command_execution" ||
-            itemType === "file_change" ||
-            itemType === "mcp_tool_call"
-          ) {
-            const label =
-              itemType === "command_execution"
-                ? typeof item.command === "string"
-                  ? `bash: ${item.command.slice(0, 80)}`
-                  : "bash"
-                : itemType === "mcp_tool_call" && typeof item.tool === "string"
-                  ? item.tool
-                  : itemType;
+          } else if (itemType === "command_execution") {
+            const command = typeof item.command === "string" ? item.command : "";
+            const isError =
+              (typeof item.exit_code === "number" && item.exit_code !== 0) ||
+              item.status === "failed";
+            const status = type === "item.completed" ? (isError ? "error" : "settled") : "running";
+            const output =
+              typeof item.aggregated_output === "string" ? item.aggregated_output : undefined;
             emit({
-              type: "tool_activity",
-              name: label,
-              status: type === "item.completed" ? "end" : "start",
+              type: "tool_call",
+              tool: buildHarnessToolCallUpdate({
+                callId: `codex:${itemId}`,
+                rawName: "command_execution",
+                status,
+                rawArgs: command ? { command } : {},
+                output,
+                isError,
+              }),
+            });
+          } else if (itemType === "file_change") {
+            const changes = Array.isArray(item.changes) ? item.changes : [];
+            const firstPath = changes
+              .map((entry) =>
+                entry &&
+                typeof entry === "object" &&
+                typeof (entry as { path?: unknown }).path === "string"
+                  ? (entry as { path: string }).path
+                  : undefined,
+              )
+              .find(Boolean);
+            const summaryOutput = changes
+              .map((entry) => {
+                if (!entry || typeof entry !== "object") return "";
+                const row = entry as Record<string, unknown>;
+                return `${typeof row.kind === "string" ? row.kind : "update"} ${typeof row.path === "string" ? row.path : ""}`.trim();
+              })
+              .filter(Boolean)
+              .join("\n");
+            const isError = item.status === "failed";
+            const status = type === "item.completed" ? (isError ? "error" : "settled") : "running";
+            emit({
+              type: "tool_call",
+              tool: buildHarnessToolCallUpdate({
+                callId: `codex:${itemId}`,
+                rawName: "file_change",
+                status,
+                rawArgs: {
+                  ...(firstPath ? { path: firstPath } : {}),
+                  ...(changes.length ? { changes } : {}),
+                },
+                output: summaryOutput || undefined,
+                isError,
+              }),
+            });
+          } else if (itemType === "mcp_tool_call") {
+            const server = typeof item.server === "string" ? item.server : undefined;
+            const tool = typeof item.tool === "string" ? item.tool : undefined;
+            const rawArgs: Record<string, unknown> = {
+              ...(server ? { server } : {}),
+              ...(tool ? { tool } : {}),
+              ...(item.arguments &&
+              typeof item.arguments === "object" &&
+              !Array.isArray(item.arguments)
+                ? (item.arguments as Record<string, unknown>)
+                : {}),
+            };
+            const isError = Boolean(item.error) || item.status === "failed";
+            const status = type === "item.completed" ? (isError ? "error" : "settled") : "running";
+            emit({
+              type: "tool_call",
+              tool: buildHarnessToolCallUpdate({
+                callId: `codex:${itemId}`,
+                rawName: "mcp_tool_call",
+                status,
+                rawArgs,
+                output: stringifyValue(item.result ?? item.error),
+                isError,
+              }),
+            });
+          } else if (itemType === "web_search") {
+            const query = typeof item.query === "string" ? item.query : "";
+            const isError = item.status === "failed";
+            const status = type === "item.completed" ? (isError ? "error" : "settled") : "running";
+            emit({
+              type: "tool_call",
+              tool: buildHarnessToolCallUpdate({
+                callId: `codex:${itemId}`,
+                rawName: "web_search",
+                status,
+                rawArgs: query ? { query } : {},
+                output: stringifyValue(item.result),
+                isError,
+              }),
             });
           }
           return;

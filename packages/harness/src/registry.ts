@@ -4,6 +4,8 @@ import {
   type Api,
   type AssistantMessage,
   type AssistantMessageEventStream,
+  type JsonObject,
+  type JsonValue,
   type Model,
   type Provider,
   type ProviderStreams,
@@ -11,6 +13,7 @@ import {
   type StreamOptions,
   type TextContent,
   type ThinkingContent,
+  type ToolCall,
   type TranscriptContext,
 } from "@earendil-works/pi-ai";
 import { createAntigravityAdapter } from "./adapters/antigravity.ts";
@@ -18,14 +21,16 @@ import { createCodexAdapter } from "./adapters/codex.ts";
 import { createPiAdapter } from "./adapters/pi.ts";
 import { buildHarnessPrompt } from "./handoff.ts";
 import { ExternalHarnessSessionStore } from "./session-store.ts";
-import type {
-  DetectedHarness,
-  ExternalHarnessId,
-  HarnessAdapter,
-  HarnessModelSpec,
-  HarnessSandboxMode,
-  HarnessThinkingLevel,
-  HarnessUsage,
+import {
+  HARNESS_TOOL_META_KEY,
+  type DetectedHarness,
+  type ExternalHarnessId,
+  type HarnessAdapter,
+  type HarnessModelSpec,
+  type HarnessSandboxMode,
+  type HarnessThinkingLevel,
+  type HarnessToolCallUpdate,
+  type HarnessUsage,
 } from "./types.ts";
 
 const ALL_THINKING_LEVELS: readonly HarnessThinkingLevel[] = [
@@ -39,6 +44,7 @@ const ALL_THINKING_LEVELS: readonly HarnessThinkingLevel[] = [
 
 const DEFAULT_DISCOVER_TIMEOUT_MS = 8_000;
 const DEFAULT_MODEL_CACHE_TTL_MS = 5 * 60_000;
+const MAX_TOOL_OUTPUT_CHARS = 32_768;
 
 export interface HarnessThreadContext {
   readonly cwd: string;
@@ -83,9 +89,46 @@ function combineSignalWithTimeout(signal: AbortSignal | undefined, timeoutMs: nu
   return signal ? AbortSignal.any([signal, timeout]) : timeout;
 }
 
-function formatToolActivity(name: string, status: "start" | "end", summary?: string): string {
-  const detail = summary?.trim() ? `: ${summary.trim()}` : "";
-  return status === "start" ? `\n[${name}${detail}]\n` : "";
+function isJsonObject(value: JsonValue | undefined): value is JsonObject {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+function toJsonValue(value: unknown, depth = 0): JsonValue {
+  if (value === null || typeof value === "boolean" || typeof value === "string") return value;
+  if (typeof value === "number") return Number.isFinite(value) ? value : null;
+  if (depth >= 6) return null;
+  if (Array.isArray(value)) return value.map((item) => toJsonValue(item, depth + 1));
+  if (typeof value === "object") {
+    const out: JsonObject = {};
+    for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+      if (v !== undefined) out[k] = toJsonValue(v, depth + 1);
+    }
+    return out;
+  }
+  return typeof value === "bigint" || typeof value === "symbol" ? String(value) : null;
+}
+
+function truncateToolOutput(output: string): string {
+  if (output.length <= MAX_TOOL_OUTPUT_CHARS) return output;
+  return `${output.slice(0, MAX_TOOL_OUTPUT_CHARS)}\n… [truncated]`;
+}
+
+function buildToolCallArguments(tool: HarnessToolCallUpdate): JsonObject {
+  const args: JsonObject = {};
+  for (const [key, value] of Object.entries(tool.args)) {
+    if (key !== HARNESS_TOOL_META_KEY && value !== undefined) {
+      args[key] = toJsonValue(value);
+    }
+  }
+  const meta: JsonObject = {
+    rawName: tool.rawName,
+    status: tool.status,
+  };
+  if (tool.description) meta.description = tool.description;
+  if (tool.output !== undefined) meta.output = truncateToolOutput(tool.output);
+  if (tool.isError || tool.status === "error") meta.isError = true;
+  args[HARNESS_TOOL_META_KEY] = meta;
+  return args;
 }
 
 function emptyUsage(): AssistantMessage["usage"] {
@@ -227,6 +270,7 @@ export class ExternalHarnessRegistry {
         let openBlockType: "thinking" | "text" | undefined;
         let openBlockIndex = -1;
         let emittedText = false;
+        const toolSlots = new Map<string, { index: number; closed: boolean }>();
 
         const closeOpenBlock = () => {
           if (!openBlockType || openBlockIndex < 0) return;
@@ -248,6 +292,83 @@ export class ExternalHarnessRegistry {
           }
           openBlockType = undefined;
           openBlockIndex = -1;
+        };
+
+        const closeOpenToolCalls = (finalizeRunning: boolean) => {
+          for (const slot of toolSlots.values()) {
+            if (slot.closed) continue;
+            const block = partial.content[slot.index];
+            if (block?.type === "toolCall") {
+              if (finalizeRunning) {
+                const meta = block.arguments[HARNESS_TOOL_META_KEY];
+                if (isJsonObject(meta) && meta.status === "running") {
+                  block.arguments = {
+                    ...block.arguments,
+                    [HARNESS_TOOL_META_KEY]: { ...meta, status: "settled" },
+                  };
+                }
+              }
+              stream.push({
+                type: "toolcall_end",
+                contentIndex: slot.index,
+                toolCall: block,
+                partial,
+              });
+            }
+            slot.closed = true;
+          }
+        };
+
+        const upsertToolCall = (tool: HarnessToolCallUpdate) => {
+          closeOpenBlock();
+          const toolArgs = buildToolCallArguments(tool);
+          const existing = toolSlots.get(tool.callId);
+          if (!existing) {
+            const block: ToolCall = {
+              type: "toolCall",
+              id: tool.callId,
+              name: tool.name,
+              arguments: toolArgs,
+            };
+            const index = partial.content.push(block) - 1;
+            const slot = { index, closed: false };
+            toolSlots.set(tool.callId, slot);
+            stream.push({ type: "toolcall_start", contentIndex: index, partial });
+            stream.push({
+              type: "toolcall_delta",
+              contentIndex: index,
+              delta: JSON.stringify(toolArgs),
+              partial,
+            });
+            if (tool.status !== "running") {
+              stream.push({ type: "toolcall_end", contentIndex: index, toolCall: block, partial });
+              slot.closed = true;
+            }
+            return;
+          }
+
+          const block = partial.content[existing.index];
+          if (block?.type !== "toolCall") return;
+          block.name = tool.name;
+          block.arguments = toolArgs;
+          if (!existing.closed) {
+            if (tool.status !== "running") {
+              stream.push({
+                type: "toolcall_end",
+                contentIndex: existing.index,
+                toolCall: block,
+                partial,
+              });
+              existing.closed = true;
+            } else {
+              stream.push({
+                type: "toolcall_delta",
+                contentIndex: existing.index,
+                delta: "",
+                partial,
+              });
+            }
+          }
         };
 
         const appendThinking = (delta: string) => {
@@ -352,11 +473,9 @@ export class ExternalHarnessRegistry {
                 case "text_delta":
                   appendText(event.delta);
                   break;
-                case "tool_activity": {
-                  const line = formatToolActivity(event.name, event.status, event.summary);
-                  if (line) appendThinking(line);
+                case "tool_call":
+                  upsertToolCall(event.tool);
                   break;
-                }
                 case "usage":
                   applyUsage(partial.usage, event.usage);
                   break;
@@ -379,6 +498,7 @@ export class ExternalHarnessRegistry {
           }
 
           closeOpenBlock();
+          closeOpenToolCalls(!options?.signal?.aborted);
 
           if (options?.signal?.aborted) {
             partial.stopReason = "aborted";
@@ -398,6 +518,7 @@ export class ExternalHarnessRegistry {
           stream.push({ type: "done", reason: "stop", message: partial });
         } catch (error) {
           closeOpenBlock();
+          closeOpenToolCalls(false);
           const aborted = Boolean(options?.signal?.aborted);
           partial.stopReason = aborted ? "aborted" : "error";
           partial.errorMessage = aborted

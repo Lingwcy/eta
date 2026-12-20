@@ -1,4 +1,5 @@
 import { findLocalBinary, runCommand, spawnStreamingCommand } from "../binary.ts";
+import { buildHarnessToolCallUpdate } from "../tool-normalizer.ts";
 import type {
   HarnessAdapter,
   HarnessModelSpec,
@@ -175,6 +176,17 @@ export function createAntigravityAdapter(options: AntigravityAdapterOptions = {}
       let resultText: string | undefined;
       let usage: HarnessUsage | undefined;
       let streamError: string | undefined;
+      let toolSeq = 0;
+
+      const extractOutputText = (value: unknown): string | undefined => {
+        if (typeof value === "string") return value;
+        if (value === null || value === undefined) return undefined;
+        try {
+          return JSON.stringify(value, null, 2);
+        } catch {
+          return undefined;
+        }
+      };
 
       const handleEvent = (line: string) => {
         if (!line.startsWith("{")) return;
@@ -209,18 +221,44 @@ export function createAntigravityAdapter(options: AntigravityAdapterOptions = {}
           }
           const stepType = typeof step.step_type === "string" ? step.step_type : "";
           const state = typeof step.state === "string" ? step.state : "";
+          const toolInfo =
+            step.tool_info && typeof step.tool_info === "object"
+              ? (step.tool_info as Record<string, unknown>)
+              : undefined;
           if (
-            stepType &&
-            stepType !== "user_input" &&
-            stepType !== "agent_response" &&
-            stepType !== "thinking"
+            (stepType &&
+              stepType !== "user_input" &&
+              stepType !== "agent_response" &&
+              stepType !== "thinking") ||
+            toolInfo
           ) {
-            const toolName =
-              typeof step.tool_name === "string" && step.tool_name ? step.tool_name : stepType;
+            const rawName =
+              (typeof step.tool_name === "string" && step.tool_name) ||
+              (typeof toolInfo?.name === "string" && toolInfo.name) ||
+              stepType ||
+              "tool";
+            const callId =
+              typeof step.step_index === "number" ? `agy:${step.step_index}` : `agy:${++toolSeq}`;
+            const rawArgs = toolInfo?.parameters ?? step.parameters ?? step.arguments;
+            const output = extractOutputText(
+              toolInfo?.output ?? toolInfo?.result ?? toolInfo?.error ?? step.output,
+            );
+            const isError =
+              state === "ERROR" ||
+              state === "FAILED" ||
+              toolInfo?.is_error === true ||
+              Boolean(toolInfo?.error);
+            const status = isError ? "error" : state === "DONE" ? "settled" : "running";
             emit({
-              type: "tool_activity",
-              name: toolName,
-              status: state === "DONE" ? "end" : "start",
+              type: "tool_call",
+              tool: buildHarnessToolCallUpdate({
+                callId,
+                rawName,
+                status,
+                rawArgs,
+                output,
+                isError,
+              }),
             });
           }
           const stepUsage = parseAgyUsage(step.usage);

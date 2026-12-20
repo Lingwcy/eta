@@ -12,6 +12,17 @@ export function isExternalHarnessProvider(providerId: string): providerId is Ext
   return (EXTERNAL_HARNESS_IDS as readonly string[]).includes(providerId);
 }
 
+/** Reserved key on external harness ToolCall.arguments carrying native execution state for UI rendering. */
+export const HARNESS_TOOL_META_KEY = "__etaHarnessTool";
+
+export interface HarnessToolMeta {
+  readonly rawName: string;
+  readonly status: "running" | "settled" | "error";
+  readonly description?: string;
+  readonly output?: string;
+  readonly isError?: boolean;
+}
+
 export type HarnessThinkingLevel = "minimal" | "low" | "medium" | "high" | "xhigh" | "max";
 
 export type HarnessSandboxMode = "read-only" | "workspace-write" | "danger-full-access";
@@ -40,11 +51,23 @@ export interface HarnessUsage {
   readonly cacheWrite: number;
 }
 
+export interface HarnessToolCallUpdate {
+  readonly callId: string;
+  readonly rawName: string;
+  /** Canonical Eta tool name used for icons/labels (`bash`, `read`, `edit`, `write`, `search`, `web`, `subagent`, `mcp`, or rawName). */
+  readonly name: string;
+  readonly status: "running" | "settled" | "error";
+  readonly args: Record<string, unknown>;
+  readonly description?: string;
+  readonly output?: string;
+  readonly isError?: boolean;
+}
+
 export type HarnessStreamEvent =
   | { type: "session"; sessionId: string }
   | { type: "thinking_delta"; delta: string }
   | { type: "text_delta"; delta: string }
-  | { type: "tool_activity"; name: string; status: "start" | "end"; summary?: string }
+  | { type: "tool_call"; tool: HarnessToolCallUpdate }
   | { type: "usage"; usage: HarnessUsage }
   | { type: "error"; message: string };
 

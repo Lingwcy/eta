@@ -115,7 +115,7 @@ describe("Antigravity adapter", () => {
     ]);
   });
 
-  it("streams NDJSON events and captures conversation_id and usage", async () => {
+  it("streams NDJSON events including structured tool calls, conversation_id, and usage", async () => {
     const dir = await makeTempDir();
     const bin = await makeExecutableScript(
       dir,
@@ -124,6 +124,8 @@ describe("Antigravity adapter", () => {
 const events = [
   { event: "init", conversation_id: "agy-conv-1", init: {} },
   { event: "step_update", step_update: { step_type: "agent_response", thinking_delta: "Thinking..." } },
+  { event: "step_update", step_update: { step_index: 2, state: "ACTIVE", step_type: "tool", tool_name: "run_command", tool_info: { name: "run_command", parameters: { CommandLine: "echo hi" } } } },
+  { event: "step_update", step_update: { step_index: 2, state: "DONE", step_type: "tool", tool_name: "run_command", tool_info: { name: "run_command", parameters: { CommandLine: "echo hi" }, output: "hi\\n" } } },
   { event: "step_update", step_update: { step_type: "agent_response", text_delta: "Hello " } },
   { event: "step_update", step_update: { step_type: "agent_response", text_delta: "world" } },
   { event: "result", result: { conversation_id: "agy-conv-1", status: "SUCCESS", response: "Hello world", usage: { input_tokens: 10, output_tokens: 5, cache_read_tokens: 2 } } },
@@ -137,7 +139,7 @@ for (const e of events) process.stdout.write(JSON.stringify(e) + "\\n");
     const result = await adapter.runTurn(
       bin,
       {
-        modelId: "gemini-4-neon-high",
+        modelId: "gemini-4-neon",
         prompt: "hi",
         cwd: dir,
         sandboxMode: "workspace-write",
@@ -151,6 +153,26 @@ for (const e of events) process.stdout.write(JSON.stringify(e) + "\\n");
     expect(received.some((e) => e.type === "thinking_delta" && e.delta === "Thinking...")).toBe(
       true,
     );
+    const toolEvents = received.filter((e) => e.type === "tool_call").map((e) => e.tool);
+    expect(toolEvents).toEqual([
+      {
+        callId: "agy:2",
+        rawName: "run_command",
+        name: "bash",
+        status: "running",
+        args: { command: "echo hi" },
+        description: "echo hi",
+      },
+      {
+        callId: "agy:2",
+        rawName: "run_command",
+        name: "bash",
+        status: "settled",
+        args: { command: "echo hi" },
+        description: "echo hi",
+        output: "hi\n",
+      },
+    ]);
     expect(
       received
         .filter((e) => e.type === "text_delta")
@@ -271,9 +293,10 @@ describe("Codex adapter", () => {
       `
 const events = [
   { type: "thread.started", thread_id: "codex-thread-9" },
-  { type: "item.started", item: { type: "command_execution", command: "ls -la" } },
-  { type: "item.completed", item: { type: "reasoning", text: "Checked workspace" } },
-  { type: "item.completed", item: { type: "agent_message", text: "Done!" } },
+  { type: "item.started", item: { id: "cmd-1", type: "command_execution", command: "ls -la" } },
+  { type: "item.completed", item: { id: "cmd-1", type: "command_execution", command: "ls -la", aggregated_output: "README.md\\n", exit_code: 0 } },
+  { type: "item.completed", item: { id: "r-1", type: "reasoning", text: "Checked workspace" } },
+  { type: "item.completed", item: { id: "m-1", type: "agent_message", text: "Done!" } },
   { type: "turn.completed", usage: { input_tokens: 100, cached_input_tokens: 40, output_tokens: 20 } },
 ];
 for (const e of events) process.stdout.write(JSON.stringify(e) + "\\n");
@@ -296,9 +319,25 @@ for (const e of events) process.stdout.write(JSON.stringify(e) + "\\n");
     expect(result.nativeSessionId).toBe("codex-thread-9");
     expect(result.finalText).toBe("Done!");
     expect(result.usage).toEqual({ input: 100, output: 20, cacheRead: 40, cacheWrite: 0 });
-    expect(received.some((e) => e.type === "tool_activity" && e.name === "bash: ls -la")).toBe(
-      true,
-    );
+    expect(received.filter((e) => e.type === "tool_call").map((e) => e.tool)).toEqual([
+      {
+        callId: "codex:cmd-1",
+        rawName: "command_execution",
+        name: "bash",
+        status: "running",
+        args: { command: "ls -la" },
+        description: "ls -la",
+      },
+      {
+        callId: "codex:cmd-1",
+        rawName: "command_execution",
+        name: "bash",
+        status: "settled",
+        args: { command: "ls -la" },
+        description: "ls -la",
+        output: "README.md\n",
+      },
+    ]);
   });
 });
 
@@ -389,8 +428,8 @@ describe("Pi adapter", () => {
 const events = [
   { type: "session", id: "pi-sess-42" },
   { type: "message_update", assistantMessageEvent: { type: "thinking_delta", delta: "Planning..." } },
-  { type: "tool_execution_start", toolName: "read", args: { path: "README.md" } },
-  { type: "tool_execution_end", toolName: "read" },
+  { type: "tool_execution_start", toolCallId: "call-1", toolName: "read", args: { path: "README.md" } },
+  { type: "tool_execution_end", toolCallId: "call-1", toolName: "read", result: { content: [{ type: "text", text: "# Hello" }] }, isError: false },
   { type: "message_update", assistantMessageEvent: { type: "text_delta", delta: "All good." } },
   { type: "turn_end", message: { role: "assistant", usage: { input: 50, output: 12, cacheRead: 5, cacheWrite: 0 } } },
 ];
@@ -414,6 +453,24 @@ for (const e of events) process.stdout.write(JSON.stringify(e) + "\\n");
     expect(result.nativeSessionId).toBe("pi-sess-42");
     expect(result.finalText).toBe("All good.");
     expect(result.usage).toEqual({ input: 50, output: 12, cacheRead: 5, cacheWrite: 0 });
-    expect(received.some((e) => e.type === "tool_activity" && e.name === "read")).toBe(true);
+    expect(received.filter((e) => e.type === "tool_call").map((e) => e.tool)).toEqual([
+      {
+        callId: "call-1",
+        rawName: "read",
+        name: "read",
+        status: "running",
+        args: { path: "README.md" },
+        description: "Read README.md",
+      },
+      {
+        callId: "call-1",
+        rawName: "read",
+        name: "read",
+        status: "settled",
+        args: { path: "README.md" },
+        description: "Read README.md",
+        output: "# Hello",
+      },
+    ]);
   });
 });

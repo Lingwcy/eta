@@ -1,5 +1,32 @@
 import type { SnapshotTool, AgentSnapshot } from "@eta/core/agent/protocol";
+import { HARNESS_TOOL_META_KEY, type HarnessToolMeta } from "@eta/harness/types";
 import { Option, Schema } from "effect";
+
+function extractHarnessTool(args: Record<string, unknown>): {
+  args: Record<string, unknown>;
+  meta?: HarnessToolMeta;
+} {
+  if (!Object.hasOwn(args, HARNESS_TOOL_META_KEY)) return { args };
+  const raw = args[HARNESS_TOOL_META_KEY];
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return { args };
+  const rec = raw as Record<string, unknown>;
+  const status = rec.status;
+  if (status !== "running" && status !== "settled" && status !== "error") return { args };
+  const cleanArgs: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(args)) {
+    if (key !== HARNESS_TOOL_META_KEY) cleanArgs[key] = value;
+  }
+  return {
+    args: cleanArgs,
+    meta: {
+      rawName: typeof rec.rawName === "string" ? rec.rawName : "",
+      status,
+      ...(typeof rec.description === "string" ? { description: rec.description } : {}),
+      ...(typeof rec.output === "string" ? { output: rec.output } : {}),
+      ...(rec.isError === true ? { isError: true } : {}),
+    },
+  };
+}
 
 const CodemodeDetails = Schema.Struct({
   calls: Schema.Array(
@@ -67,14 +94,30 @@ export function getTools(snapshot: AgentSnapshot): SnapshotTool[] {
     const message = entry.message;
     if (message.role === "assistant") {
       for (const content of message.content) {
-        if (content.type === "toolCall")
-          tools.set(content.id, {
-            // Forks can inherit a call without its result. Only live tools are executing here.
-            status: "incomplete",
-            toolCallId: content.id,
-            toolName: content.name,
-            args: content.arguments,
-          });
+        if (content.type === "toolCall") {
+          const { args, meta } = extractHarnessTool(content.arguments);
+          if (meta) {
+            tools.set(content.id, {
+              status: meta.status === "running" ? "incomplete" : "settled",
+              toolCallId: content.id,
+              toolName: content.name,
+              args,
+              ...(meta.description ? { description: meta.description } : {}),
+              ...(meta.output !== undefined
+                ? { result: { content: [{ type: "text", text: meta.output }] } }
+                : {}),
+              ...(meta.isError || meta.status === "error" ? { isError: true } : {}),
+            });
+          } else {
+            tools.set(content.id, {
+              // Forks can inherit a call without its result. Only live tools are executing here.
+              status: "incomplete",
+              toolCallId: content.id,
+              toolName: content.name,
+              args,
+            });
+          }
+        }
       }
     } else if (message.role === "toolResult") {
       const tool = tools.get(message.toolCallId);
@@ -135,12 +178,27 @@ export function getTools(snapshot: AgentSnapshot): SnapshotTool[] {
   if (active && !operation.retry && !operation.deferred) {
     for (const part of operation.streamingMessage?.content ?? []) {
       if (part.type !== "toolCall" || tools.has(part.id)) continue;
-      tools.set(part.id, {
-        toolCallId: part.id,
-        toolName: part.name,
-        args: part.arguments,
-        status: "generating",
-      });
+      const { args, meta } = extractHarnessTool(part.arguments);
+      if (meta) {
+        tools.set(part.id, {
+          toolCallId: part.id,
+          toolName: part.name,
+          args,
+          status: meta.status === "running" ? "running" : "settled",
+          ...(meta.description ? { description: meta.description } : {}),
+          ...(meta.output !== undefined
+            ? { result: { content: [{ type: "text", text: meta.output }] } }
+            : {}),
+          ...(meta.isError || meta.status === "error" ? { isError: true } : {}),
+        });
+      } else {
+        tools.set(part.id, {
+          toolCallId: part.id,
+          toolName: part.name,
+          args,
+          status: "generating",
+        });
+      }
     }
   }
   for (const tool of operation?.runningTools ?? []) tools.set(tool.toolCallId, tool);

@@ -5,7 +5,11 @@ import { createModels, type Context } from "@earendil-works/pi-ai";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 import { ExternalHarnessRegistry } from "../src/registry.ts";
 import { ExternalHarnessSessionStore } from "../src/session-store.ts";
-import type { HarnessAdapter, HarnessRunRequest } from "../src/types.ts";
+import {
+  HARNESS_TOOL_META_KEY,
+  type HarnessAdapter,
+  type HarnessRunRequest,
+} from "../src/types.ts";
 
 const tempDirs: string[] = [];
 
@@ -68,7 +72,29 @@ describe("ExternalHarnessRegistry", () => {
         calls.push(req);
         emit({ type: "session", sessionId: req.nativeSessionId ?? "agy-session-1" });
         emit({ type: "thinking_delta", delta: "Analyzing..." });
-        emit({ type: "tool_activity", name: "shell", status: "start", summary: "git status" });
+        emit({
+          type: "tool_call",
+          tool: {
+            callId: "agy:1",
+            rawName: "run_command",
+            name: "bash",
+            status: "running",
+            args: { command: "git status" },
+            description: "git status",
+          },
+        });
+        emit({
+          type: "tool_call",
+          tool: {
+            callId: "agy:1",
+            rawName: "run_command",
+            name: "bash",
+            status: "settled",
+            args: { command: "git status" },
+            description: "git status",
+            output: "nothing to commit",
+          },
+        });
         emit({ type: "text_delta", delta: `Echo: ${req.prompt}` });
         emit({ type: "usage", usage: { input: 20, output: 8, cacheRead: 0, cacheWrite: 0 } });
         return {
@@ -157,6 +183,24 @@ describe("ExternalHarnessRegistry", () => {
 
     expect(turn1.stopReason).toBe("stop");
     expect(turn1.usage.totalTokens).toBe(28);
+    expect(turn1.content).toEqual([
+      { type: "thinking", thinking: "Analyzing..." },
+      {
+        type: "toolCall",
+        id: "agy:1",
+        name: "bash",
+        arguments: {
+          command: "git status",
+          [HARNESS_TOOL_META_KEY]: {
+            rawName: "run_command",
+            status: "settled",
+            description: "git status",
+            output: "nothing to commit",
+          },
+        },
+      },
+      { type: "text", text: expect.stringContaining("Continue in Antigravity") },
+    ]);
     expect(calls[0]?.cwd).toBe("/tmp/project-a");
     expect(calls[0]?.sandboxMode).toBe("workspace-write");
     expect(calls[0]?.nativeSessionId).toBeUndefined();

@@ -38,6 +38,19 @@ export function ChatMessage({
           .filter((text) => text.trim())
           .join("\n\n")
       : "";
+  const firstToolIndex =
+    message.role === "assistant"
+      ? message.content.findIndex((part) => part.type === "toolCall")
+      : -1;
+  const firstTextIndex =
+    message.role === "assistant"
+      ? message.content.findIndex((part) => part.type === "text" && part.text.trim())
+      : -1;
+  const toolsBeforeText =
+    tools.length > 0 &&
+    firstToolIndex >= 0 &&
+    firstTextIndex >= 0 &&
+    firstToolIndex < firstTextIndex;
   if (!text && !thinking && !images.length && !tools.length) return null;
   return (
     <EntranceAnimation value={animate}>
@@ -55,6 +68,7 @@ export function ChatMessage({
               }
             />
           )}
+          {toolsBeforeText && <TaskList tools={tools} />}
           {images.length > 0 && (
             <div className="ml-auto flex max-w-[85%] flex-wrap justify-end gap-2">
               {images.map((image, index) => (
@@ -80,7 +94,7 @@ export function ChatMessage({
                 )}
               </div>
             ))}
-          {tools.length > 0 && <TaskList tools={tools} />}
+          {tools.length > 0 && !toolsBeforeText && <TaskList tools={tools} />}
         </div>
       </Reveal>
     </EntranceAnimation>

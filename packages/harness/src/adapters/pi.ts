@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { findLocalBinary, runCommand, spawnStreamingCommand } from "../binary.ts";
+import { buildHarnessToolCallUpdate } from "../tool-normalizer.ts";
 import type {
   HarnessAdapter,
   HarnessModelSpec,
@@ -129,6 +130,32 @@ export function createPiAdapter(options: PiAdapterOptions = {}): HarnessAdapter 
       let fallbackText: string | undefined;
       let usage: HarnessUsage | undefined;
       let streamError: string | undefined;
+      const toolArgsById = new Map<string, unknown>();
+      let toolSeq = 0;
+
+      const extractPiToolOutput = (raw: unknown): string | undefined => {
+        if (typeof raw === "string") return raw;
+        if (!raw || typeof raw !== "object") return undefined;
+        const obj = raw as Record<string, unknown>;
+        if (Array.isArray(obj.content)) {
+          const texts = obj.content
+            .map((part) =>
+              part &&
+              typeof part === "object" &&
+              (part as { type?: unknown }).type === "text" &&
+              typeof (part as { text?: unknown }).text === "string"
+                ? (part as { text: string }).text
+                : "",
+            )
+            .filter(Boolean);
+          if (texts.length > 0) return texts.join("\n");
+        }
+        try {
+          return JSON.stringify(raw, null, 2);
+        } catch {
+          return undefined;
+        }
+      };
 
       const handleEvent = (line: string) => {
         if (!line.startsWith("{")) return;
@@ -172,13 +199,40 @@ export function createPiAdapter(options: PiAdapterOptions = {}): HarnessAdapter 
           return;
         }
 
-        if (type === "tool_execution_start" || type === "tool_execution_end") {
+        if (
+          type === "tool_execution_start" ||
+          type === "tool_execution_update" ||
+          type === "tool_execution_end"
+        ) {
           const toolName =
             typeof record.toolName === "string" && record.toolName ? record.toolName : "tool";
+          const callId =
+            typeof record.toolCallId === "string" && record.toolCallId
+              ? record.toolCallId
+              : `pi:${type === "tool_execution_start" ? ++toolSeq : Math.max(toolSeq, 1)}`;
+          if (type === "tool_execution_start" && record.args !== undefined) {
+            toolArgsById.set(callId, record.args);
+          }
+          const rawArgs = record.args ?? toolArgsById.get(callId);
+          const isError = type === "tool_execution_end" && record.isError === true;
+          const status =
+            type === "tool_execution_end" ? (isError ? "error" : "settled") : "running";
+          const output =
+            type === "tool_execution_end"
+              ? extractPiToolOutput(record.result)
+              : type === "tool_execution_update"
+                ? extractPiToolOutput(record.partialResult)
+                : undefined;
           emit({
-            type: "tool_activity",
-            name: toolName,
-            status: type === "tool_execution_end" ? "end" : "start",
+            type: "tool_call",
+            tool: buildHarnessToolCallUpdate({
+              callId,
+              rawName: toolName,
+              status,
+              rawArgs,
+              output,
+              isError,
+            }),
           });
           return;
         }
