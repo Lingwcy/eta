@@ -4,7 +4,7 @@ import { getOwn, type ComputeSnapshot } from "@eta/compute/types";
 import { t } from "@/i18n";
 import { Button } from "@/components/ui/button";
 import { ScrollArea } from "@/components/ui/scroll-area";
-import { PlatformIcon } from "./platforms";
+import { computePlatform, PlatformIcon } from "./platforms";
 import { formatNumber, StatusDot } from "./shared";
 
 interface Props {
@@ -36,8 +36,13 @@ export function ComputeSidebar({
       <ScrollArea className="flex-1" gutter="overlay">
         <nav className="flex flex-col gap-0.5 px-2">
           {snapshot?.accounts.map((account) => {
-            const balance = formatNumber(getOwn(snapshot.usage, account.id)?.balance, 1);
-            const running = getOwn(snapshot.sessions, account.id)?.length ?? 0;
+            const usage = getOwn(snapshot.usage, account.id);
+            const unit =
+              usage?.currencyLabel ?? computePlatform(account.provider).capabilities.currencyLabel;
+            const balance = formatNumber(usage?.balance, 1);
+            const running = (getOwn(snapshot.sessions, account.id) ?? []).filter(
+              (session) => session.status === "running" || session.status === "starting",
+            ).length;
             const error = Boolean(getOwn(snapshot.errors, account.id));
             return (
               <Button
@@ -61,7 +66,7 @@ export function ComputeSidebar({
                   </span>
                   <span className="truncate pl-6 text-xs text-subtle">
                     {[
-                      balance ? `${balance} CU` : null,
+                      balance ? `${balance} ${unit}` : null,
                       running ? t("compute:sidebar.running", { count: running }) : null,
                     ]
                       .filter(Boolean)
@@ -76,9 +81,13 @@ export function ComputeSidebar({
           )}
         </nav>
       </ScrollArea>
-      {snapshot && !snapshot.cli.available && (
-        <p className="px-4 pt-2 text-xs text-danger-text-600">{t("compute:sidebar.cliMissing")}</p>
-      )}
+      {snapshot &&
+        !snapshot.cli.available &&
+        snapshot.accounts.some((account) => account.provider === "colab") && (
+          <p className="px-4 pt-2 text-xs text-danger-text-600">
+            {t("compute:sidebar.cliMissing")}
+          </p>
+        )}
     </aside>
   );
 }

@@ -1,9 +1,9 @@
 import { randomUUID } from "node:crypto";
 import {
   ComputeError,
-  type ComputeAccount,
   type ComputeProviderAdapter,
   type ComputeTunnel,
+  type StoredComputeAccount,
 } from "./types.ts";
 import {
   nodeTunnelSpawner,
@@ -57,7 +57,7 @@ export class TunnelManager {
   }
 
   start(input: {
-    account: ComputeAccount;
+    account: StoredComputeAccount;
     adapter: ComputeProviderAdapter;
     sessionName: string;
     localPort: number;
@@ -78,28 +78,43 @@ export class TunnelManager {
       }
     }
 
-    const proxyCommand = input.adapter.buildSshProxyCommand(input.account, input.sessionName);
-    const sshArgs = [
-      "-N",
-      "-T",
-      "-o",
-      "BatchMode=yes",
-      "-o",
-      "ExitOnForwardFailure=yes",
-      "-o",
-      "ServerAliveInterval=30",
-      "-o",
-      "ServerAliveCountMax=3",
-      "-o",
-      "StrictHostKeyChecking=no",
-      "-o",
-      "UserKnownHostsFile=/dev/null",
-      "-o",
-      `ProxyCommand=${proxyCommand}`,
-      "-L",
-      `127.0.0.1:${localPort}:127.0.0.1:${remotePort}`,
-      "root@colab",
-    ];
+    let sshArgs: string[];
+    if (input.adapter.buildSshTunnelArgs) {
+      sshArgs = input.adapter.buildSshTunnelArgs(
+        input.account,
+        input.sessionName,
+        localPort,
+        remotePort,
+      );
+    } else if (input.adapter.buildSshProxyCommand) {
+      const proxyCommand = input.adapter.buildSshProxyCommand(input.account, input.sessionName);
+      sshArgs = [
+        "-N",
+        "-T",
+        "-o",
+        "BatchMode=yes",
+        "-o",
+        "ExitOnForwardFailure=yes",
+        "-o",
+        "ServerAliveInterval=30",
+        "-o",
+        "ServerAliveCountMax=3",
+        "-o",
+        "StrictHostKeyChecking=no",
+        "-o",
+        "UserKnownHostsFile=/dev/null",
+        "-o",
+        `ProxyCommand=${proxyCommand}`,
+        "-L",
+        `127.0.0.1:${localPort}:127.0.0.1:${remotePort}`,
+        `root@${input.account.provider}`,
+      ];
+    } else {
+      throw new ComputeError(
+        "TunnelFailed",
+        `Provider '${input.account.provider}' does not support SSH port forwarding.`,
+      );
+    }
 
     const id = `tunnel-${randomUUID().slice(0, 8)}`;
     const proc = this.spawner("ssh", sshArgs);

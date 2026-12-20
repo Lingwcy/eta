@@ -1,0 +1,232 @@
+import { request as httpRequest } from "node:http";
+import { request as httpsRequest } from "node:https";
+import { ComputeError } from "./types.ts";
+
+export interface HttpJsonRequest {
+  method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
+  url: string;
+  headers?: Readonly<Record<string, string>>;
+  body?: unknown;
+  timeoutMs?: number;
+  signal?: AbortSignal;
+}
+
+export interface HttpJsonResponse {
+  status: number;
+  text: string;
+}
+
+export type HttpTransport = (request: HttpJsonRequest) => Promise<HttpJsonResponse>;
+
+/** Normalize and validate an API base URL (only http/https origins are accepted). */
+export function normalizeApiBaseUrl(raw: string | undefined, fallback: string): string {
+  const candidate = (raw?.trim() || fallback).replace(/\/+$/, "");
+  let parsed: URL;
+  try {
+    parsed = new URL(candidate);
+  } catch {
+    throw new ComputeError("InvalidInput", `Invalid API base URL: ${candidate}`);
+  }
+  if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
+    throw new ComputeError(
+      "InvalidInput",
+      `Unsupported API base URL protocol (${parsed.protocol}); expected http: or https:.`,
+    );
+  }
+  return candidate;
+}
+
+/**
+ * Default transport backed by `node:http` / `node:https`.
+ * Unlike WHATWG `fetch()`, this also supports JSON request bodies on GET (required by AutoDL Pro API).
+ */
+export const nodeHttpTransport: HttpTransport = (req) =>
+  new Promise((resolve, reject) => {
+    let url: URL;
+    try {
+      url = new URL(req.url);
+    } catch {
+      reject(new ComputeError("InvalidInput", `Invalid request URL: ${req.url}`));
+      return;
+    }
+
+    const hasBody = req.body !== undefined;
+    const payload = hasBody ? Buffer.from(JSON.stringify(req.body), "utf8") : undefined;
+    const headers: Record<string, string> = {
+      Accept: "application/json",
+      ...req.headers,
+      ...(payload
+        ? {
+            "Content-Type": "application/json",
+            "Content-Length": String(payload.length),
+          }
+        : {}),
+    };
+
+    const transport = url.protocol === "https:" ? httpsRequest : httpRequest;
+    const timeoutMs = req.timeoutMs ?? 20_000;
+    let settled = false;
+
+    const finish = (fn: () => void) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      req.signal?.removeEventListener("abort", onAbort);
+      fn();
+    };
+
+    const clientReq = transport(
+      url,
+      {
+        method: req.method,
+        headers,
+      },
+      (res) => {
+        const chunks: Buffer[] = [];
+        res.on("data", (chunk: Buffer) => chunks.push(chunk));
+        res.on("end", () => {
+          const text = Buffer.concat(chunks).toString("utf8");
+          finish(() => resolve({ status: res.statusCode ?? 0, text }));
+        });
+        res.on("error", (error) => {
+          finish(() =>
+            reject(new ComputeError("CommandFailed", `HTTP response failed: ${error.message}`)),
+          );
+        });
+      },
+    );
+
+    const onAbort = () => {
+      clientReq.destroy();
+      finish(() =>
+        reject(new ComputeError("Timeout", `Request aborted: ${req.method} ${url.pathname}`)),
+      );
+    };
+    const timer = setTimeout(() => {
+      clientReq.destroy();
+      finish(() =>
+        reject(
+          new ComputeError(
+            "Timeout",
+            `Request timed out after ${timeoutMs}ms: ${req.method} ${url.pathname}`,
+          ),
+        ),
+      );
+    }, timeoutMs);
+    timer.unref?.();
+
+    if (req.signal?.aborted) {
+      onAbort();
+      return;
+    }
+    req.signal?.addEventListener("abort", onAbort, { once: true });
+
+    clientReq.on("error", (error) => {
+      finish(() =>
+        reject(
+          new ComputeError("CommandFailed", `Network error calling ${url.host}: ${error.message}`),
+        ),
+      );
+    });
+
+    if (payload) clientReq.write(payload);
+    clientReq.end();
+  });
+
+function snippet(text: string): string {
+  return text.trim().replace(/\s+/g, " ").slice(0, 400);
+}
+
+/** Execute a JSON request and fail with a sanitized diagnostic on HTTP or parse errors. */
+export async function requestJson<T>(
+  transport: HttpTransport,
+  req: HttpJsonRequest,
+  label: string,
+): Promise<T> {
+  const response = await transport(req);
+  if (response.status === 204) {
+    return undefined as T;
+  }
+  if (response.status < 200 || response.status >= 300) {
+    let detail = snippet(response.text);
+    try {
+      const parsed = JSON.parse(response.text) as Record<string, unknown>;
+      const extracted =
+        (typeof parsed.msg === "string" && parsed.msg) ||
+        (typeof parsed.message === "string" && parsed.message) ||
+        (typeof parsed.error === "string" && parsed.error) ||
+        (parsed.error &&
+        typeof parsed.error === "object" &&
+        typeof (parsed.error as Record<string, unknown>).message === "string"
+          ? String((parsed.error as Record<string, unknown>).message)
+          : "");
+      if (extracted) detail = extracted;
+    } catch {
+      // Keep plain-text snippet.
+    }
+    throw new ComputeError(
+      "CommandFailed",
+      `${label} returned HTTP ${response.status}${detail ? `: ${detail}` : ""}`,
+      detail || undefined,
+    );
+  }
+  if (!response.text.trim()) {
+    return undefined as T;
+  }
+  try {
+    return JSON.parse(response.text) as T;
+  } catch (error) {
+    throw new ComputeError(
+      "CommandFailed",
+      `${label} returned invalid JSON.`,
+      error instanceof Error ? error.message : snippet(response.text),
+    );
+  }
+}
+
+/** Build a safe direct SSH port-forwarding argv list without shell interpolation. */
+export function buildDirectSshTunnelArgs(options: {
+  host: string;
+  port: number;
+  username?: string;
+  localPort: number;
+  remotePort: number;
+}): string[] {
+  const host = options.host.trim();
+  const username = (options.username?.trim() || "root").replace(/[^\w.-]/g, "");
+  if (!host || !/^[A-Za-z0-9.:_-]+$/.test(host)) {
+    throw new ComputeError("TunnelFailed", `Invalid SSH host: ${JSON.stringify(options.host)}`);
+  }
+  if (!Number.isInteger(options.port) || options.port < 1 || options.port > 65535) {
+    throw new ComputeError("TunnelFailed", `Invalid SSH port: ${options.port}`);
+  }
+  return [
+    "-N",
+    "-T",
+    "-p",
+    String(options.port),
+    "-o",
+    "BatchMode=yes",
+    "-o",
+    "ExitOnForwardFailure=yes",
+    "-o",
+    "ServerAliveInterval=30",
+    "-o",
+    "ServerAliveCountMax=3",
+    "-o",
+    "StrictHostKeyChecking=no",
+    "-o",
+    "UserKnownHostsFile=/dev/null",
+    "-L",
+    `127.0.0.1:${options.localPort}:127.0.0.1:${options.remotePort}`,
+    `${username}@${host}`,
+  ];
+}
+
+export function asFiniteNumber(value: unknown): number | undefined {
+  return typeof value === "number" && Number.isFinite(value) ? value : undefined;
+}
+
+export function round2(value: number): number {
+  return Number(value.toFixed(2));
+}

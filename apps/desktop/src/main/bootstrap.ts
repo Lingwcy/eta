@@ -214,6 +214,8 @@ async function createLocalDesktopApplication(
         compute.updateCostGuard(accountId, patch),
       computeCheckCostGuard: (accountId?: string) => compute.checkCostGuard(accountId),
       computeCreateSession: (input: CreateComputeSessionInput) => compute.createSession(input),
+      computeStartSession: (accountId: string, sessionName: string) =>
+        compute.startSession(accountId, sessionName),
       computeStopSession: (accountId: string, sessionName: string) =>
         compute.stopSession(accountId, sessionName),
       computeRestartKernel: (accountId: string, sessionName: string) =>

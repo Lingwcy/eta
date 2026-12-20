@@ -42,7 +42,10 @@
     "lmstudio.svg": "https://raw.githubusercontent.com/lobehub/lobe-icons/main/packages/static-svg/icons/lmstudio.svg",
     "longcat-color.svg": "https://raw.githubusercontent.com/lobehub/lobe-icons/main/packages/static-svg/icons/longcat-color.svg",
     "stepfun-color.svg": "https://raw.githubusercontent.com/lobehub/lobe-icons/main/packages/static-svg/icons/stepfun-color.svg",
-    "pi.svg": "https://pi.dev/favicon.svg"
+    "pi.svg": "https://pi.dev/favicon.svg",
+    "autodl.png": "https://www.autodl.com/favicon.png",
+    "runpod.png": "https://cdn.prod.website-files.com/69ce570adca53340abab8376/69e08b4ced16e020149fc61d_favicon_www_runpod_io_256x256.png",
+    "vast.png": "https://vast.ai/icon.png"
   },
   "modifications": {
     "ant-ling.png": "Converted the official favicon from ICO to PNG.",
