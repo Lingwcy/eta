@@ -32,7 +32,16 @@
     "typesafe.png": "https://framerusercontent.com/images/aNFzSFxM4fjICmnibw7npfZjcQ.png",
     "ant-ling.png": "https://gw.alipayobjects.com/render/p/yuyan/180020010001289651/favicon.ico",
     "github.svg": "https://raw.githubusercontent.com/lobehub/lobe-icons/82e641b4fece9d1028a127149af9ded00df5ac0c/packages/static-svg/icons/github.svg",
-    "kimi.svg": "https://raw.githubusercontent.com/lobehub/lobe-icons/82e641b4fece9d1028a127149af9ded00df5ac0c/packages/static-svg/icons/kimi.svg"
+    "kimi.svg": "https://raw.githubusercontent.com/lobehub/lobe-icons/82e641b4fece9d1028a127149af9ded00df5ac0c/packages/static-svg/icons/kimi.svg",
+    "antigravity.svg": "https://raw.githubusercontent.com/lobehub/lobe-icons/main/packages/static-svg/icons/antigravity.svg",
+    "claude.svg": "https://raw.githubusercontent.com/lobehub/lobe-icons/main/packages/static-svg/icons/claude.svg",
+    "codex.svg": "https://raw.githubusercontent.com/lobehub/lobe-icons/main/packages/static-svg/icons/codex.svg",
+    "gemini.svg": "https://raw.githubusercontent.com/lobehub/lobe-icons/main/packages/static-svg/icons/gemini.svg",
+    "hunyuan.svg": "https://raw.githubusercontent.com/lobehub/lobe-icons/main/packages/static-svg/icons/hunyuan.svg",
+    "lmstudio.svg": "https://raw.githubusercontent.com/lobehub/lobe-icons/main/packages/static-svg/icons/lmstudio.svg",
+    "longcat.svg": "https://raw.githubusercontent.com/lobehub/lobe-icons/main/packages/static-svg/icons/longcat.svg",
+    "stepfun.svg": "https://raw.githubusercontent.com/lobehub/lobe-icons/main/packages/static-svg/icons/stepfun.svg",
+    "pi.svg": "https://pi.dev/favicon.svg"
   },
   "modifications": {
     "ant-ling.png": "Converted the official favicon from ICO to PNG.",

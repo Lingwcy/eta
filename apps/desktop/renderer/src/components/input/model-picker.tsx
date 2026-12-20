@@ -122,7 +122,7 @@ export function ModelPicker({
       >
         {(model || responsive) && (
           <span aria-hidden="true" className="size-[18px] shrink-0 opacity-60">
-            {model ? <ProviderMark id={model.provider} /> : <Brain size={18} />}
+            {model ? <ProviderMark id={model.provider} modelId={model.id} /> : <Brain size={18} />}
           </span>
         )}
         <span
@@ -315,7 +315,7 @@ export function ModelPicker({
                             )}
                           >
                             <span aria-hidden="true" className="size-[18px] shrink-0 opacity-50">
-                              <ProviderMark id={entry.provider} />
+                              <ProviderMark id={entry.provider} modelId={entry.id} />
                             </span>
                             <span className="min-w-0 flex-1 truncate text-[13px] text-foreground">
                               {entry.name}

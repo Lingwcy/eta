@@ -4,6 +4,8 @@ import { createRoot } from "react-dom/client";
 import { expect, test, vi } from "vite-plus/test";
 import { i18n } from "@/i18n";
 import { ModelPicker } from "./model-picker";
+import { resolveModelMarkId } from "./provider-mark";
+import { providerLogoUrl } from "../settings/authentication/provider-logo-assets";
 import {
   ETA_HARNESS_CATEGORY_ID,
   modelPickerCategoryForProvider,
@@ -100,6 +102,28 @@ test("search spans Eta and external harnesses and clearing restores the active c
   ]);
   expect(visiblePickerModels(models, providers, "antigravity", "   ")).toEqual([models[4]]);
   expect(visiblePickerModels(models, providers, null, "missing")).toEqual([]);
+});
+
+test("resolves official brand marks for harnesses and individual external-harness models", () => {
+  expect(providerLogoUrl("antigravity")).toBeTruthy();
+  expect(providerLogoUrl("codex")).toBeTruthy();
+  expect(providerLogoUrl("pi")).toBeTruthy();
+
+  expect(resolveModelMarkId("antigravity", "gemini-4-neon-high")).toBe("gemini");
+  expect(resolveModelMarkId("antigravity", "claude-opus-5-5-high")).toBe("claude");
+  expect(resolveModelMarkId("codex", "gpt-5.4")).toBe("openai");
+  expect(resolveModelMarkId("pi", "astra/gpt-6-astra")).toBe("openai");
+  expect(resolveModelMarkId("pi", "deepseek/deepseek-v4-pro")).toBe("deepseek");
+  expect(resolveModelMarkId("pi", "google-ai-ultra/gemini-4-neon")).toBe("gemini");
+  expect(resolveModelMarkId("pi", "minimax-cn/MiniMax-M4")).toBe("minimax");
+  expect(resolveModelMarkId("pi", "opencode-go/qwen4-max")).toBe("qwen");
+  expect(resolveModelMarkId("pi", "opencode-go/kimi-k3")).toBe("kimi");
+  expect(resolveModelMarkId("pi", "opencode-go/glm-5.4")).toBe("zai");
+  expect(resolveModelMarkId("pi", "opencode-go/grok-4.7")).toBe("xai");
+  expect(resolveModelMarkId("pi", "opencode-go/hy4")).toBe("hunyuan");
+  expect(resolveModelMarkId("pi", "lmstudio/minicpm5-2b")).toBe("lmstudio");
+  expect(resolveModelMarkId("pi", "opencode-go/beam-contributor")).toBe("opencode-go");
+  expect(resolveModelMarkId("openai", "gpt-4o")).toBe("openai");
 });
 
 test("ModelPicker popup switches between Eta and detected external harnesses", async () => {
