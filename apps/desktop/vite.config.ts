@@ -15,6 +15,14 @@ export default defineConfig({
         find: /^@eta\/core\/(.+)$/,
         replacement: `${fileURLToPath(new URL("../../packages/core/src/", import.meta.url))}$1.ts`,
       },
+      {
+        find: /^@eta\/compute$/,
+        replacement: fileURLToPath(new URL("../../packages/compute/src/index.ts", import.meta.url)),
+      },
+      {
+        find: /^@eta\/compute\/(.+)$/,
+        replacement: `${fileURLToPath(new URL("../../packages/compute/src/", import.meta.url))}$1.ts`,
+      },
       ...Object.entries({
         ...publishedPiAliases,
         "@": fileURLToPath(new URL("./renderer/src", import.meta.url)),
@@ -53,7 +61,13 @@ export default defineConfig({
   },
   ssr: {
     resolve: { conditions: [] },
-    noExternal: ["@eta/agent", "@eta/core", "@eta/computer-use", /^@earendil-works\/chord/],
+    noExternal: [
+      "@eta/agent",
+      "@eta/core",
+      "@eta/compute",
+      "@eta/computer-use",
+      /^@earendil-works\/chord/,
+    ],
   },
   test: { environment: "node", include: ["src/**/*.test.ts", "renderer/src/**/*.test.ts"] },
   pack: {
@@ -71,6 +85,19 @@ export default defineConfig({
                 `@eta/core/${path.replace("packages/core/src/", "").replace(/\.ts$/, "")}$`,
                 fileURLToPath(new URL(`../../${path}`, import.meta.url)),
               ]),
+          ),
+          ...Object.fromEntries(
+            globSync("packages/compute/src/**/*.ts", {
+              cwd: fileURLToPath(new URL("../../", import.meta.url)),
+            })
+              .map((path) => path.replaceAll("\\", "/"))
+              .map((path) => [
+                `@eta/compute/${path.replace("packages/compute/src/", "").replace(/\.ts$/, "")}$`,
+                fileURLToPath(new URL(`../../${path}`, import.meta.url)),
+              ]),
+          ),
+          "@eta/compute$": fileURLToPath(
+            new URL("../../packages/compute/src/index.ts", import.meta.url),
           ),
           ...Object.fromEntries(
             globSync("packages/computer-use/src/**/*.ts", {
@@ -136,6 +163,8 @@ export default defineConfig({
         "@eta/agent/**",
         "@eta/core",
         "@eta/core/**",
+        "@eta/compute",
+        "@eta/compute/**",
         "@eta/computer-use",
         "@eta/computer-use/**",
         "@earendil-works/chord",
