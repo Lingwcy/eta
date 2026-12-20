@@ -8,11 +8,15 @@ import type { Models } from "@earendil-works/pi-ai";
 import type { EtaSessionMetadata } from "../shared/sessions.ts";
 import type { GitHubAdapter } from "../platform/github.ts";
 import type { ComputerService } from "@eta/computer-use/service";
+import type { ComputeManager } from "@eta/compute";
 
 export interface CoreEnvironment {
   readonly computer?: {
     service: ComputerService;
     enabled: () => boolean;
+  };
+  readonly compute?: {
+    manager: ComputeManager;
   };
   readonly github?: GitHubAdapter;
   readonly userAgent: string;
@@ -46,6 +50,7 @@ export class CoreEnvironmentService extends Context.Service<
       authorizeScheduleWorkspace: options.authorizeScheduleWorkspace ?? (async () => {}),
       github: options.github,
       computer: options.computer,
+      compute: options.compute,
       shutdown: options.shutdown ?? "preserve",
       allowedSandboxModes: options.allowedSandboxModes ?? sandboxModes,
       sandboxWorkerPath: options.sandboxWorkerPath,

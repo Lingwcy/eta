@@ -40,6 +40,7 @@ interface Props {
   onSelect: (id: string) => void;
   onNew: () => void;
   onChoose: () => void;
+  onCompute?: () => void;
   onSettings: (category?: string) => void;
   onSkills: () => void;
 }
@@ -123,6 +124,7 @@ export function DesktopSidebar(props: Props) {
           setRecent(false);
           props.onExpand();
         }}
+        onCompute={props.onCompute}
         onSettings={props.onSettings}
       />
       <div

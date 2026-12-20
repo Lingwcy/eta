@@ -1,0 +1,804 @@
+import { randomUUID } from "node:crypto";
+import { existsSync } from "node:fs";
+import {
+  ComputeError,
+  createDictionary,
+  DEFAULT_COST_GUARD_POLICY,
+  getOwn,
+  type AddComputeAccountInput,
+  type ComputeAccount,
+  type ComputeCliStatus,
+  type ComputeCostGuardPolicy,
+  type ComputeExecInput,
+  type ComputeExecResult,
+  type ComputeFileTransferInput,
+  type ComputeGuardEvent,
+  type ComputeHardwareInfo,
+  type ComputePluginManifest,
+  type ComputePluginRun,
+  type ComputeProviderAdapter,
+  type ComputeSession,
+  type ComputeSnapshot,
+  type ComputeSwitchImpact,
+  type ComputeTunnel,
+  type ComputeUsage,
+  type CreateComputeSessionInput,
+  type CreateComputeTunnelInput,
+  type RunComputePluginInput,
+  type SaveCustomPluginInput,
+  type UpdateComputeAccountInput,
+} from "./types.ts";
+import { ColabAdapter } from "./colab/adapter.ts";
+import type { TunnelSpawner } from "./colab/runner.ts";
+import { evaluateCostGuard, normalizeCostGuardPolicy } from "./guard.ts";
+import {
+  BUILTIN_PLUGINS,
+  buildBuiltinPluginScript,
+  ComputePluginStore,
+  renderCustomPluginScript,
+} from "./plugins.ts";
+import { ComputeAccountStore, defaultColabConfigPath } from "./store.ts";
+import { TunnelManager } from "./tunnels.ts";
+
+const MAX_GUARD_EVENTS = 100;
+const MAX_PLUGIN_RUNS = 50;
+
+function cloneDictionary<T>(record: Record<string, T>): Record<string, T> {
+  const copy = createDictionary<T>();
+  for (const key of Object.keys(record)) {
+    copy[key] = record[key]!;
+  }
+  return copy;
+}
+
+export interface ComputeManagerOptions {
+  dataRoot: string;
+  colabAdapter?: ComputeProviderAdapter;
+  tunnelSpawner?: TunnelSpawner;
+  defaultConfigPath?: string;
+  /** Disable background guard interval timer (e.g. in deterministic unit tests). */
+  disableGuardTimer?: boolean;
+}
+
+export class ComputeManager {
+  private readonly store: ComputeAccountStore;
+  private readonly pluginStore: ComputePluginStore;
+  private readonly adapters: Map<string, ComputeProviderAdapter>;
+  private readonly tunnels: TunnelManager;
+  private readonly defaultConfigPath: string;
+  private readonly disableGuardTimer: boolean;
+  private readonly listeners = new Set<() => void>();
+
+  private initialized = false;
+  private initPromise: Promise<void> | undefined;
+  private persistChain: Promise<void> = Promise.resolve();
+  private disposed = false;
+  private accounts: ComputeAccount[] = [];
+  private activeAccountId: string | null = null;
+  private cli: ComputeCliStatus = { available: false };
+  private usage = createDictionary<ComputeUsage>();
+  private baselineBalances = createDictionary<number>();
+  private sessions = createDictionary<ComputeSession[]>();
+  private customPlugins: ComputePluginManifest[] = [];
+  private pluginRuns: ComputePluginRun[] = [];
+  private guardEvents: ComputeGuardEvent[] = [];
+  private errors = createDictionary<string>();
+  private updatedAt = Date.now();
+  private guardTimer: ReturnType<typeof setInterval> | undefined;
+  private guardChecking = false;
+
+  constructor(options: ComputeManagerOptions) {
+    this.store = new ComputeAccountStore(options.dataRoot);
+    this.pluginStore = new ComputePluginStore(options.dataRoot);
+    const colab = options.colabAdapter ?? new ColabAdapter();
+    this.adapters = new Map([[colab.provider, colab]]);
+    this.defaultConfigPath = options.defaultConfigPath ?? defaultColabConfigPath();
+    this.disableGuardTimer = options.disableGuardTimer ?? false;
+    this.tunnels = new TunnelManager({
+      spawner: options.tunnelSpawner,
+      onChange: () => this.emit(),
+    });
+  }
+
+  subscribe(listener: () => void): () => void {
+    this.listeners.add(listener);
+    return () => {
+      this.listeners.delete(listener);
+    };
+  }
+
+  private emit(): void {
+    this.updatedAt = Date.now();
+    for (const listener of this.listeners) listener();
+  }
+
+  private pushGuardEvents(events: readonly ComputeGuardEvent[]): void {
+    if (!events.length) return;
+    this.guardEvents = [...events, ...this.guardEvents].slice(0, MAX_GUARD_EVENTS);
+  }
+
+  private reconcileGuardTimer(): void {
+    if (this.guardTimer) {
+      clearInterval(this.guardTimer);
+      this.guardTimer = undefined;
+    }
+    if (this.disposed || this.disableGuardTimer) return;
+    const enabledAccounts = this.accounts.filter((account) => account.costGuard.enabled);
+    if (enabledAccounts.length === 0) return;
+    const minIntervalSec = Math.min(
+      ...enabledAccounts.map((account) => account.costGuard.pollIntervalSec),
+    );
+    this.guardTimer = setInterval(() => {
+      if (this.guardChecking || this.disposed) return;
+      this.guardChecking = true;
+      void this.checkCostGuard()
+        .catch(() => {})
+        .finally(() => {
+          this.guardChecking = false;
+        });
+    }, minIntervalSec * 1000);
+    this.guardTimer.unref?.();
+  }
+
+  private ensureInitialized(): Promise<void> {
+    if (this.initialized) return Promise.resolve();
+    if (this.initPromise) return this.initPromise;
+    this.initPromise = this.initialize().catch((error) => {
+      this.initPromise = undefined;
+      throw error;
+    });
+    return this.initPromise;
+  }
+
+  private async initialize(): Promise<void> {
+    const [loaded, customPlugins] = await Promise.all([
+      this.store.load(),
+      this.pluginStore.loadCustom(),
+    ]);
+    this.accounts = loaded.accounts;
+    this.activeAccountId = loaded.activeAccountId;
+    this.customPlugins = customPlugins;
+
+    if (this.accounts.length === 0) {
+      const defaultPath = this.defaultConfigPath;
+      if (existsSync(defaultPath)) {
+        const defaultAccount: ComputeAccount = {
+          id: "colab-default",
+          provider: "colab",
+          label: "Colab (Default)",
+          authStrategy: "oauth2",
+          configPath: defaultPath,
+          connected: false,
+          costGuard: { ...DEFAULT_COST_GUARD_POLICY },
+        };
+        this.accounts = [defaultAccount];
+        this.activeAccountId = defaultAccount.id;
+        await this.persist();
+      }
+    }
+
+    if (this.activeAccountId && !this.accounts.some((a) => a.id === this.activeAccountId)) {
+      this.activeAccountId = this.accounts[0]?.id ?? null;
+    }
+
+    this.initialized = true;
+    this.reconcileGuardTimer();
+  }
+
+  private persist(): Promise<void> {
+    const snapshot = {
+      version: 1 as const,
+      activeAccountId: this.activeAccountId,
+      accounts: this.accounts.map((account) => ({
+        ...account,
+        costGuard: { ...account.costGuard },
+      })),
+    };
+    const next = this.persistChain.then(() => this.store.save(snapshot));
+    this.persistChain = next.catch(() => {});
+    return next;
+  }
+
+  private getAdapter(provider: string): ComputeProviderAdapter {
+    const adapter = this.adapters.get(provider);
+    if (!adapter) {
+      throw new ComputeError("InvalidInput", `Unsupported compute provider: ${provider}`);
+    }
+    return adapter;
+  }
+
+  private requireAccount(accountId?: string): ComputeAccount {
+    const targetId = accountId ?? this.activeAccountId;
+    if (!targetId) {
+      throw new ComputeError("AccountNotFound", "No compute account selected.");
+    }
+    const account = this.accounts.find((entry) => entry.id === targetId);
+    if (!account) {
+      throw new ComputeError("AccountNotFound", `Compute account not found: ${targetId}`);
+    }
+    return account;
+  }
+
+  private touchSessionActivity(accountId: string, sessionName: string): void {
+    const list = getOwn(this.sessions, accountId);
+    if (!list) return;
+    const now = Date.now();
+    this.sessions[accountId] = list.map((session) =>
+      session.name === sessionName ? { ...session, lastActivityAt: now } : session,
+    );
+  }
+
+  private mergeSessions(
+    accountId: string,
+    incoming: ComputeSession[],
+    now: number,
+  ): ComputeSession[] {
+    const prev = getOwn(this.sessions, accountId) ?? [];
+    const prevByName = new Map(prev.map((session) => [session.name, session]));
+    return incoming.map((session) => {
+      const prior = prevByName.get(session.name);
+      return {
+        ...session,
+        startedAt: prior?.startedAt ?? session.startedAt ?? now,
+        lastActivityAt: prior?.lastActivityAt ?? session.lastActivityAt ?? now,
+        hardware: session.hardware ?? prior?.hardware,
+        url: session.url ?? prior?.url,
+        provisionAttempts: session.provisionAttempts ?? prior?.provisionAttempts,
+      };
+    });
+  }
+
+  private allPlugins(): ComputePluginManifest[] {
+    return [
+      ...BUILTIN_PLUGINS.map((plugin) => ({ ...plugin, parameters: [...plugin.parameters] })),
+      ...this.customPlugins.map((plugin) => ({ ...plugin, parameters: [...plugin.parameters] })),
+    ];
+  }
+
+  async snapshot(): Promise<ComputeSnapshot> {
+    await this.ensureInitialized();
+    const usageCopy = createDictionary<ComputeUsage>();
+    for (const key of Object.keys(this.usage)) {
+      usageCopy[key] = { ...this.usage[key]! };
+    }
+    const sessionsCopy = createDictionary<ComputeSession[]>();
+    for (const key of Object.keys(this.sessions)) {
+      sessionsCopy[key] = this.sessions[key]!.map((session) => ({
+        ...session,
+        accelerator: { ...session.accelerator },
+        ...(session.hardware ? { hardware: { ...session.hardware } } : {}),
+      }));
+    }
+    return {
+      cli: { ...this.cli },
+      accounts: this.accounts.map((account) => ({
+        ...account,
+        costGuard: { ...account.costGuard },
+      })),
+      activeAccountId: this.activeAccountId,
+      usage: usageCopy,
+      sessions: sessionsCopy,
+      tunnels: this.tunnels.list(),
+      plugins: this.allPlugins(),
+      pluginRuns: this.pluginRuns.map((run) => ({ ...run })),
+      guardEvents: this.guardEvents.map((event) => ({ ...event })),
+      errors: cloneDictionary(this.errors),
+      updatedAt: this.updatedAt,
+    };
+  }
+
+  async previewAccountSwitch(toAccountId: string): Promise<ComputeSwitchImpact> {
+    await this.ensureInitialized();
+    this.requireAccount(toAccountId);
+    const fromAccountId = this.activeAccountId;
+    if (!fromAccountId || fromAccountId === toAccountId) {
+      return {
+        fromAccountId,
+        toAccountId,
+        activeSessionCount: 0,
+        activeTunnelCount: 0,
+        runningPluginCount: 0,
+        costGuardEnabled: false,
+        affectedSessions: [],
+      };
+    }
+    const fromAccount = this.accounts.find((entry) => entry.id === fromAccountId);
+    const activeSessions = (getOwn(this.sessions, fromAccountId) ?? []).filter(
+      (session) => session.status === "running" || session.status === "starting",
+    );
+    const activeTunnels = this.tunnels
+      .list()
+      .filter(
+        (tunnel) =>
+          tunnel.accountId === fromAccountId &&
+          (tunnel.status === "starting" || tunnel.status === "active"),
+      );
+    const runningPlugins = this.pluginRuns.filter(
+      (run) => run.accountId === fromAccountId && run.status === "running",
+    );
+    return {
+      fromAccountId,
+      toAccountId,
+      activeSessionCount: activeSessions.length,
+      activeTunnelCount: activeTunnels.length,
+      runningPluginCount: runningPlugins.length,
+      costGuardEnabled: fromAccount?.costGuard.enabled ?? false,
+      affectedSessions: activeSessions.map((session) => session.name),
+    };
+  }
+
+  async refresh(accountId?: string): Promise<ComputeSnapshot> {
+    await this.ensureInitialized();
+    const colab = this.getAdapter("colab");
+    this.cli = await colab.probe();
+
+    const targets = accountId
+      ? [this.requireAccount(accountId)]
+      : this.accounts.length > 0
+        ? this.accounts
+        : [];
+
+    if (!this.cli.available) {
+      for (const account of targets) {
+        this.errors[account.id] = this.cli.error ?? "Colab CLI is not available.";
+        account.connected = false;
+        account.lastCheckedAt = Date.now();
+        account.lastError = this.errors[account.id];
+      }
+      this.emit();
+      return this.snapshot();
+    }
+
+    await Promise.all(
+      targets.map(async (account) => {
+        const adapter = this.getAdapter(account.provider);
+        const now = Date.now();
+        try {
+          const [rawUsage, rawSessions] = await Promise.all([
+            adapter.getUsage(account),
+            adapter.listSessions(account),
+          ]);
+          if (
+            rawUsage.balance !== null &&
+            getOwn(this.baselineBalances, account.id) === undefined
+          ) {
+            this.baselineBalances[account.id] = rawUsage.balance;
+          }
+          const baseline = getOwn(this.baselineBalances, account.id) ?? rawUsage.balance;
+          const spentSinceBaseline =
+            baseline !== null && rawUsage.balance !== null
+              ? Number(Math.max(0, baseline - rawUsage.balance).toFixed(3))
+              : null;
+          this.usage[account.id] = {
+            ...rawUsage,
+            baselineBalance: baseline,
+            spentSinceBaseline,
+          };
+          this.sessions[account.id] = this.mergeSessions(account.id, rawSessions, now);
+          delete this.errors[account.id];
+          account.connected = true;
+          account.lastCheckedAt = now;
+          delete account.lastError;
+        } catch (error) {
+          const message = error instanceof Error ? error.message : String(error);
+          this.errors[account.id] = message;
+          account.connected = false;
+          account.lastCheckedAt = now;
+          account.lastError = message;
+        }
+      }),
+    );
+
+    await this.persist();
+    this.emit();
+    return this.snapshot();
+  }
+
+  async checkCostGuard(accountId?: string, now = Date.now()): Promise<ComputeSnapshot> {
+    await this.ensureInitialized();
+    const targets = accountId
+      ? [this.requireAccount(accountId)]
+      : this.accounts.filter((account) => account.costGuard.enabled);
+
+    if (targets.length === 0) return this.snapshot();
+
+    await this.refresh(accountId);
+
+    for (const account of targets) {
+      if (!account.costGuard.enabled) continue;
+      const evaluation = evaluateCostGuard({
+        account,
+        usage: getOwn(this.usage, account.id),
+        sessions: getOwn(this.sessions, account.id) ?? [],
+        activeTunnelSessions: this.tunnels.activeSessionNames(account.id),
+        now,
+      });
+
+      this.pushGuardEvents(evaluation.events);
+
+      if (evaluation.stopSessions.length > 0) {
+        const adapter = this.getAdapter(account.provider);
+        for (const item of evaluation.stopSessions) {
+          this.tunnels.stopForSession(account.id, item.sessionName);
+          try {
+            await adapter.stopSession(account, item.sessionName);
+            const existing = getOwn(this.sessions, account.id) ?? [];
+            this.sessions[account.id] = existing.filter(
+              (session) => session.name !== item.sessionName,
+            );
+          } catch (error) {
+            this.pushGuardEvents([
+              {
+                id: randomUUID(),
+                accountId: account.id,
+                sessionName: item.sessionName,
+                severity: "warning",
+                rule: item.rule,
+                message: `Cost guard failed to stop '${item.sessionName}': ${
+                  error instanceof Error ? error.message : String(error)
+                }`,
+                timestamp: Date.now(),
+              },
+            ]);
+          }
+        }
+      }
+    }
+
+    this.emit();
+    return this.snapshot();
+  }
+
+  async updateCostGuard(
+    accountId: string,
+    patch: Partial<ComputeCostGuardPolicy>,
+  ): Promise<ComputeSnapshot> {
+    await this.ensureInitialized();
+    const account = this.requireAccount(accountId);
+    account.costGuard = normalizeCostGuardPolicy(patch, account.costGuard);
+    // Reset baseline balance when enabling or updating spend cap so spend tracking starts fresh.
+    const currentBalance = getOwn(this.usage, account.id)?.balance;
+    if (currentBalance !== null && currentBalance !== undefined) {
+      this.baselineBalances[account.id] = currentBalance;
+      const usage = getOwn(this.usage, account.id);
+      if (usage) {
+        this.usage[account.id] = {
+          ...usage,
+          baselineBalance: currentBalance,
+          spentSinceBaseline: 0,
+        };
+      }
+    }
+    this.pushGuardEvents([
+      {
+        id: randomUUID(),
+        accountId: account.id,
+        severity: "info",
+        rule: "check",
+        message: account.costGuard.enabled
+          ? `Cost guard enabled (floor: ${account.costGuard.balanceFloorCu ?? "off"} CU, cap: ${account.costGuard.sessionSpendCapCu ?? "off"} CU, max: ${account.costGuard.maxRuntimeMinutes ?? "off"}m, idle: ${account.costGuard.idleStopMinutes ?? "off"}m).`
+          : "Cost guard disabled.",
+        timestamp: Date.now(),
+      },
+    ]);
+    await this.persist();
+    this.reconcileGuardTimer();
+    this.emit();
+    return this.snapshot();
+  }
+
+  async addAccount(input: AddComputeAccountInput): Promise<ComputeSnapshot> {
+    await this.ensureInitialized();
+    const label = input.label.trim();
+    if (!label) {
+      throw new ComputeError("InvalidInput", "Account label cannot be empty.");
+    }
+    this.getAdapter(input.provider);
+
+    const id = `${input.provider}-${randomUUID().slice(0, 8)}`;
+    const configPath = input.configPath?.trim() || this.defaultConfigPath;
+    const account: ComputeAccount = {
+      id,
+      provider: input.provider,
+      label,
+      authStrategy: input.authStrategy ?? "oauth2",
+      configPath,
+      ...(input.oauthConfigPath?.trim() ? { oauthConfigPath: input.oauthConfigPath.trim() } : {}),
+      connected: false,
+      costGuard: { ...DEFAULT_COST_GUARD_POLICY },
+    };
+
+    this.accounts = [...this.accounts, account];
+    this.activeAccountId = account.id;
+    await this.persist();
+    this.emit();
+    return this.refresh(account.id);
+  }
+
+  async updateAccount(input: UpdateComputeAccountInput): Promise<ComputeSnapshot> {
+    await this.ensureInitialized();
+    const account = this.requireAccount(input.accountId);
+    if (input.label !== undefined) {
+      const label = input.label.trim();
+      if (!label) throw new ComputeError("InvalidInput", "Account label cannot be empty.");
+      account.label = label;
+    }
+    if (input.authStrategy !== undefined) account.authStrategy = input.authStrategy;
+    if (input.configPath !== undefined) {
+      const configPath = input.configPath.trim();
+      if (!configPath) throw new ComputeError("InvalidInput", "Config path cannot be empty.");
+      account.configPath = configPath;
+    }
+    if (input.oauthConfigPath !== undefined) {
+      if (input.oauthConfigPath === null || !input.oauthConfigPath.trim()) {
+        delete account.oauthConfigPath;
+      } else {
+        account.oauthConfigPath = input.oauthConfigPath.trim();
+      }
+    }
+    await this.persist();
+    this.emit();
+    return this.refresh(account.id);
+  }
+
+  async removeAccount(accountId: string): Promise<ComputeSnapshot> {
+    await this.ensureInitialized();
+    const next = this.accounts.filter((entry) => entry.id !== accountId);
+    if (next.length === this.accounts.length) {
+      throw new ComputeError("AccountNotFound", `Compute account not found: ${accountId}`);
+    }
+    this.tunnels.stopForAccount(accountId);
+    this.accounts = next;
+    delete this.usage[accountId];
+    delete this.baselineBalances[accountId];
+    delete this.sessions[accountId];
+    delete this.errors[accountId];
+    if (this.activeAccountId === accountId) {
+      this.activeAccountId = this.accounts[0]?.id ?? null;
+    }
+    await this.persist();
+    this.reconcileGuardTimer();
+    this.emit();
+    return this.snapshot();
+  }
+
+  async selectAccount(accountId: string): Promise<ComputeSnapshot> {
+    await this.ensureInitialized();
+    const account = this.requireAccount(accountId);
+    this.activeAccountId = account.id;
+    await this.persist();
+    this.emit();
+    return this.snapshot();
+  }
+
+  async createSession(input: CreateComputeSessionInput): Promise<ComputeSnapshot> {
+    await this.ensureInitialized();
+    const account = this.requireAccount(input.accountId);
+    const adapter = this.getAdapter(account.provider);
+    const session = await adapter.createSession(account, input);
+    const existing = getOwn(this.sessions, account.id) ?? [];
+    this.sessions[account.id] = [
+      session,
+      ...existing.filter((entry) => entry.name !== session.name),
+    ];
+    delete this.errors[account.id];
+    account.connected = true;
+    account.lastCheckedAt = Date.now();
+    delete account.lastError;
+    await this.persist();
+    this.emit();
+    return this.refresh(account.id);
+  }
+
+  async stopSession(accountId: string, sessionName: string): Promise<ComputeSnapshot> {
+    await this.ensureInitialized();
+    const account = this.requireAccount(accountId);
+    const adapter = this.getAdapter(account.provider);
+    this.tunnels.stopForSession(account.id, sessionName);
+    await adapter.stopSession(account, sessionName);
+    const existing = getOwn(this.sessions, account.id) ?? [];
+    this.sessions[account.id] = existing.filter((entry) => entry.name !== sessionName);
+    this.emit();
+    return this.refresh(account.id);
+  }
+
+  async restartKernel(accountId: string, sessionName: string): Promise<ComputeSnapshot> {
+    await this.ensureInitialized();
+    const account = this.requireAccount(accountId);
+    const adapter = this.getAdapter(account.provider);
+    await adapter.restartKernel(account, sessionName);
+    this.touchSessionActivity(account.id, sessionName);
+    this.emit();
+    return this.snapshot();
+  }
+
+  async getSessionUrl(accountId: string, sessionName: string): Promise<string> {
+    await this.ensureInitialized();
+    const account = this.requireAccount(accountId);
+    const adapter = this.getAdapter(account.provider);
+    const url = await adapter.getSessionUrl(account, sessionName);
+    const existing = getOwn(this.sessions, account.id) ?? [];
+    this.sessions[account.id] = existing.map((session) =>
+      session.name === sessionName ? { ...session, url } : session,
+    );
+    this.emit();
+    return url;
+  }
+
+  async inspectSessionHardware(
+    accountId: string,
+    sessionName: string,
+  ): Promise<ComputeHardwareInfo> {
+    await this.ensureInitialized();
+    const account = this.requireAccount(accountId);
+    const adapter = this.getAdapter(account.provider);
+    const hardware = await adapter.inspectHardware(account, sessionName);
+    const existing = getOwn(this.sessions, account.id) ?? [];
+    this.sessions[account.id] = existing.map((session) =>
+      session.name === sessionName ? { ...session, hardware, lastActivityAt: Date.now() } : session,
+    );
+    this.emit();
+    return hardware;
+  }
+
+  async execCode(input: ComputeExecInput): Promise<ComputeExecResult> {
+    await this.ensureInitialized();
+    const account = this.requireAccount(input.accountId);
+    const adapter = this.getAdapter(account.provider);
+    const result = await adapter.execCode(account, input.sessionName, input.code, {
+      timeoutMs: input.timeoutMs,
+    });
+    this.touchSessionActivity(account.id, input.sessionName);
+    this.emit();
+    return result;
+  }
+
+  async uploadFile(input: ComputeFileTransferInput): Promise<void> {
+    await this.ensureInitialized();
+    const account = this.requireAccount(input.accountId);
+    const adapter = this.getAdapter(account.provider);
+    await adapter.uploadFile(account, input.sessionName, input.localPath, input.remotePath);
+    this.touchSessionActivity(account.id, input.sessionName);
+    this.emit();
+  }
+
+  async downloadFile(input: ComputeFileTransferInput): Promise<void> {
+    await this.ensureInitialized();
+    const account = this.requireAccount(input.accountId);
+    const adapter = this.getAdapter(account.provider);
+    await adapter.downloadFile(account, input.sessionName, input.remotePath, input.localPath);
+    this.touchSessionActivity(account.id, input.sessionName);
+    this.emit();
+  }
+
+  async startTunnel(input: CreateComputeTunnelInput): Promise<ComputeTunnel> {
+    await this.ensureInitialized();
+    const account = this.requireAccount(input.accountId);
+    const adapter = this.getAdapter(account.provider);
+    const tunnel = this.tunnels.start({
+      account,
+      adapter,
+      sessionName: input.sessionName,
+      localPort: input.localPort,
+      remotePort: input.remotePort,
+    });
+    this.touchSessionActivity(account.id, input.sessionName);
+    return tunnel;
+  }
+
+  async stopTunnel(tunnelId: string): Promise<ComputeSnapshot> {
+    await this.ensureInitialized();
+    this.tunnels.stop(tunnelId);
+    return this.snapshot();
+  }
+
+  async saveCustomPlugin(input: SaveCustomPluginInput): Promise<ComputeSnapshot> {
+    await this.ensureInitialized();
+    const saved = await this.pluginStore.saveCustom(input);
+    this.customPlugins = [...this.customPlugins.filter((plugin) => plugin.id !== saved.id), saved];
+    this.emit();
+    return this.snapshot();
+  }
+
+  async removeCustomPlugin(pluginId: string): Promise<ComputeSnapshot> {
+    await this.ensureInitialized();
+    await this.pluginStore.removeCustom(pluginId);
+    this.customPlugins = this.customPlugins.filter((plugin) => plugin.id !== pluginId);
+    this.emit();
+    return this.snapshot();
+  }
+
+  async runPlugin(input: RunComputePluginInput): Promise<ComputePluginRun> {
+    await this.ensureInitialized();
+    const account = this.requireAccount(input.accountId);
+    const adapter = this.getAdapter(account.provider);
+    const manifest = this.allPlugins().find((plugin) => plugin.id === input.pluginId);
+    if (!manifest) {
+      throw new ComputeError("PluginNotFound", `Compute plugin not found: ${input.pluginId}`);
+    }
+
+    const mergedParams: Record<string, string | number | boolean> = {};
+    for (const param of manifest.parameters) {
+      if (param.defaultValue !== undefined) {
+        mergedParams[param.key] = param.defaultValue;
+      }
+      if (Object.prototype.hasOwnProperty.call(input.params, param.key)) {
+        mergedParams[param.key] = input.params[param.key]!;
+      }
+      if (param.required && !String(mergedParams[param.key] ?? "").trim()) {
+        throw new ComputeError("InvalidInput", `Missing required plugin parameter: ${param.label}`);
+      }
+    }
+
+    const script = manifest.builtin
+      ? buildBuiltinPluginScript(manifest.id, mergedParams)
+      : renderCustomPluginScript(manifest, mergedParams);
+    if (!script) {
+      throw new ComputeError("PluginNotFound", `No script generator for plugin: ${manifest.id}`);
+    }
+
+    const run: ComputePluginRun = {
+      id: `run-${randomUUID().slice(0, 8)}`,
+      pluginId: manifest.id,
+      pluginName: manifest.name,
+      accountId: account.id,
+      sessionName: input.sessionName,
+      status: "running",
+      startedAt: Date.now(),
+      output: "",
+    };
+    this.pluginRuns = [run, ...this.pluginRuns].slice(0, MAX_PLUGIN_RUNS);
+    this.emit();
+
+    try {
+      const execResult = await adapter.execCode(account, input.sessionName, script, {
+        timeoutMs: 300_000,
+      });
+      this.touchSessionActivity(account.id, input.sessionName);
+      const combined = [execResult.stdout, execResult.stderr].filter(Boolean).join("\n");
+      run.output = combined;
+      run.finishedAt = Date.now();
+      if (execResult.exitCode !== 0) {
+        run.status = "failed";
+        run.error = execResult.stderr || `Plugin script exited with code ${execResult.exitCode}`;
+      } else {
+        run.status = "succeeded";
+        const remotePort = Number(mergedParams.port ?? manifest.defaultRemotePort ?? 0);
+        if (input.autoForwardPort && remotePort > 0) {
+          const localPort = input.localPort ?? remotePort;
+          try {
+            const tunnel = this.tunnels.start({
+              account,
+              adapter,
+              sessionName: input.sessionName,
+              localPort,
+              remotePort,
+            });
+            run.tunnelId = tunnel.id;
+            run.forwardedUrl = tunnel.url;
+          } catch (tunnelError) {
+            run.output = `${run.output}\n[Port forward skipped: ${
+              tunnelError instanceof Error ? tunnelError.message : String(tunnelError)
+            }]`.trim();
+          }
+        }
+      }
+    } catch (error) {
+      run.status = "failed";
+      run.finishedAt = Date.now();
+      run.error = error instanceof Error ? error.message : String(error);
+    }
+
+    this.emit();
+    return { ...run };
+  }
+
+  dispose(): void {
+    this.disposed = true;
+    if (this.guardTimer) {
+      clearInterval(this.guardTimer);
+      this.guardTimer = undefined;
+    }
+    this.tunnels.dispose();
+  }
+}

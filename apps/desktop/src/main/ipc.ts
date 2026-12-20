@@ -1,3 +1,9 @@
+import { ComputeError } from "@eta/compute";
+import {
+  ComputeCommandSchemas,
+  dispatchComputeCommand,
+  isComputeCommand,
+} from "./compute-schema.ts";
 import { BotConnectionSchema } from "./bot-schema.ts";
 import { BotRequestError } from "../shared/bot-request-error.ts";
 import { SubagentCommandSchema, SubagentSettingsSchema } from "@eta/core/shared/subagent-schema";
@@ -27,6 +33,7 @@ const Method = Schema.Literals(["oauth", "api_key"]);
 const DiffScope = Schema.Literals(["all", "staged", "unstaged"]);
 const Command = Schema.Union([
   Schema.Struct({ type: Schema.Literal("schedule-snapshot") }),
+  ...ComputeCommandSchemas,
   Schema.Struct({ type: Schema.Literal("schedule-write"), input: ScheduleWriteInputSchema }),
   Schema.Struct({ type: Schema.Literal("schedule-propose"), input: ScheduleProposeInputSchema }),
   Schema.Struct({
@@ -251,6 +258,9 @@ export async function dispatchCommand(application: DesktopApplication, raw: unkn
   } catch {
     throw new CoreError({ code: "InvalidInput", message: "请求参数无效" });
   }
+  if (isComputeCommand(command)) {
+    return dispatchComputeCommand(application, command);
+  }
   switch (command.type) {
     case "schedule-snapshot":
       return application.scheduleSnapshot();
@@ -416,7 +426,9 @@ export async function commandReply<A>(action: () => Promise<A>): Promise<Command
     return { ok: true, value: await action() };
   } catch (error) {
     const code =
-      error instanceof CoreError || error instanceof BotRequestError
+      error instanceof CoreError ||
+      error instanceof BotRequestError ||
+      error instanceof ComputeError
         ? error.code
         : error instanceof ProjectError
           ? error.reason

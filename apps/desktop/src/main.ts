@@ -172,6 +172,11 @@ if (process.argv.includes("--eta-computer-overlay")) {
           if (!window.isDestroyed()) window.webContents.send("eta:schedules-changed");
         }
       });
+      agentService.subscribeCompute?.(() => {
+        for (const window of BrowserWindow.getAllWindows()) {
+          if (!window.isDestroyed()) window.webContents.send("eta:compute-changed");
+        }
+      });
 
       // 6. 自动更新：只有打包后的应用带有 app-update.yml，开发模式下标记为不支持
       updater = createUpdater({

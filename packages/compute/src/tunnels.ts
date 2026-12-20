@@ -1,0 +1,212 @@
+import { randomUUID } from "node:crypto";
+import {
+  ComputeError,
+  type ComputeAccount,
+  type ComputeProviderAdapter,
+  type ComputeTunnel,
+} from "./types.ts";
+import {
+  nodeTunnelSpawner,
+  type SpawnedTunnelProcess,
+  type TunnelSpawner,
+} from "./colab/runner.ts";
+
+interface ManagedTunnel {
+  info: ComputeTunnel;
+  process: SpawnedTunnelProcess;
+  readyTimer?: ReturnType<typeof setTimeout>;
+}
+
+const MAX_LOG_LINES = 50;
+
+function validatePort(port: number, label: string): number {
+  if (!Number.isInteger(port) || port < 1 || port > 65535) {
+    throw new ComputeError("InvalidInput", `${label} must be an integer between 1 and 65535.`);
+  }
+  return port;
+}
+
+export class TunnelManager {
+  private readonly spawner: TunnelSpawner;
+  private readonly tunnels = new Map<string, ManagedTunnel>();
+  private readonly onChange: () => void;
+
+  constructor(options: { spawner?: TunnelSpawner; onChange: () => void }) {
+    this.spawner = options.spawner ?? nodeTunnelSpawner;
+    this.onChange = options.onChange;
+  }
+
+  list(): ComputeTunnel[] {
+    return [...this.tunnels.values()].map((entry) => ({
+      ...entry.info,
+      logs: [...entry.info.logs],
+    }));
+  }
+
+  activeSessionNames(accountId: string): Set<string> {
+    const names = new Set<string>();
+    for (const entry of this.tunnels.values()) {
+      if (
+        entry.info.accountId === accountId &&
+        (entry.info.status === "starting" || entry.info.status === "active")
+      ) {
+        names.add(entry.info.sessionName);
+      }
+    }
+    return names;
+  }
+
+  start(input: {
+    account: ComputeAccount;
+    adapter: ComputeProviderAdapter;
+    sessionName: string;
+    localPort: number;
+    remotePort: number;
+  }): ComputeTunnel {
+    const localPort = validatePort(input.localPort, "Local port");
+    const remotePort = validatePort(input.remotePort, "Remote port");
+
+    for (const existing of this.tunnels.values()) {
+      if (
+        existing.info.localPort === localPort &&
+        (existing.info.status === "starting" || existing.info.status === "active")
+      ) {
+        throw new ComputeError(
+          "TunnelFailed",
+          `Local port 127.0.0.1:${localPort} is already forwarded to ${existing.info.sessionName}:${existing.info.remotePort}.`,
+        );
+      }
+    }
+
+    const proxyCommand = input.adapter.buildSshProxyCommand(input.account, input.sessionName);
+    const sshArgs = [
+      "-N",
+      "-T",
+      "-o",
+      "BatchMode=yes",
+      "-o",
+      "ExitOnForwardFailure=yes",
+      "-o",
+      "ServerAliveInterval=30",
+      "-o",
+      "ServerAliveCountMax=3",
+      "-o",
+      "StrictHostKeyChecking=no",
+      "-o",
+      "UserKnownHostsFile=/dev/null",
+      "-o",
+      `ProxyCommand=${proxyCommand}`,
+      "-L",
+      `127.0.0.1:${localPort}:127.0.0.1:${remotePort}`,
+      "root@colab",
+    ];
+
+    const id = `tunnel-${randomUUID().slice(0, 8)}`;
+    const proc = this.spawner("ssh", sshArgs);
+    const logs: string[] = [];
+
+    const info: ComputeTunnel = {
+      id,
+      accountId: input.account.id,
+      sessionName: input.sessionName,
+      localHost: "127.0.0.1",
+      localPort,
+      remotePort,
+      status: "starting",
+      url: `http://127.0.0.1:${localPort}`,
+      startedAt: Date.now(),
+      logs,
+    };
+
+    const appendLog = (chunk: string) => {
+      const lines = chunk
+        .split(/\r?\n/)
+        .map((line) => line.trim())
+        .filter(Boolean);
+      if (!lines.length) return;
+      logs.push(...lines);
+      if (logs.length > MAX_LOG_LINES) {
+        logs.splice(0, logs.length - MAX_LOG_LINES);
+      }
+      this.onChange();
+    };
+
+    const managed: ManagedTunnel = { info, process: proc };
+    // If ssh stays alive past the initial handshake window without exiting, mark active.
+    managed.readyTimer = setTimeout(() => {
+      if (this.tunnels.get(id)?.info.status === "starting") {
+        info.status = "active";
+        this.onChange();
+      }
+    }, 1500);
+    managed.readyTimer.unref?.();
+
+    proc.onStdout(appendLog);
+    proc.onStderr(appendLog);
+    proc.onError((error) => {
+      clearTimeout(managed.readyTimer);
+      info.status = "error";
+      info.lastError = error.message;
+      appendLog(error.message);
+      this.onChange();
+    });
+    proc.onExit((code, signal) => {
+      clearTimeout(managed.readyTimer);
+      if (info.status === "stopped") return;
+      if (code === 0 || signal === "SIGTERM") {
+        info.status = "stopped";
+      } else {
+        info.status = "error";
+        info.lastError = logs.at(-1) ?? `SSH tunnel exited unexpectedly (code ${code ?? "null"})`;
+      }
+      this.onChange();
+    });
+
+    this.tunnels.set(id, managed);
+    this.onChange();
+    return { ...info, logs: [...logs] };
+  }
+
+  private teardownEntry(id: string, entry: ManagedTunnel): void {
+    clearTimeout(entry.readyTimer);
+    entry.info.status = "stopped";
+    entry.process.kill();
+    this.tunnels.delete(id);
+  }
+
+  stop(tunnelId: string): boolean {
+    const entry = this.tunnels.get(tunnelId);
+    if (!entry) return false;
+    this.teardownEntry(tunnelId, entry);
+    this.onChange();
+    return true;
+  }
+
+  stopForSession(accountId: string, sessionName: string): void {
+    let changed = false;
+    for (const [id, entry] of this.tunnels) {
+      if (entry.info.accountId === accountId && entry.info.sessionName === sessionName) {
+        this.teardownEntry(id, entry);
+        changed = true;
+      }
+    }
+    if (changed) this.onChange();
+  }
+
+  stopForAccount(accountId: string): void {
+    let changed = false;
+    for (const [id, entry] of this.tunnels) {
+      if (entry.info.accountId === accountId) {
+        this.teardownEntry(id, entry);
+        changed = true;
+      }
+    }
+    if (changed) this.onChange();
+  }
+
+  dispose(): void {
+    for (const [id, entry] of this.tunnels) {
+      this.teardownEntry(id, entry);
+    }
+  }
+}

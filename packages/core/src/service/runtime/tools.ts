@@ -116,6 +116,7 @@ export function createRuntimeTools({
                   subagents.tool,
                   schedule,
                   ...(registry.snapshot().extension("computer")?.tools ?? []),
+                  ...(registry.snapshot().extension("compute")?.tools ?? []),
                 ]
               : { remove: [subagents.updateTool] },
         },

@@ -4,6 +4,9 @@ export default {
   "projectPicker.workWithoutProject": "Work without a project",
   "desktopTabs.newTab": "New tab",
   "tabPresentations.settings": "Settings",
+  "tabPresentations.compute": "Compute",
+  "tabPresentations.manageComputeAccountsAndInstances":
+    "Connect compute accounts, monitor CU balance, and manage active runtimes.",
   "tabPresentations.manageAccountsApiKeysToolsAndImage":
     "Manage accounts, API keys, tools, and image permissions.",
   "tabPresentations.webPage": "Web page",
@@ -48,6 +51,7 @@ export default {
   "navigationRail.mainNavigation": "Main navigation",
   "navigationRail.projectsAndChats": "Projects and chats",
   "navigationRail.scheduledTasks": "Scheduled tasks",
+  "navigationRail.compute": "Compute",
   "navigationRail.settingsUpdateReadyToInstall": "Settings / Update ready to install",
   "navigationRail.settingsModelsAndAuthentication": "Settings / Models and authentication",
   "projectGroup.newChat": "New chat",
@@ -88,6 +92,7 @@ export default {
   "conversationPanel.generationStopped": "Generation stopped",
   "desktopPanels.settingsAreNotLoadedYet": "Settings are not loaded yet",
   "desktopPanels.openingSettings": "Opening Settings…",
+  "desktopPanels.openingCompute": "Opening Compute…",
   "desktopTabBar.goToThePreviousTab": "Go to the previous tab",
   "desktopTabBar.back": "Back",
   "desktopTabBar.goToTheNextTab": "Go to the next tab",

@@ -289,3 +289,45 @@ test("IPC dispatches read-workspace-file inputs to the application service", asy
     }),
   ).toEqual(preview);
 });
+
+test("IPC dispatches compute commands and rejects invalid compute payloads", async () => {
+  const received: unknown[] = [];
+  const application = {
+    computeStartTunnel: async (input: unknown) => {
+      received.push(input);
+      return { id: "t-1", status: "starting" };
+    },
+    computeRunPlugin: async (input: unknown) => {
+      received.push(input);
+      return { id: "r-1", status: "succeeded" };
+    },
+  } as unknown as DesktopApplication;
+
+  expect(
+    await dispatchCommand(application, {
+      type: "compute-start-tunnel",
+      input: { sessionName: "train-gpu", localPort: 8080, remotePort: 8080 },
+    }),
+  ).toEqual({ id: "t-1", status: "starting" });
+
+  expect(
+    await dispatchCommand(application, {
+      type: "compute-run-plugin",
+      input: {
+        sessionName: "train-gpu",
+        pluginId: "deploy-gguf",
+        params: { repoId: "Qwen/Qwen2.5-7B-Instruct-GGUF", port: 8080 },
+        autoForwardPort: true,
+        localPort: 18080,
+      },
+    }),
+  ).toEqual({ id: "r-1", status: "succeeded" });
+
+  expect(received).toHaveLength(2);
+  await expect(
+    dispatchCommand(application, {
+      type: "compute-start-tunnel",
+      input: { sessionName: "train-gpu", localPort: 8080.5, remotePort: 8080 },
+    }),
+  ).rejects.toThrow();
+});

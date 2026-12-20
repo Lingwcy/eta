@@ -20,6 +20,7 @@ interface Props extends Omit<SettingsPanelProps, "active"> {
   initialCategory?: string;
   categoryRevision?: number;
   onSchedules?: () => void;
+  onCompute?: () => void;
   error: Message | null;
   onClose: () => void;
 }
@@ -59,6 +60,7 @@ export function DesktopSettings(props: Props) {
           <>
             <NavigationRail
               onSchedules={props.onSchedules}
+              onCompute={props.onCompute}
               settingsActive
               onHome={props.onClose}
               onSettings={(next) => setCategory(chooseCategory(next ?? undefined, known, fallback))}

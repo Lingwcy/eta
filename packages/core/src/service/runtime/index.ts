@@ -49,6 +49,7 @@ import {
 import { defaultAgentMode } from "../../shared/runtime-settings.ts";
 import { pathToFileURL } from "node:url";
 import { createComputerRuntime } from "../../computer/runtime.ts";
+import { createComputeExtension } from "../../compute/extension.ts";
 import { FileChangeService } from "../file-changes/index.ts";
 
 export interface ThreadRuntime {
@@ -364,6 +365,11 @@ export class RuntimeRegistryService extends Context.Service<
             registry.install(computer.extension);
             excludedChildTools.push(...(computer.extension.tools ?? []));
             orchestratorTools.push(...(computer.extension.tools ?? []));
+          }
+          if (environment.compute) {
+            const computeExtension = createComputeExtension(environment.compute.manager);
+            registry.install(computeExtension);
+            orchestratorTools.push(...(computeExtension.tools ?? []));
           }
           const { inspection, recoveryRequired } = await recoverRuntime(harness, subagents);
           // Idle history can contain levels saved before the picker respected model capabilities.

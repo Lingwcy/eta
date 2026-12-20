@@ -1,3 +1,15 @@
+import {
+  ComputeManager,
+  type AddComputeAccountInput,
+  type ComputeCostGuardPolicy,
+  type ComputeExecInput,
+  type ComputeFileTransferInput,
+  type CreateComputeSessionInput,
+  type CreateComputeTunnelInput,
+  type RunComputePluginInput,
+  type SaveCustomPluginInput,
+  type UpdateComputeAccountInput,
+} from "@eta/compute";
 import { LocalizedError } from "../shared/i18n/messages.ts";
 import type { CreateThreadConfiguration } from "@eta/core/agent/protocol";
 import { DesktopBot, withBot } from "./bot.ts";
@@ -79,10 +91,11 @@ async function createLocalDesktopApplication(
 ) {
   registerBundledOAuthFlows();
   await loadProjectEnvironment(root);
+  const compute = new ComputeManager({ dataRoot });
   // 创建并持有 desktop 后台服务的 Effect 运行时
   const runtime = ManagedRuntime.make(
     // undefined 为使用 默认的 layer 服务
-    desktopServices(dataRoot, undefined, processImage, undefined, computer),
+    desktopServices(dataRoot, undefined, processImage, undefined, computer, { manager: compute }),
   );
   try {
     const projects = await runtime.runPromise(ProjectService);
@@ -173,6 +186,34 @@ async function createLocalDesktopApplication(
       scheduleRuns: (scheduleId: string) => run(schedules.runs(scheduleId)),
       scheduleRequest: (_threadId: string, requestId: string) => run(schedules.request(requestId)),
       subscribeSchedules: (listener: () => void) => schedules.subscribe(listener),
+      subscribeCompute: (listener: () => void) => compute.subscribe(listener),
+      computeSnapshot: () => compute.snapshot(),
+      computeRefresh: (accountId?: string) => compute.refresh(accountId),
+      computePreviewSwitch: (toAccountId: string) => compute.previewAccountSwitch(toAccountId),
+      computeAddAccount: (input: AddComputeAccountInput) => compute.addAccount(input),
+      computeUpdateAccount: (input: UpdateComputeAccountInput) => compute.updateAccount(input),
+      computeRemoveAccount: (accountId: string) => compute.removeAccount(accountId),
+      computeSelectAccount: (accountId: string) => compute.selectAccount(accountId),
+      computeUpdateCostGuard: (accountId: string, patch: Partial<ComputeCostGuardPolicy>) =>
+        compute.updateCostGuard(accountId, patch),
+      computeCheckCostGuard: (accountId?: string) => compute.checkCostGuard(accountId),
+      computeCreateSession: (input: CreateComputeSessionInput) => compute.createSession(input),
+      computeStopSession: (accountId: string, sessionName: string) =>
+        compute.stopSession(accountId, sessionName),
+      computeRestartKernel: (accountId: string, sessionName: string) =>
+        compute.restartKernel(accountId, sessionName),
+      computeSessionUrl: (accountId: string, sessionName: string) =>
+        compute.getSessionUrl(accountId, sessionName),
+      computeInspectHardware: (accountId: string, sessionName: string) =>
+        compute.inspectSessionHardware(accountId, sessionName),
+      computeExec: (input: ComputeExecInput) => compute.execCode(input),
+      computeUploadFile: (input: ComputeFileTransferInput) => compute.uploadFile(input),
+      computeDownloadFile: (input: ComputeFileTransferInput) => compute.downloadFile(input),
+      computeStartTunnel: (input: CreateComputeTunnelInput) => compute.startTunnel(input),
+      computeStopTunnel: (tunnelId: string) => compute.stopTunnel(tunnelId),
+      computeRunPlugin: (input: RunComputePluginInput) => compute.runPlugin(input),
+      computeSaveCustomPlugin: (input: SaveCustomPluginInput) => compute.saveCustomPlugin(input),
+      computeRemoveCustomPlugin: (pluginId: string) => compute.removeCustomPlugin(pluginId),
       subagent: (id: string, command: SubagentCommand, requestId: string) =>
         run(threads.subagent(id, command, requestId)),
       skills: (cwd?: string) => run(skills.catalog(cwd)),
@@ -318,6 +359,7 @@ async function createLocalDesktopApplication(
       ) => run(threads.subscribe(id, onSnapshot, onError, path)),
       close: () =>
         (closing ??= (async () => {
+          compute.dispose();
           stopQuotaInvalidation();
           quotas.close();
           try {
@@ -332,6 +374,7 @@ async function createLocalDesktopApplication(
         })()),
     };
   } catch (error) {
+    compute.dispose();
     await runtime.dispose();
     throw error;
   }

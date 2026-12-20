@@ -26,7 +26,12 @@ export interface SettingsTab {
   categoryRevision?: number;
 }
 
-export type DesktopTab = ConversationTab | BrowserTab | SettingsTab;
+export interface ComputeTab {
+  id: string;
+  kind: "compute";
+}
+
+export type DesktopTab = ConversationTab | BrowserTab | SettingsTab | ComputeTab;
 export interface DesktopTabState {
   tabs: readonly DesktopTab[];
   activeId: string;
@@ -164,6 +169,12 @@ export class DesktopTabs {
     } else this.add({ id: this.makeId(), kind: "settings", ...(category ? { category } : {}) });
   }
 
+  openCompute() {
+    const existing = this.state.tabs.find((tab) => tab.kind === "compute");
+    if (existing) this.select(existing.id);
+    else this.add({ id: this.makeId(), kind: "compute" });
+  }
+
   updateConversation(id: string, change: Partial<Omit<ConversationTab, "id" | "kind">>) {
     this.update(id, (tab) => {
       if (tab.kind !== "conversation") return tab;
@@ -244,6 +255,7 @@ export class DesktopTabs {
       (open) =>
         open.id === tab.id ||
         (tab.kind === "settings" && open.kind === "settings") ||
+        (tab.kind === "compute" && open.kind === "compute") ||
         (tab.kind === "conversation" &&
           tab.threadId &&
           open.kind === "conversation" &&
