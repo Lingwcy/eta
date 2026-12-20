@@ -1,7 +1,9 @@
 import { Bot } from "lucide-react";
-import { isExternalHarnessProvider } from "@eta/harness/types";
 import { ETA_GLYPH_PATH } from "../chat/eta-welcome-logo";
-import { providerLogoUrl } from "../settings/authentication/provider-logo-assets";
+import {
+  isMonochromeProviderLogo,
+  providerLogoUrl,
+} from "../settings/authentication/provider-logo-assets";
 
 const MODEL_FAMILY_PATTERNS: readonly (readonly [RegExp, string])[] = [
   [/claude/, "claude"],
@@ -22,12 +24,12 @@ const MODEL_FAMILY_PATTERNS: readonly (readonly [RegExp, string])[] = [
 ];
 
 /**
- * Resolve the brand logo ID for a model row or trigger button.
- * Multi-model external harnesses (Antigravity, Codex, Pi) display each model's
- * own brand mark (Claude, Gemini, OpenAI, DeepSeek, etc.) when recognized.
+ * Resolve the original brand logo ID for a model row or trigger button.
+ * Recognizes the underlying model family (Claude, Gemini, OpenAI, DeepSeek, GLM, etc.)
+ * across both Eta's multi-model providers and external local harnesses.
  */
 export function resolveModelMarkId(providerId: string, modelId?: string): string {
-  if (!modelId || !isExternalHarnessProvider(providerId)) return providerId;
+  if (!modelId) return providerId;
 
   const normalized = modelId.trim().toLowerCase();
   const slashIndex = normalized.indexOf("/");
@@ -48,7 +50,7 @@ export function resolveModelMarkId(providerId: string, modelId?: string): string
   return providerId;
 }
 
-/** The picker is already monochrome; only these marks invert, not account artwork. */
+/** Preserve full-color brand icons verbatim; only single-color black SVGs invert in dark mode. */
 export function ProviderMark({ id, modelId }: { id: string; modelId?: string }) {
   const resolvedId = resolveModelMarkId(id, modelId);
   if (resolvedId === "eta") {
@@ -65,11 +67,12 @@ export function ProviderMark({ id, modelId }: { id: string; modelId?: string }) 
     );
   }
   const src = providerLogoUrl(resolvedId);
+  const monochrome = isMonochromeProviderLogo(resolvedId);
   return src ? (
     <img
       src={src}
       alt=""
-      className="size-full object-contain grayscale dark:invert"
+      className={monochrome ? "size-full object-contain dark:invert" : "size-full object-contain"}
       draggable={false}
     />
   ) : (

@@ -5,7 +5,10 @@ import { expect, test, vi } from "vite-plus/test";
 import { i18n } from "@/i18n";
 import { ModelPicker } from "./model-picker";
 import { resolveModelMarkId } from "./provider-mark";
-import { providerLogoUrl } from "../settings/authentication/provider-logo-assets";
+import {
+  isMonochromeProviderLogo,
+  providerLogoUrl,
+} from "../settings/authentication/provider-logo-assets";
 import {
   ETA_HARNESS_CATEGORY_ID,
   modelPickerCategoryForProvider,
@@ -104,10 +107,17 @@ test("search spans Eta and external harnesses and clearing restores the active c
   expect(visiblePickerModels(models, providers, null, "missing")).toEqual([]);
 });
 
-test("resolves official brand marks for harnesses and individual external-harness models", () => {
+test("resolves official full-color brand marks for harnesses and models across all providers", () => {
   expect(providerLogoUrl("antigravity")).toBeTruthy();
   expect(providerLogoUrl("codex")).toBeTruthy();
   expect(providerLogoUrl("pi")).toBeTruthy();
+  expect(isMonochromeProviderLogo("antigravity")).toBe(false);
+  expect(isMonochromeProviderLogo("codex")).toBe(false);
+  expect(isMonochromeProviderLogo("gemini")).toBe(false);
+  expect(isMonochromeProviderLogo("claude")).toBe(false);
+  expect(isMonochromeProviderLogo("deepseek")).toBe(false);
+  expect(isMonochromeProviderLogo("pi")).toBe(true);
+  expect(isMonochromeProviderLogo("openai")).toBe(true);
 
   expect(resolveModelMarkId("antigravity", "gemini-4-neon-high")).toBe("gemini");
   expect(resolveModelMarkId("antigravity", "claude-opus-5-5-high")).toBe("claude");
@@ -123,6 +133,10 @@ test("resolves official brand marks for harnesses and individual external-harnes
   expect(resolveModelMarkId("pi", "opencode-go/hy4")).toBe("hunyuan");
   expect(resolveModelMarkId("pi", "lmstudio/minicpm5-2b")).toBe("lmstudio");
   expect(resolveModelMarkId("pi", "opencode-go/beam-contributor")).toBe("opencode-go");
+  expect(resolveModelMarkId("opencode-go", "gemini-4-argon")).toBe("gemini");
+  expect(resolveModelMarkId("opencode-go", "deepseek-v4-pro")).toBe("deepseek");
+  expect(resolveModelMarkId("opencode-go", "glm-5.2")).toBe("zai");
+  expect(resolveModelMarkId("opencode-go", "beam-free")).toBe("opencode-go");
   expect(resolveModelMarkId("openai", "gpt-4o")).toBe("openai");
 });
 

@@ -121,7 +121,7 @@ export function ModelPicker({
         )}
       >
         {(model || responsive) && (
-          <span aria-hidden="true" className="size-[18px] shrink-0 opacity-60">
+          <span aria-hidden="true" className="size-[18px] shrink-0">
             {model ? <ProviderMark id={model.provider} modelId={model.id} /> : <Brain size={18} />}
           </span>
         )}
@@ -200,7 +200,7 @@ export function ModelPicker({
                       "bg-surface-hover/70 text-strong",
                   )}
                 >
-                  <span aria-hidden="true" className="size-5 opacity-60">
+                  <span aria-hidden="true" className="size-5">
                     <ProviderMark id={provider.id} />
                   </span>
                 </BaseButton>
@@ -314,7 +314,7 @@ export function ModelPicker({
                               selected ? "hover:bg-surface-subtle" : "hover:bg-surface-soft",
                             )}
                           >
-                            <span aria-hidden="true" className="size-[18px] shrink-0 opacity-50">
+                            <span aria-hidden="true" className="size-[18px] shrink-0">
                               <ProviderMark id={entry.provider} modelId={entry.id} />
                             </span>
                             <span className="min-w-0 flex-1 truncate text-[13px] text-foreground">
