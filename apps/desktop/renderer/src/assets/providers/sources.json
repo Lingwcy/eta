@@ -32,7 +32,10 @@
     "typesafe.png": "https://framerusercontent.com/images/aNFzSFxM4fjICmnibw7npfZjcQ.png",
     "ant-ling.png": "https://gw.alipayobjects.com/render/p/yuyan/180020010001289651/favicon.ico",
     "github.svg": "https://raw.githubusercontent.com/lobehub/lobe-icons/82e641b4fece9d1028a127149af9ded00df5ac0c/packages/static-svg/icons/github.svg",
-    "kimi.svg": "https://raw.githubusercontent.com/lobehub/lobe-icons/82e641b4fece9d1028a127149af9ded00df5ac0c/packages/static-svg/icons/kimi.svg"
+    "kimi.svg": "https://raw.githubusercontent.com/lobehub/lobe-icons/82e641b4fece9d1028a127149af9ded00df5ac0c/packages/static-svg/icons/kimi.svg",
+    "autodl.png": "https://www.autodl.com/favicon.png",
+    "runpod.png": "https://cdn.prod.website-files.com/69ce570adca53340abab8376/69e08b4ced16e020149fc61d_favicon_www_runpod_io_256x256.png",
+    "vast.png": "https://vast.ai/icon.png"
   },
   "modifications": {
     "ant-ling.png": "Converted the official favicon from ICO to PNG.",

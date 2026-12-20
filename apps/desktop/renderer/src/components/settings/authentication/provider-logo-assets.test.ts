@@ -24,6 +24,14 @@ describe("provider logo assets", () => {
     );
   });
 
+  it("bundles a local logo for every compute provider", () => {
+    for (const id of ["colab", "autodl", "runpod", "vast"]) {
+      expect(providerLogoUrl(id), `${id} has no bundled logo`).toMatch(
+        /^(?:data:image\/(?:svg\+xml|png)[;,]|\/.*\/assets\/providers\/.+\.(svg|png)$)/,
+      );
+    }
+  });
+
   it("lets an unknown provider use the avatar fallback", () => {
     expect(providerLogoUrl("custom-provider")).toBeUndefined();
   });

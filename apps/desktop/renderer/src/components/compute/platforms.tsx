@@ -15,9 +15,9 @@ import { cn } from "@/lib/utils";
 export interface ComputePlatform {
   id: ComputeProviderId;
   name: string;
-  badge: string;
-  badgeClass: string;
   logo?: string;
+  /** Round corners when the official asset is a full-bleed square tile (e.g. RunPod, Vast.ai). */
+  roundedLogo?: boolean;
   capabilities: ComputeProviderCapabilities;
   hardwareOptions: readonly ComputeGpuOption[];
 }
@@ -27,8 +27,6 @@ const platforms: Record<ComputeProviderId, ComputePlatform> = {
   colab: {
     id: "colab",
     name: "Google Colab",
-    badge: "C",
-    badgeClass: "bg-[#E8710A] text-white",
     logo: providerLogoUrl("colab"),
     capabilities: COMPUTE_PROVIDER_CAPABILITIES.colab,
     hardwareOptions: [
@@ -40,24 +38,23 @@ const platforms: Record<ComputeProviderId, ComputePlatform> = {
   autodl: {
     id: "autodl",
     name: "AutoDL",
-    badge: "AD",
-    badgeClass: "bg-[#2563EB] text-white",
+    logo: providerLogoUrl("autodl"),
     capabilities: COMPUTE_PROVIDER_CAPABILITIES.autodl,
     hardwareOptions: AUTODL_GPU_SPECS,
   },
   runpod: {
     id: "runpod",
     name: "RunPod",
-    badge: "RP",
-    badgeClass: "bg-[#6D28D9] text-white",
+    logo: providerLogoUrl("runpod"),
+    roundedLogo: true,
     capabilities: COMPUTE_PROVIDER_CAPABILITIES.runpod,
     hardwareOptions: RUNPOD_GPU_OPTIONS,
   },
   vast: {
     id: "vast",
     name: "Vast.ai",
-    badge: "V",
-    badgeClass: "bg-[#0D9488] text-white",
+    logo: providerLogoUrl("vast"),
+    roundedLogo: true,
     capabilities: COMPUTE_PROVIDER_CAPABILITIES.vast,
     hardwareOptions: VAST_GPU_OPTIONS,
   },
@@ -84,20 +81,20 @@ export function PlatformIcon({
       alt={platform.name}
       title={platform.name}
       draggable={false}
-      className={cn("size-4 shrink-0 object-contain", dimmed && "opacity-40 grayscale")}
+      className={cn(
+        "size-4 shrink-0 object-contain",
+        platform.roundedLogo && "rounded-[4px]",
+        dimmed && "opacity-40 grayscale",
+      )}
     />
   ) : (
     <span
       role="img"
       aria-label={platform.name}
       title={platform.name}
-      className={cn(
-        "grid size-4 shrink-0 place-items-center rounded-[4px] text-[8px] leading-none font-bold tracking-tight",
-        platform.badgeClass,
-        dimmed && "opacity-40 grayscale",
-      )}
+      className="grid size-4 shrink-0 place-items-center rounded-[4px] bg-surface-subtle text-[9px] font-semibold text-subtle"
     >
-      {platform.badge}
+      {platform.name.slice(0, 1)}
     </span>
   );
 }
