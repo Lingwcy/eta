@@ -29,6 +29,7 @@ import {
   type UpdateComputeAccountInput,
 } from "./types.ts";
 import { ColabAdapter } from "./colab/adapter.ts";
+import { normalizeColabSessionName } from "./colab/parser.ts";
 import type { TunnelSpawner } from "./colab/runner.ts";
 import { evaluateCostGuard, normalizeCostGuardPolicy } from "./guard.ts";
 import {
@@ -590,99 +591,173 @@ export class ComputeManager {
     return this.refresh(account.id);
   }
 
-  async stopSession(accountId: string, sessionName: string): Promise<ComputeSnapshot> {
+  async availableSessionNames(accountId?: string): Promise<string[]> {
+    await this.ensureInitialized();
+    const targetId = accountId ?? this.activeAccountId;
+    if (!targetId) return [];
+    return (getOwn(this.sessions, targetId) ?? []).map((session) => session.name);
+  }
+
+  /**
+   * Resolve a target account + canonical CLI session name.
+   * - If `requestedName` is omitted and exactly one active session exists, selects it automatically.
+   * - If `requestedName` is a display string (`[name] ...`), full ID (`account:name`), or backend endpoint,
+   *   normalizes and matches it to the canonical session name.
+   */
+  async resolveSession(
+    accountId?: string,
+    requestedName?: string,
+  ): Promise<{ account: ComputeAccount; sessionName: string; availableSessions: string[] }> {
     await this.ensureInitialized();
     const account = this.requireAccount(accountId);
+    let known = getOwn(this.sessions, account.id);
+    if (known === undefined) {
+      await this.refresh(account.id);
+      known = getOwn(this.sessions, account.id) ?? [];
+    }
+    const active = known.filter(
+      (session) => session.status === "running" || session.status === "starting",
+    );
+    const pool = active.length > 0 ? active : known;
+    const availableSessions = pool.map((session) => session.name);
+
+    const raw = requestedName?.trim();
+    if (!raw) {
+      if (availableSessions.length === 1) {
+        return { account, sessionName: availableSessions[0]!, availableSessions };
+      }
+      if (availableSessions.length === 0) {
+        throw new ComputeError(
+          "SessionNotFound",
+          `No active sessions found on account '${account.id}'. Create a session first with create_session.`,
+        );
+      }
+      throw new ComputeError(
+        "InvalidInput",
+        `Multiple active sessions found (${availableSessions.join(", ")}). Specify sessionName explicitly.`,
+      );
+    }
+
+    const normalized = normalizeColabSessionName(raw);
+    const matched = known.find(
+      (session) =>
+        session.name === normalized ||
+        session.name === raw ||
+        session.id === raw ||
+        session.endpoint === raw ||
+        session.endpoint === normalized,
+    );
+    if (matched) {
+      return { account, sessionName: matched.name, availableSessions };
+    }
+
+    if (known.length > 0) {
+      const hint = availableSessions.length
+        ? ` Available sessions: ${availableSessions.join(", ")}.`
+        : " No active sessions on this account.";
+      throw new ComputeError("SessionNotFound", `Session ${JSON.stringify(raw)} not found.${hint}`);
+    }
+
+    return { account, sessionName: normalized || raw, availableSessions };
+  }
+
+  async stopSession(accountId?: string, sessionName?: string): Promise<ComputeSnapshot> {
+    const { account, sessionName: target } = await this.resolveSession(accountId, sessionName);
     const adapter = this.getAdapter(account.provider);
-    this.tunnels.stopForSession(account.id, sessionName);
-    await adapter.stopSession(account, sessionName);
+    this.tunnels.stopForSession(account.id, target);
+    await adapter.stopSession(account, target);
     const existing = getOwn(this.sessions, account.id) ?? [];
-    this.sessions[account.id] = existing.filter((entry) => entry.name !== sessionName);
+    this.sessions[account.id] = existing.filter((entry) => entry.name !== target);
     this.emit();
     return this.refresh(account.id);
   }
 
-  async restartKernel(accountId: string, sessionName: string): Promise<ComputeSnapshot> {
-    await this.ensureInitialized();
-    const account = this.requireAccount(accountId);
+  async restartKernel(accountId?: string, sessionName?: string): Promise<ComputeSnapshot> {
+    const { account, sessionName: target } = await this.resolveSession(accountId, sessionName);
     const adapter = this.getAdapter(account.provider);
-    await adapter.restartKernel(account, sessionName);
-    this.touchSessionActivity(account.id, sessionName);
+    await adapter.restartKernel(account, target);
+    this.touchSessionActivity(account.id, target);
     this.emit();
     return this.snapshot();
   }
 
-  async getSessionUrl(accountId: string, sessionName: string): Promise<string> {
-    await this.ensureInitialized();
-    const account = this.requireAccount(accountId);
+  async getSessionUrl(accountId?: string, sessionName?: string): Promise<string> {
+    const { account, sessionName: target } = await this.resolveSession(accountId, sessionName);
     const adapter = this.getAdapter(account.provider);
-    const url = await adapter.getSessionUrl(account, sessionName);
+    const url = await adapter.getSessionUrl(account, target);
     const existing = getOwn(this.sessions, account.id) ?? [];
     this.sessions[account.id] = existing.map((session) =>
-      session.name === sessionName ? { ...session, url } : session,
+      session.name === target ? { ...session, url } : session,
     );
     this.emit();
     return url;
   }
 
   async inspectSessionHardware(
-    accountId: string,
-    sessionName: string,
+    accountId?: string,
+    sessionName?: string,
   ): Promise<ComputeHardwareInfo> {
-    await this.ensureInitialized();
-    const account = this.requireAccount(accountId);
+    const { account, sessionName: target } = await this.resolveSession(accountId, sessionName);
     const adapter = this.getAdapter(account.provider);
-    const hardware = await adapter.inspectHardware(account, sessionName);
+    const hardware = await adapter.inspectHardware(account, target);
     const existing = getOwn(this.sessions, account.id) ?? [];
     this.sessions[account.id] = existing.map((session) =>
-      session.name === sessionName ? { ...session, hardware, lastActivityAt: Date.now() } : session,
+      session.name === target ? { ...session, hardware, lastActivityAt: Date.now() } : session,
     );
     this.emit();
     return hardware;
   }
 
   async execCode(input: ComputeExecInput): Promise<ComputeExecResult> {
-    await this.ensureInitialized();
-    const account = this.requireAccount(input.accountId);
+    const { account, sessionName: target } = await this.resolveSession(
+      input.accountId,
+      input.sessionName,
+    );
     const adapter = this.getAdapter(account.provider);
-    const result = await adapter.execCode(account, input.sessionName, input.code, {
+    const result = await adapter.execCode(account, target, input.code, {
       timeoutMs: input.timeoutMs,
     });
-    this.touchSessionActivity(account.id, input.sessionName);
+    this.touchSessionActivity(account.id, target);
     this.emit();
     return result;
   }
 
   async uploadFile(input: ComputeFileTransferInput): Promise<void> {
-    await this.ensureInitialized();
-    const account = this.requireAccount(input.accountId);
+    const { account, sessionName: target } = await this.resolveSession(
+      input.accountId,
+      input.sessionName,
+    );
     const adapter = this.getAdapter(account.provider);
-    await adapter.uploadFile(account, input.sessionName, input.localPath, input.remotePath);
-    this.touchSessionActivity(account.id, input.sessionName);
+    await adapter.uploadFile(account, target, input.localPath, input.remotePath);
+    this.touchSessionActivity(account.id, target);
     this.emit();
   }
 
   async downloadFile(input: ComputeFileTransferInput): Promise<void> {
-    await this.ensureInitialized();
-    const account = this.requireAccount(input.accountId);
+    const { account, sessionName: target } = await this.resolveSession(
+      input.accountId,
+      input.sessionName,
+    );
     const adapter = this.getAdapter(account.provider);
-    await adapter.downloadFile(account, input.sessionName, input.remotePath, input.localPath);
-    this.touchSessionActivity(account.id, input.sessionName);
+    await adapter.downloadFile(account, target, input.remotePath, input.localPath);
+    this.touchSessionActivity(account.id, target);
     this.emit();
   }
 
   async startTunnel(input: CreateComputeTunnelInput): Promise<ComputeTunnel> {
-    await this.ensureInitialized();
-    const account = this.requireAccount(input.accountId);
+    const { account, sessionName: target } = await this.resolveSession(
+      input.accountId,
+      input.sessionName,
+    );
     const adapter = this.getAdapter(account.provider);
     const tunnel = this.tunnels.start({
       account,
       adapter,
-      sessionName: input.sessionName,
+      sessionName: target,
       localPort: input.localPort,
       remotePort: input.remotePort,
     });
-    this.touchSessionActivity(account.id, input.sessionName);
+    this.touchSessionActivity(account.id, target);
     return tunnel;
   }
 
@@ -709,8 +784,10 @@ export class ComputeManager {
   }
 
   async runPlugin(input: RunComputePluginInput): Promise<ComputePluginRun> {
-    await this.ensureInitialized();
-    const account = this.requireAccount(input.accountId);
+    const { account, sessionName: target } = await this.resolveSession(
+      input.accountId,
+      input.sessionName,
+    );
     const adapter = this.getAdapter(account.provider);
     const manifest = this.allPlugins().find((plugin) => plugin.id === input.pluginId);
     if (!manifest) {
@@ -742,7 +819,7 @@ export class ComputeManager {
       pluginId: manifest.id,
       pluginName: manifest.name,
       accountId: account.id,
-      sessionName: input.sessionName,
+      sessionName: target,
       status: "running",
       startedAt: Date.now(),
       output: "",
@@ -751,10 +828,10 @@ export class ComputeManager {
     this.emit();
 
     try {
-      const execResult = await adapter.execCode(account, input.sessionName, script, {
+      const execResult = await adapter.execCode(account, target, script, {
         timeoutMs: 300_000,
       });
-      this.touchSessionActivity(account.id, input.sessionName);
+      this.touchSessionActivity(account.id, target);
       const combined = [execResult.stdout, execResult.stderr].filter(Boolean).join("\n");
       run.output = combined;
       run.finishedAt = Date.now();
@@ -770,7 +847,7 @@ export class ComputeManager {
             const tunnel = this.tunnels.start({
               account,
               adapter,
-              sessionName: input.sessionName,
+              sessionName: target,
               localPort,
               remotePort,
             });

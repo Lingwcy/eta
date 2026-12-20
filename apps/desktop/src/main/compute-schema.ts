@@ -86,7 +86,7 @@ export const ComputeCommandSchemas = [
     type: Schema.Literal("compute-exec"),
     input: Schema.Struct({
       accountId: Schema.optional(Id),
-      sessionName: Id,
+      sessionName: Schema.optional(Id),
       code: Id,
       timeoutMs: Schema.optional(Schema.Finite),
     }),
@@ -95,7 +95,7 @@ export const ComputeCommandSchemas = [
     type: Schema.Literal("compute-upload-file"),
     input: Schema.Struct({
       accountId: Schema.optional(Id),
-      sessionName: Id,
+      sessionName: Schema.optional(Id),
       localPath: Id,
       remotePath: Id,
     }),
@@ -104,7 +104,7 @@ export const ComputeCommandSchemas = [
     type: Schema.Literal("compute-download-file"),
     input: Schema.Struct({
       accountId: Schema.optional(Id),
-      sessionName: Id,
+      sessionName: Schema.optional(Id),
       localPath: Id,
       remotePath: Id,
     }),
@@ -113,7 +113,7 @@ export const ComputeCommandSchemas = [
     type: Schema.Literal("compute-start-tunnel"),
     input: Schema.Struct({
       accountId: Schema.optional(Id),
-      sessionName: Id,
+      sessionName: Schema.optional(Id),
       localPort: Schema.Int,
       remotePort: Schema.Int,
     }),
@@ -123,7 +123,7 @@ export const ComputeCommandSchemas = [
     type: Schema.Literal("compute-run-plugin"),
     input: Schema.Struct({
       accountId: Schema.optional(Id),
-      sessionName: Id,
+      sessionName: Schema.optional(Id),
       pluginId: Id,
       params: Schema.Record(Schema.String, PluginParamValue),
       autoForwardPort: Schema.optional(Schema.Boolean),

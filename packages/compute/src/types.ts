@@ -104,7 +104,10 @@ export type ComputeSessionStatus = "running" | "starting" | "stopping" | "stoppe
 
 export interface ComputeSession {
   id: string;
+  /** Canonical CLI session name accepted by `colab -s <name>` and tool calls. */
   name: string;
+  /** Underlying Colab backend endpoint ID when reported by CLI (e.g. gpu-l4-s-...). */
+  endpoint?: string;
   provider: ComputeProviderId;
   accountId: string;
   status: ComputeSessionStatus;
@@ -210,7 +213,8 @@ export interface CreateComputeSessionInput {
 
 export interface ComputeExecInput {
   accountId?: string;
-  sessionName: string;
+  /** Optional when exactly one active session exists on the account. */
+  sessionName?: string;
   code: string;
   timeoutMs?: number;
 }
@@ -224,21 +228,24 @@ export interface ComputeExecResult {
 
 export interface ComputeFileTransferInput {
   accountId?: string;
-  sessionName: string;
+  /** Optional when exactly one active session exists on the account. */
+  sessionName?: string;
   localPath: string;
   remotePath: string;
 }
 
 export interface CreateComputeTunnelInput {
   accountId?: string;
-  sessionName: string;
+  /** Optional when exactly one active session exists on the account. */
+  sessionName?: string;
   localPort: number;
   remotePort: number;
 }
 
 export interface RunComputePluginInput {
   accountId?: string;
-  sessionName: string;
+  /** Optional when exactly one active session exists on the account. */
+  sessionName?: string;
   pluginId: string;
   params: Record<string, string | number | boolean>;
   autoForwardPort?: boolean;

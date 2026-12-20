@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 import {
+  normalizeColabSessionName,
   parseColabCreatedSessionName,
   parseColabSessions,
   parseColabUsage,
@@ -95,6 +96,39 @@ describe("colab parser", () => {
         url: "https://colab.research.google.com/drive/1",
       },
     ]);
+  });
+
+  it("parses real google-colab-cli 0.8 bracketed session lines and usage output", () => {
+    const usageRaw = [
+      "Current balance: 806.05 compute units",
+      "Usage rate: 2.73/hr",
+      "Active assignments: 1",
+    ].join("\n");
+    const usage = parseColabUsage(usageRaw, 3000);
+    expect(usage.balance).toBe(806.05);
+    expect(usage.burnRatePerHour).toBe(2.73);
+    expect(usage.estimatedHoursRemaining).toBe(295.26);
+
+    const sessionsRaw =
+      "[svp-challenge] gpu-l4-s-ut-usw4c0-299yysqmcx8al | Hardware: L4 | Shape: Standard | Variant: GPU";
+    const sessions = parseColabSessions(sessionsRaw, "colab-default");
+    expect(sessions).toEqual([
+      {
+        id: "colab-default:svp-challenge",
+        name: "svp-challenge",
+        endpoint: "gpu-l4-s-ut-usw4c0-299yysqmcx8al",
+        provider: "colab",
+        accountId: "colab-default",
+        status: "running",
+        accelerator: { kind: "gpu", variant: "L4" },
+        machineShape: "Standard",
+        rawText: sessionsRaw,
+      },
+    ]);
+
+    expect(normalizeColabSessionName(sessionsRaw)).toBe("svp-challenge");
+    expect(normalizeColabSessionName("colab-default:svp-challenge")).toBe("svp-challenge");
+    expect(normalizeColabSessionName(`colab-default:${sessionsRaw}`)).toBe("svp-challenge");
   });
 
   it("parses created session name with fallback", () => {

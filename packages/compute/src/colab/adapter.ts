@@ -12,6 +12,7 @@ import {
   type CreateComputeSessionInput,
 } from "../types.ts";
 import {
+  normalizeColabSessionName,
   parseColabCreatedSessionName,
   parseColabSessions,
   parseColabUrl,
@@ -86,13 +87,15 @@ function failureDiagnostic(stdout: string, stderr: string): string {
   return [cleanErr, cleanOut].filter(Boolean).join("\n").slice(0, 2000);
 }
 
-function assertSessionName(sessionName: string): void {
-  if (!sessionName || !SESSION_NAME_PATTERN.test(sessionName)) {
+function assertSessionName(rawName: string): string {
+  const normalized = normalizeColabSessionName(rawName);
+  if (!normalized || !SESSION_NAME_PATTERN.test(normalized)) {
     throw new ComputeError(
       "InvalidInput",
-      "Session name may only contain letters, digits, dots, underscores, and hyphens.",
+      `Invalid session name ${JSON.stringify(rawName)}. Session name may only contain letters, digits, dots, underscores, and hyphens.`,
     );
   }
+  return normalized;
 }
 
 export class ColabAdapter implements ComputeProviderAdapter {
@@ -208,9 +211,7 @@ export class ColabAdapter implements ComputeProviderAdapter {
     if (input.tpu && !COLAB_TPU_VARIANTS.includes(input.tpu)) {
       throw new ComputeError("InvalidInput", `Unsupported TPU variant: ${input.tpu}`);
     }
-    if (input.name !== undefined) {
-      assertSessionName(input.name);
-    }
+    const targetName = input.name !== undefined ? assertSessionName(input.name) : undefined;
     if (
       input.minVramGb !== undefined &&
       (!Number.isFinite(input.minVramGb) || input.minVramGb <= 0)
@@ -227,14 +228,14 @@ export class ColabAdapter implements ComputeProviderAdapter {
 
     for (let attempt = 1; attempt <= maxRetries; attempt++) {
       const args = [...buildGlobalArgs(account), "new"];
-      if (input.name) args.push("-s", input.name);
+      if (targetName) args.push("-s", targetName);
       if (input.gpu) args.push("--gpu", input.gpu);
       if (input.tpu) args.push("--tpu", input.tpu);
       if (input.highMem) args.push("--high-mem");
 
       const result = await this.run(args, { signal, timeoutMs: 120_000 });
       const name =
-        parseColabCreatedSessionName(result.stdout, input.name) ?? `session-${Date.now()}`;
+        parseColabCreatedSessionName(result.stdout, targetName) ?? `session-${Date.now()}`;
 
       let hardware: ComputeHardwareInfo | undefined;
       if (input.minVramGb !== undefined) {
@@ -283,8 +284,8 @@ export class ColabAdapter implements ComputeProviderAdapter {
     sessionName: string,
     signal?: AbortSignal,
   ): Promise<void> {
-    assertSessionName(sessionName);
-    const args = [...buildGlobalArgs(account), "stop", "-s", sessionName];
+    const name = assertSessionName(sessionName);
+    const args = [...buildGlobalArgs(account), "stop", "-s", name];
     await this.run(args, { signal, timeoutMs: 60_000 });
   }
 
@@ -293,8 +294,8 @@ export class ColabAdapter implements ComputeProviderAdapter {
     sessionName: string,
     signal?: AbortSignal,
   ): Promise<void> {
-    assertSessionName(sessionName);
-    const args = [...buildGlobalArgs(account), "restart-kernel", "-s", sessionName];
+    const name = assertSessionName(sessionName);
+    const args = [...buildGlobalArgs(account), "restart-kernel", "-s", name];
     await this.run(args, { signal, timeoutMs: 60_000 });
   }
 
@@ -303,8 +304,8 @@ export class ColabAdapter implements ComputeProviderAdapter {
     sessionName: string,
     signal?: AbortSignal,
   ): Promise<string> {
-    assertSessionName(sessionName);
-    const args = [...buildGlobalArgs(account), "url", "-s", sessionName];
+    const name = assertSessionName(sessionName);
+    const args = [...buildGlobalArgs(account), "url", "-s", name];
     const result = await this.run(args, { signal });
     const url = parseColabUrl(`${result.stdout}\n${result.stderr}`);
     if (!url) {
@@ -319,12 +320,12 @@ export class ColabAdapter implements ComputeProviderAdapter {
     code: string,
     options: { timeoutMs?: number; signal?: AbortSignal } = {},
   ): Promise<ComputeExecResult> {
-    assertSessionName(sessionName);
+    const name = assertSessionName(sessionName);
     if (!code.trim()) {
       throw new ComputeError("InvalidInput", "Code to execute cannot be empty.");
     }
     const started = Date.now();
-    const args = [...buildGlobalArgs(account), "exec", "-s", sessionName];
+    const args = [...buildGlobalArgs(account), "exec", "-s", name];
     const result = await this.runRaw(args, {
       timeoutMs: options.timeoutMs ?? 120_000,
       signal: options.signal,
@@ -345,11 +346,11 @@ export class ColabAdapter implements ComputeProviderAdapter {
     remotePath: string,
     signal?: AbortSignal,
   ): Promise<void> {
-    assertSessionName(sessionName);
+    const name = assertSessionName(sessionName);
     if (!localPath.trim() || !remotePath.trim()) {
       throw new ComputeError("InvalidInput", "Both localPath and remotePath are required.");
     }
-    const args = [...buildGlobalArgs(account), "upload", "-s", sessionName, localPath, remotePath];
+    const args = [...buildGlobalArgs(account), "upload", "-s", name, localPath, remotePath];
     await this.run(args, { signal, timeoutMs: 120_000 });
   }
 
@@ -360,18 +361,11 @@ export class ColabAdapter implements ComputeProviderAdapter {
     localPath: string,
     signal?: AbortSignal,
   ): Promise<void> {
-    assertSessionName(sessionName);
+    const name = assertSessionName(sessionName);
     if (!localPath.trim() || !remotePath.trim()) {
       throw new ComputeError("InvalidInput", "Both remotePath and localPath are required.");
     }
-    const args = [
-      ...buildGlobalArgs(account),
-      "download",
-      "-s",
-      sessionName,
-      remotePath,
-      localPath,
-    ];
+    const args = [...buildGlobalArgs(account), "download", "-s", name, remotePath, localPath];
     await this.run(args, { signal, timeoutMs: 120_000 });
   }
 
@@ -380,7 +374,8 @@ export class ColabAdapter implements ComputeProviderAdapter {
     sessionName: string,
     signal?: AbortSignal,
   ): Promise<ComputeHardwareInfo> {
-    const result = await this.execCode(account, sessionName, HARDWARE_PROBE_PYTHON, {
+    const name = assertSessionName(sessionName);
+    const result = await this.execCode(account, name, HARDWARE_PROBE_PYTHON, {
       timeoutMs: 25_000,
       signal,
     });
@@ -394,15 +389,8 @@ export class ColabAdapter implements ComputeProviderAdapter {
   }
 
   buildSshProxyCommand(account: ComputeAccount, sessionName: string): string {
-    assertSessionName(sessionName);
-    const parts = [
-      this.binaryPath,
-      ...buildGlobalArgs(account),
-      "ssh",
-      "--proxy-mode",
-      "-s",
-      sessionName,
-    ];
+    const name = assertSessionName(sessionName);
+    const parts = [this.binaryPath, ...buildGlobalArgs(account), "ssh", "--proxy-mode", "-s", name];
     return parts.map(shellQuote).join(" ");
   }
 }

@@ -201,6 +201,73 @@ function fromJsonSession(entry: Record<string, unknown>, accountId: string): Com
   };
 }
 
+/**
+ * Normalize a user/model-supplied session identifier into the canonical CLI session name.
+ * Handles:
+ * - `[svp-challenge] gpu-l4-... | Hardware: L4 | Shape: Standard` -> `svp-challenge`
+ * - `colab-default:svp-challenge` -> `svp-challenge`
+ * - `colab-default:[svp-challenge] ...` -> `svp-challenge`
+ */
+export function normalizeColabSessionName(raw: string): string {
+  const trimmed = raw.trim();
+  if (!trimmed) return "";
+
+  // Strip optional leading `<accountId>:` prefix if present.
+  const withoutAccount =
+    trimmed.includes(":") && !trimmed.startsWith("[")
+      ? trimmed.slice(trimmed.indexOf(":") + 1).trim()
+      : trimmed;
+
+  // Extract `[session-name]` from google-colab-cli display lines.
+  const bracketed = withoutAccount.match(/^\[([A-Za-z0-9._-]+)\]/);
+  if (bracketed?.[1]) return bracketed[1];
+
+  return withoutAccount;
+}
+
+function parseBracketedColabLine(line: string, accountId: string): ComputeSession | null {
+  // Real google-colab-cli 0.8+ format:
+  // [svp-challenge] gpu-l4-s-ut-usw4c0-299yysqmcx8al | Hardware: L4 | Shape: Standard | Variant: GPU
+  const match = line.match(/^\[([A-Za-z0-9._-]+)\]\s*(.*)$/);
+  if (!match?.[1]) return null;
+  const name = match[1];
+  const rest = match[2] ?? "";
+  const segments = rest
+    .split("|")
+    .map((part) => part.trim())
+    .filter(Boolean);
+
+  let endpoint: string | undefined;
+  let machineShape: string | undefined;
+  let statusText = "";
+
+  for (const segment of segments) {
+    const kv = segment.match(/^([A-Za-z\s_-]+?)\s*:\s*(.+)$/);
+    if (kv?.[1] && kv[2]) {
+      const key = kv[1].trim().toLowerCase();
+      const value = kv[2].trim();
+      if (key === "shape" || key === "machine") machineShape = value;
+      else if (key === "status" || key === "state") statusText = value;
+      else if (key === "endpoint" || key === "id") endpoint = value;
+    } else if (!endpoint && /^[A-Za-z0-9._-]+$/.test(segment)) {
+      endpoint = segment;
+    }
+  }
+
+  const status = parseStatus(statusText || rest);
+  return {
+    id: `${accountId}:${name}`,
+    name,
+    ...(endpoint ? { endpoint } : {}),
+    provider: "colab",
+    accountId,
+    status: status === "unknown" ? "running" : status,
+    accelerator: parseAccelerator(rest),
+    ...(machineShape ? { machineShape } : {}),
+    rawText: line,
+  };
+}
+
 export function parseColabSessions(stdout: string, accountId: string): ComputeSession[] {
   const clean = stripColabNoise(stdout);
   if (isEmptySessionsMessage(clean)) return [];
@@ -221,7 +288,7 @@ export function parseColabSessions(stdout: string, accountId: string): ComputeSe
         .filter((item): item is ComputeSession => item !== null);
       if (sessions.length > 0 || Array.isArray(parsed)) return sessions;
     } catch {
-      // Fall through to text parsing.
+      // Fall through to text parsing (note: `[name] ...` lines start with `[`).
     }
   }
 
@@ -230,6 +297,14 @@ export function parseColabSessions(stdout: string, accountId: string): ComputeSe
     .map((line) => line.trim())
     .filter(Boolean);
   const sessions: ComputeSession[] = [];
+
+  // 1. Real google-colab-cli `[name] endpoint | Hardware: ... | Shape: ...` format.
+  const bracketed = lines
+    .map((line) => parseBracketedColabLine(line, accountId))
+    .filter((entry): entry is ComputeSession => entry !== null);
+  if (bracketed.length > 0) return bracketed;
+
+  // 2. Rich / ASCII table parsing.
 
   const tableRows = lines
     .filter((line) => !isBorderLine(line))

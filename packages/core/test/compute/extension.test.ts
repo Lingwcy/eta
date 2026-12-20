@@ -102,4 +102,93 @@ describe("createComputeExtension", () => {
 
     manager.dispose();
   });
+
+  it("auto-selects single active session, normalizes display/endpoint names, and returns availableSessions on miss", async () => {
+    const realCliLine =
+      "[svp-challenge] gpu-l4-s-ut-usw4c0-299yysqmcx8al | Hardware: L4 | Shape: Standard | Variant: GPU";
+    const seenExecArgs: string[][] = [];
+
+    const adapter = new ColabAdapter({
+      binaryPath: "colab",
+      runner: async (_cmd, args) => {
+        const sub = args.find((a) => ["version", "usage", "sessions", "exec"].includes(a));
+        if (sub === "version") return { exitCode: 0, stdout: "Version: 0.8.0", stderr: "" };
+        if (sub === "usage") {
+          return {
+            exitCode: 0,
+            stdout: "Current balance: 806.05 compute units\nUsage rate: 2.73/hr",
+            stderr: "",
+          };
+        }
+        if (sub === "sessions") {
+          return { exitCode: 0, stdout: realCliLine, stderr: "" };
+        }
+        if (sub === "exec") {
+          seenExecArgs.push([...args]);
+          return { exitCode: 0, stdout: "OK\n", stderr: "" };
+        }
+        return { exitCode: 0, stdout: "", stderr: "" };
+      },
+    });
+
+    const manager = new ComputeManager({
+      dataRoot,
+      colabAdapter: adapter,
+      defaultConfigPath: join(dataRoot, "absent.json"),
+      disableGuardTimer: true,
+    });
+    await manager.addAccount({
+      provider: "colab",
+      label: "Default",
+      configPath: join(dataRoot, "default.json"),
+    });
+
+    const ext = createComputeExtension(manager);
+    const tool = ext.tools![0]!;
+
+    // 1. Omitting sessionName auto-selects the sole active session 'svp-challenge'.
+    const autoRes = await tool.execute(
+      { action: "exec", code: "print(1)" },
+      {} as never,
+      {} as never,
+    );
+    expect(autoRes.isError).toBe(false);
+    expect(autoRes.structuredOutput).toMatchObject({ ok: true, sessionName: "svp-challenge" });
+
+    // 2. Passing the raw display string or backend endpoint resolves cleanly to 'svp-challenge'.
+    const displayRes = await tool.execute(
+      { action: "exec", sessionName: realCliLine, code: "print(2)" },
+      {} as never,
+      {} as never,
+    );
+    expect(displayRes.isError).toBe(false);
+    expect(displayRes.structuredOutput).toMatchObject({ ok: true, sessionName: "svp-challenge" });
+
+    const endpointRes = await tool.execute(
+      { action: "exec", sessionName: "gpu-l4-s-ut-usw4c0-299yysqmcx8al", code: "print(3)" },
+      {} as never,
+      {} as never,
+    );
+    expect(endpointRes.isError).toBe(false);
+    expect(endpointRes.structuredOutput).toMatchObject({ ok: true, sessionName: "svp-challenge" });
+
+    for (const args of seenExecArgs) {
+      expect(args[args.indexOf("-s") + 1]).toBe("svp-challenge");
+    }
+
+    // 3. Unknown session returns structured error with availableSessions and actionable hint.
+    const missRes = await tool.execute(
+      { action: "exec", sessionName: "nonexistent", code: "print(4)" },
+      {} as never,
+      {} as never,
+    );
+    expect(missRes.isError).toBe(true);
+    expect(missRes.structuredOutput).toMatchObject({
+      ok: false,
+      availableSessions: ["svp-challenge"],
+    });
+    expect((missRes.structuredOutput as { error: string }).error).toContain("svp-challenge");
+
+    manager.dispose();
+  });
 });
