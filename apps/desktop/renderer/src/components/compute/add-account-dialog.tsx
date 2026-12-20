@@ -1,12 +1,18 @@
 import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ChevronRight, X } from "lucide-react";
-import type { AddComputeAccountInput, ComputeAuthStrategy } from "@eta/compute/types";
+import type {
+  AddComputeAccountInput,
+  ComputeAuthStrategy,
+  ComputeProviderId,
+} from "@eta/compute/types";
 import { t } from "@/i18n";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogClose, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { SegmentedControl } from "@/components/ui/segmented-control";
+import { Select } from "@/components/ui/select";
+import { computePlatforms, PlatformIcon } from "./platforms";
 
 interface Props {
   open: boolean;
@@ -30,6 +36,13 @@ export function AddAccountDialog({ open, busy, onOpenChange, onSubmit }: Props) 
   );
 }
 
+/** Platform-specific connection settings, merged into the account input on submit. */
+interface ColabSettings {
+  authStrategy: ComputeAuthStrategy;
+  configPath: string;
+  oauthConfigPath: string;
+}
+
 function AddAccountForm({
   busy,
   onClose,
@@ -41,21 +54,29 @@ function AddAccountForm({
 }) {
   useTranslation();
   const nameInput = useRef<HTMLInputElement>(null);
+  const [provider, setProvider] = useState<ComputeProviderId>(computePlatforms[0]!.id);
   const [label, setLabel] = useState("");
-  const [authStrategy, setAuthStrategy] = useState<ComputeAuthStrategy>("oauth2");
-  const [advanced, setAdvanced] = useState(false);
-  const [configPath, setConfigPath] = useState("");
-  const [oauthConfigPath, setOauthConfigPath] = useState("");
+  const [colab, setColab] = useState<ColabSettings>({
+    authStrategy: "oauth2",
+    configPath: "",
+    oauthConfigPath: "",
+  });
 
   const submit = async () => {
     const trimmed = label.trim();
     if (!trimmed || busy) return;
     const added = await onSubmit({
-      provider: "colab",
+      provider,
       label: trimmed,
-      authStrategy,
-      ...(configPath.trim() ? { configPath: configPath.trim() } : {}),
-      ...(oauthConfigPath.trim() ? { oauthConfigPath: oauthConfigPath.trim() } : {}),
+      ...(provider === "colab"
+        ? {
+            authStrategy: colab.authStrategy,
+            ...(colab.configPath.trim() ? { configPath: colab.configPath.trim() } : {}),
+            ...(colab.oauthConfigPath.trim()
+              ? { oauthConfigPath: colab.oauthConfigPath.trim() }
+              : {}),
+          }
+        : {}),
     });
     if (added) onClose();
   };
@@ -82,61 +103,27 @@ function AddAccountForm({
             }
           />
         </div>
-        <div className="flex items-center gap-2">
-          <Input
-            ref={nameInput}
-            variant="compact"
-            aria-label={t("compute:add.name")}
-            placeholder={t("compute:add.name")}
-            value={label}
-            onChange={(event) => setLabel(event.target.value)}
-            disabled={busy}
-            required
-          />
-          <SegmentedControl
-            aria-label={t("compute:add.auth")}
-            value={authStrategy}
-            disabled={busy}
-            options={[
-              { value: "oauth2", label: "OAuth" },
-              { value: "adc", label: "ADC" },
-            ]}
-            onValueChange={setAuthStrategy}
-          />
-        </div>
-        <Button
-          variant="ghost-muted"
-          size="toolbar"
-          aria-expanded={advanced}
-          className="self-start"
-          onClick={() => setAdvanced((value) => !value)}
-        >
-          <ChevronRight
-            size={13}
-            className={advanced ? "rotate-90 transition-transform" : "transition-transform"}
-          />
-          {t("compute:add.advanced")}
-        </Button>
-        {advanced && (
-          <div className="flex flex-col gap-2">
-            <Input
-              variant="compact"
-              aria-label={t("compute:add.sessionsPath")}
-              placeholder="~/.config/colab-cli/sessions.json"
-              value={configPath}
-              onChange={(event) => setConfigPath(event.target.value)}
-              disabled={busy}
-            />
-            <Input
-              variant="compact"
-              aria-label={t("compute:add.oauthPath")}
-              placeholder={t("compute:add.oauthPath")}
-              value={oauthConfigPath}
-              onChange={(event) => setOauthConfigPath(event.target.value)}
-              disabled={busy}
-            />
-          </div>
-        )}
+        <Select
+          value={provider}
+          options={computePlatforms.map((platform) => ({
+            value: platform.id,
+            label: platform.name,
+            icon: <PlatformIcon provider={platform.id} />,
+          }))}
+          label={t("compute:add.platform")}
+          disabled={busy}
+          onValueChange={setProvider}
+        />
+        <Input
+          ref={nameInput}
+          aria-label={t("compute:add.name")}
+          placeholder={t("compute:add.name")}
+          value={label}
+          onChange={(event) => setLabel(event.target.value)}
+          disabled={busy}
+          required
+        />
+        {provider === "colab" && <ColabFields value={colab} busy={busy} onChange={setColab} />}
         <div className="mt-1 flex justify-end gap-2">
           <Button variant="ghost-muted" size="compact" disabled={busy} onClick={onClose}>
             {t("compute:action.cancel")}
@@ -147,5 +134,65 @@ function AddAccountForm({
         </div>
       </form>
     </DialogContent>
+  );
+}
+
+function ColabFields({
+  value,
+  busy,
+  onChange,
+}: {
+  value: ColabSettings;
+  busy: boolean;
+  onChange: (value: ColabSettings) => void;
+}) {
+  const [advanced, setAdvanced] = useState(false);
+  return (
+    <>
+      <div className="flex items-center justify-between gap-3">
+        <span className="text-xs text-subtle">{t("compute:add.auth")}</span>
+        <SegmentedControl
+          aria-label={t("compute:add.auth")}
+          value={value.authStrategy}
+          disabled={busy}
+          options={[
+            { value: "oauth2", label: "OAuth" },
+            { value: "adc", label: "ADC" },
+          ]}
+          onValueChange={(authStrategy) => onChange({ ...value, authStrategy })}
+        />
+      </div>
+      <Button
+        variant="ghost-muted"
+        size="toolbar"
+        aria-expanded={advanced}
+        className="self-start"
+        onClick={() => setAdvanced((open) => !open)}
+      >
+        <ChevronRight
+          size={13}
+          className={advanced ? "rotate-90 transition-transform" : "transition-transform"}
+        />
+        {t("compute:add.advanced")}
+      </Button>
+      {advanced && (
+        <div className="flex flex-col gap-2">
+          <Input
+            aria-label={t("compute:add.sessionsPath")}
+            placeholder="~/.config/colab-cli/sessions.json"
+            value={value.configPath}
+            onChange={(event) => onChange({ ...value, configPath: event.target.value })}
+            disabled={busy}
+          />
+          <Input
+            aria-label={t("compute:add.oauthPath")}
+            placeholder={t("compute:add.oauthPath")}
+            value={value.oauthConfigPath}
+            onChange={(event) => onChange({ ...value, oauthConfigPath: event.target.value })}
+            disabled={busy}
+          />
+        </div>
+      )}
+    </>
   );
 }

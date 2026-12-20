@@ -1,4 +1,7 @@
-export type ComputeProviderId = "colab";
+/** Compute platforms with a registered adapter; add an entry here when adding a new adapter. */
+export const COMPUTE_PROVIDERS = ["colab"] as const;
+
+export type ComputeProviderId = (typeof COMPUTE_PROVIDERS)[number];
 
 export type ComputeAuthStrategy = "oauth2" | "adc";
 

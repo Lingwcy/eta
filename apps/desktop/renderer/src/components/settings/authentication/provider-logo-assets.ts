@@ -15,6 +15,7 @@ const files: Record<string, string> = {
   cerebras: "cerebras-color.svg",
   "cloudflare-ai-gateway": "cloudflare-color.svg",
   "cloudflare-workers-ai": "cloudflare-color.svg",
+  colab: "colab-color.svg",
   deepseek: "deepseek-color.svg",
   fireworks: "fireworks-color.svg",
   "github-copilot": "github.svg",

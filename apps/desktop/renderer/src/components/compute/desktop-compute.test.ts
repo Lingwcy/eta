@@ -209,3 +209,24 @@ test("switching away from running work asks before changing accounts", async () 
   await poll(() => bridge.computeSelectAccount!.mock.calls.length > 0 || null);
   expect(bridge.computeSelectAccount).toHaveBeenCalledWith("spare");
 });
+
+test("adding an account submits the chosen platform with its settings", async () => {
+  bridge.computeAddAccount = vi.fn(async () => snapshot);
+  const add = await poll(() => byText<HTMLButtonElement>("aside button", "Add account"));
+  await act(async () => add.click());
+  const name = await poll(() =>
+    document.querySelector<HTMLInputElement>('[role="dialog"] input[aria-label="Account name"]'),
+  );
+  expect(document.querySelector('[role="dialog"] [aria-label="Platform"]')?.textContent).toContain(
+    "Google Colab",
+  );
+  await type(name, "Team A100");
+  await act(async () => byText<HTMLButtonElement>('[role="dialog"] button', "Connect")!.click());
+  await poll(() => bridge.computeAddAccount!.mock.calls.length > 0 || null);
+  expect(bridge.computeAddAccount).toHaveBeenCalledWith({
+    provider: "colab",
+    label: "Team A100",
+    authStrategy: "oauth2",
+  });
+  await poll(() => (document.querySelector('[role="dialog"]') ? null : true));
+});

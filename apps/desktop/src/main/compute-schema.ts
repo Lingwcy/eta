@@ -1,4 +1,5 @@
 import { Schema } from "effect";
+import { COMPUTE_PROVIDERS } from "@eta/compute/types";
 import type { DesktopApplication } from "./bootstrap.ts";
 
 const Id = Schema.NonEmptyString;
@@ -15,7 +16,7 @@ export const ComputeCommandSchemas = [
   Schema.Struct({
     type: Schema.Literal("compute-add-account"),
     input: Schema.Struct({
-      provider: Schema.Literal("colab"),
+      provider: Schema.Literals(COMPUTE_PROVIDERS),
       label: Id,
       authStrategy: Schema.optional(AuthStrategy),
       configPath: Schema.optional(Id),

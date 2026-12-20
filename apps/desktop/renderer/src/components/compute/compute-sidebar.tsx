@@ -4,6 +4,7 @@ import { getOwn, type ComputeSnapshot } from "@eta/compute/types";
 import { t } from "@/i18n";
 import { Button } from "@/components/ui/button";
 import { ScrollArea } from "@/components/ui/scroll-area";
+import { PlatformIcon } from "./platforms";
 import { formatNumber, StatusDot } from "./shared";
 
 interface Props {
@@ -48,12 +49,17 @@ export function ComputeSidebar({
               >
                 <span className="flex min-w-0 flex-col gap-1">
                   <span className="flex min-w-0 items-center gap-2">
-                    <StatusDot
-                      tone={error ? "danger" : account.connected ? "success" : "neutral"}
-                    />
+                    <span className="relative flex shrink-0">
+                      <PlatformIcon provider={account.provider} dimmed={!account.connected} />
+                      {error && (
+                        <span className="absolute -right-0.5 -bottom-0.5 flex rounded-full bg-panel p-px">
+                          <StatusDot tone="danger" label={t("compute:account.statusFailed")} />
+                        </span>
+                      )}
+                    </span>
                     <span className="truncate">{account.label}</span>
                   </span>
-                  <span className="truncate pl-3.5 text-xs text-subtle">
+                  <span className="truncate pl-6 text-xs text-subtle">
                     {[
                       balance ? `${balance} CU` : null,
                       running ? t("compute:sidebar.running", { count: running }) : null,
