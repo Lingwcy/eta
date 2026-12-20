@@ -354,6 +354,9 @@ importers:
       '@eta/agent':
         specifier: workspace:*
         version: link:../../packages/agent
+      '@eta/compute':
+        specifier: workspace:*
+        version: link:../../packages/compute
       '@eta/computer-use':
         specifier: workspace:*
         version: link:../../packages/computer-use
@@ -601,6 +604,22 @@ importers:
         specifier: 4.1.12
         version: 4.1.12(@types/node@24.19.0)(@vitest/browser-preview@5.0.1)(@vitest/coverage-v8@5.0.1)(@vitest/ui@5.0.1)(@voidzero-dev/vite-plus-core@1.0.0-rc.0(@types/node@24.19.0)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.2)(typescript@7.0.2)(yaml@2.9.1))(jsdom@30.1.2(@noble/hashes@1.8.0))
 
+  packages/compute:
+    dependencies:
+      effect:
+        specifier: 'catalog:'
+        version: 4.0.0-rc.117
+    devDependencies:
+      '@types/node':
+        specifier: 'catalog:'
+        version: 24.19.0
+      typescript:
+        specifier: 'catalog:'
+        version: 7.0.2
+      vite-plus:
+        specifier: 'catalog:'
+        version: 1.0.0-rc.0(@types/node@24.19.0)(@vitest/coverage-v8@5.0.1)(@vitest/ui@5.0.1)(esbuild@0.28.2)(jiti@2.7.0)(jsdom@30.1.2(@noble/hashes@1.8.0))(terser@5.51.2)(typescript@7.0.2)(yaml@2.9.1)
+
   packages/computer-use:
     dependencies:
       effect:
@@ -634,6 +653,9 @@ importers:
       '@eta/agent':
         specifier: workspace:*
         version: link:../agent
+      '@eta/compute':
+        specifier: workspace:*
+        version: link:../compute
       '@eta/computer-use':
         specifier: workspace:*
         version: link:../computer-use

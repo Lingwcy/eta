@@ -21,6 +21,7 @@
     "@earendil-works/chord": "1.5.2",
     "@earendil-works/pi-ai": "1.5.2",
     "@eta/agent": "workspace:*",
+    "@eta/compute": "workspace:*",
     "@eta/computer-use": "workspace:*",
     "@eta/core": "workspace:*",
     "@pierre/diffs": "catalog:",

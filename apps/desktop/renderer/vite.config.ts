@@ -15,6 +15,7 @@ export default defineConfig({
     alias: {
       "@": fileURLToPath(new URL("./src", import.meta.url)),
       "@eta/core": fileURLToPath(new URL("../../../packages/core/src", import.meta.url)),
+      "@eta/compute": fileURLToPath(new URL("../../../packages/compute/src", import.meta.url)),
     },
   },
   build: { outDir: fileURLToPath(new URL("../dist/ui", import.meta.url)), emptyOutDir: true },

@@ -161,6 +161,50 @@ const bridge: DesktopBridge = {
   computerStatus: () => invoke("eta:command", { type: "computer-status" }),
   openComputerPermissions: (permission) =>
     invoke("eta:command", { type: "computer-permission", permission }),
+  subscribeCompute(listener) {
+    ipcRenderer.on("eta:compute-changed", listener);
+    return () => ipcRenderer.removeListener("eta:compute-changed", listener);
+  },
+  computeSnapshot: () => invoke("eta:command", { type: "compute-snapshot" }),
+  computeRefresh: (accountId) =>
+    invoke("eta:command", {
+      type: "compute-refresh",
+      ...(accountId ? { accountId } : {}),
+    }),
+  computePreviewSwitch: (toAccountId) =>
+    invoke("eta:command", { type: "compute-preview-switch", toAccountId }),
+  computeAddAccount: (input) => invoke("eta:command", { type: "compute-add-account", input }),
+  computeUpdateAccount: (input) => invoke("eta:command", { type: "compute-update-account", input }),
+  computeRemoveAccount: (accountId) =>
+    invoke("eta:command", { type: "compute-remove-account", accountId }),
+  computeSelectAccount: (accountId) =>
+    invoke("eta:command", { type: "compute-select-account", accountId }),
+  computeUpdateCostGuard: (accountId, patch) =>
+    invoke("eta:command", { type: "compute-update-cost-guard", accountId, patch }),
+  computeCheckCostGuard: (accountId) =>
+    invoke("eta:command", {
+      type: "compute-check-cost-guard",
+      ...(accountId ? { accountId } : {}),
+    }),
+  computeCreateSession: (input) => invoke("eta:command", { type: "compute-create-session", input }),
+  computeStopSession: (accountId, sessionName) =>
+    invoke("eta:command", { type: "compute-stop-session", accountId, sessionName }),
+  computeRestartKernel: (accountId, sessionName) =>
+    invoke("eta:command", { type: "compute-restart-kernel", accountId, sessionName }),
+  computeSessionUrl: (accountId, sessionName) =>
+    invoke("eta:command", { type: "compute-session-url", accountId, sessionName }),
+  computeInspectHardware: (accountId, sessionName) =>
+    invoke("eta:command", { type: "compute-inspect-hardware", accountId, sessionName }),
+  computeExec: (input) => invoke("eta:command", { type: "compute-exec", input }),
+  computeUploadFile: (input) => invoke("eta:command", { type: "compute-upload-file", input }),
+  computeDownloadFile: (input) => invoke("eta:command", { type: "compute-download-file", input }),
+  computeStartTunnel: (input) => invoke("eta:command", { type: "compute-start-tunnel", input }),
+  computeStopTunnel: (tunnelId) => invoke("eta:command", { type: "compute-stop-tunnel", tunnelId }),
+  computeRunPlugin: (input) => invoke("eta:command", { type: "compute-run-plugin", input }),
+  computeSaveCustomPlugin: (input) =>
+    invoke("eta:command", { type: "compute-save-custom-plugin", input }),
+  computeRemoveCustomPlugin: (pluginId) =>
+    invoke("eta:command", { type: "compute-remove-custom-plugin", pluginId }),
   subscriptionQuota: (providerId, connectionId, refresh = false) =>
     invoke("eta:command", { type: "subscription-quota", providerId, connectionId, refresh }),
   startLogin: (provider, method) =>

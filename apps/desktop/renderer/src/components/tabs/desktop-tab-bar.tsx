@@ -45,7 +45,9 @@ export function DesktopTabBar({
   const menuTriggerId = useId();
   const browsing = tabs.activeTab.kind === "browser";
   const single = state.tabs.length === 1;
-  const sidebar = !browsing && (tabs.activeTab.kind === "settings" || !collapsed);
+  const sidebar =
+    !browsing &&
+    (tabs.activeTab.kind === "settings" || tabs.activeTab.kind === "compute" || !collapsed);
   const mac = navigator.userAgent.includes("Mac");
   const windowControlsInset = useWindowControlsInset();
   useEffect(() => {

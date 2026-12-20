@@ -46,6 +46,8 @@ function readTab(value: unknown): DesktopTab | undefined {
           ? { category: value.category }
           : {}),
       };
+    case "compute":
+      return { id: value.id, kind: value.kind };
   }
 }
 
@@ -61,9 +63,11 @@ export function restoreTabs(raw: unknown): SavedTabs | undefined {
     const identity =
       tab.kind === "settings"
         ? "settings"
-        : tab.kind === "conversation" && tab.threadId
-          ? `thread:${tab.threadId}`
-          : `tab:${tab.id}`;
+        : tab.kind === "compute"
+          ? "compute"
+          : tab.kind === "conversation" && tab.threadId
+            ? `thread:${tab.threadId}`
+            : `tab:${tab.id}`;
     if (identities.has(identity) || tabIds.has(tab.id)) continue;
     identities.add(identity);
     tabIds.add(tab.id);

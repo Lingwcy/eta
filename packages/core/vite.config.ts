@@ -16,10 +16,21 @@ export default defineConfig({
         find: /^@eta\/core\/(.+)$/,
         replacement: `${fileURLToPath(new URL("./src/", import.meta.url))}$1.ts`,
       },
+      {
+        find: /^@eta\/compute$/,
+        replacement: fileURLToPath(new URL("../compute/src/index.ts", import.meta.url)),
+      },
+      {
+        find: /^@eta\/compute\/(.+)$/,
+        replacement: `${fileURLToPath(new URL("../compute/src/", import.meta.url))}$1.ts`,
+      },
       ...Object.entries(publishedPiAliases).map(([find, replacement]) => ({ find, replacement })),
     ],
   },
-  ssr: { resolve: { conditions: [] }, noExternal: ["@eta/agent", /^@earendil-works\/chord/] },
+  ssr: {
+    resolve: { conditions: [] },
+    noExternal: ["@eta/agent", "@eta/compute", /^@earendil-works\/chord/],
+  },
   test: { environment: "node", include: ["test/**/*.test.ts"] },
   pack: [
     {

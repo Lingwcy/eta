@@ -1,3 +1,20 @@
+import type {
+  AddComputeAccountInput,
+  ComputeCostGuardPolicy,
+  ComputeExecInput,
+  ComputeExecResult,
+  ComputeFileTransferInput,
+  ComputeHardwareInfo,
+  ComputePluginRun,
+  ComputeSnapshot,
+  ComputeSwitchImpact,
+  ComputeTunnel,
+  CreateComputeSessionInput,
+  CreateComputeTunnelInput,
+  RunComputePluginInput,
+  SaveCustomPluginInput,
+  UpdateComputeAccountInput,
+} from "@eta/compute";
 import type { AppearanceSnapshot } from "./appearance.ts";
 import type { DesktopScheduleSnapshot } from "./shared/schedules.ts";
 import type { ScheduleRequest, ScheduleOccurrence } from "@eta/core/shared/schedules";
@@ -202,6 +219,32 @@ export interface DesktopBridge extends AgentBridge {
   updateSettings(patch: Partial<DesktopSettings>): Promise<DesktopSettings>;
   computerStatus(): Promise<ComputerStatus>;
   openComputerPermissions(permission: ComputerPermission): Promise<void>;
+  subscribeCompute(listener: () => void): () => void;
+  computeSnapshot(): Promise<ComputeSnapshot>;
+  computeRefresh(accountId?: string): Promise<ComputeSnapshot>;
+  computePreviewSwitch(toAccountId: string): Promise<ComputeSwitchImpact>;
+  computeAddAccount(input: AddComputeAccountInput): Promise<ComputeSnapshot>;
+  computeUpdateAccount(input: UpdateComputeAccountInput): Promise<ComputeSnapshot>;
+  computeRemoveAccount(accountId: string): Promise<ComputeSnapshot>;
+  computeSelectAccount(accountId: string): Promise<ComputeSnapshot>;
+  computeUpdateCostGuard(
+    accountId: string,
+    patch: Partial<ComputeCostGuardPolicy>,
+  ): Promise<ComputeSnapshot>;
+  computeCheckCostGuard(accountId?: string): Promise<ComputeSnapshot>;
+  computeCreateSession(input: CreateComputeSessionInput): Promise<ComputeSnapshot>;
+  computeStopSession(accountId: string, sessionName: string): Promise<ComputeSnapshot>;
+  computeRestartKernel(accountId: string, sessionName: string): Promise<ComputeSnapshot>;
+  computeSessionUrl(accountId: string, sessionName: string): Promise<string>;
+  computeInspectHardware(accountId: string, sessionName: string): Promise<ComputeHardwareInfo>;
+  computeExec(input: ComputeExecInput): Promise<ComputeExecResult>;
+  computeUploadFile(input: ComputeFileTransferInput): Promise<void>;
+  computeDownloadFile(input: ComputeFileTransferInput): Promise<void>;
+  computeStartTunnel(input: CreateComputeTunnelInput): Promise<ComputeTunnel>;
+  computeStopTunnel(tunnelId: string): Promise<ComputeSnapshot>;
+  computeRunPlugin(input: RunComputePluginInput): Promise<ComputePluginRun>;
+  computeSaveCustomPlugin(input: SaveCustomPluginInput): Promise<ComputeSnapshot>;
+  computeRemoveCustomPlugin(pluginId: string): Promise<ComputeSnapshot>;
   startLogin(provider: string, method: LoginMethod): Promise<LoginState>;
   loginState(id: string): Promise<LoginState>;
   answerLogin(id: string, promptId: string, value: string): Promise<void>;

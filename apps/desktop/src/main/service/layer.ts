@@ -18,6 +18,7 @@ export function desktopServices(
   processImage?: ImageProcessor,
   skillLayer = SkillsService.layer,
   computer?: CoreEnvironment["computer"],
+  compute?: CoreEnvironment["compute"],
 ) {
   const worker =
     typeof __dirname === "string"
@@ -28,6 +29,7 @@ export function desktopServices(
       coreFoundation(dataRoot, processImage, {
         userAgent: "eta-desktop",
         computer,
+        compute,
         shutdown: "abortForeground",
         sandboxWorkerPath: worker && existsSync(worker) ? worker : undefined,
         codemodeAssets:

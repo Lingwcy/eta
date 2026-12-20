@@ -17,6 +17,11 @@ import { cn } from "@/lib/utils";
 const DesktopSettings = lazy(() =>
   import("@/components/desktop-settings").then((module) => ({ default: module.DesktopSettings })),
 );
+const DesktopCompute = lazy(() =>
+  import("@/components/compute/desktop-compute").then((module) => ({
+    default: module.DesktopCompute,
+  })),
+);
 
 /** Keep inactive pages mounted so each composer and web page retains its own state. */
 export function DesktopPanels({ shell }: { shell: DesktopShell }) {
@@ -52,6 +57,17 @@ export function DesktopPanels({ shell }: { shell: DesktopShell }) {
                   visible={active && !overlay}
                   tabs={tabs}
                 />
+              ) : tab.kind === "compute" ? (
+                <Suspense fallback={<ComputeLoading />}>
+                  <DesktopCompute
+                    active={active}
+                    inspectorOpen={shell.inspectorOpen}
+                    onSchedules={shell.showSchedules}
+                    onSettings={(category) => tabs.openSettings(category)}
+                    onOpenBrowserUrl={(url) => tabs.newBrowser(url)}
+                    onClose={() => tabs.close(tab.id)}
+                  />
+                </Suspense>
               ) : (
                 <Suspense fallback={<SettingsLoading />}>
                   {shell.desktop.library ? (
@@ -62,6 +78,7 @@ export function DesktopPanels({ shell }: { shell: DesktopShell }) {
                       inspectorOpen={shell.inspectorOpen}
                       library={shell.desktop.library}
                       onSchedules={shell.showSchedules}
+                      onCompute={() => tabs.openCompute()}
                       busy={shell.desktop.busy}
                       act={shell.desktop.act}
                       error={shell.desktop.error}
@@ -115,6 +132,7 @@ function ConversationWorkspace({ shell }: { shell: DesktopShell }) {
             onExpand={shell.expandSidebar}
             onNew={() => tabs.newConversation()}
             onChoose={shell.chooseProject}
+            onCompute={() => tabs.openCompute()}
             onSettings={() => tabs.openSettings()}
             onSkills={() => tabs.openSettings("skills")}
             onSelect={shell.selectThread}
@@ -205,6 +223,19 @@ function ConversationMarkdownScope({
     [workspaceId, cloud, shell.editors, openFile, tabs, openGitHubPanel, shell.reportError],
   );
   return <MarkdownActionsProvider value={value}>{children}</MarkdownActionsProvider>;
+}
+
+function ComputeLoading() {
+  useTranslation();
+  return (
+    <div
+      role="status"
+      className="flex flex-1 items-center justify-center gap-2 text-sm text-muted transition-opacity duration-(--eta-duration-panel) starting:opacity-0 motion-reduce:duration-(--eta-duration-fast)"
+    >
+      <Spinner size="sm" />
+      <span>{t("navigation:desktopPanels.openingCompute")}</span>
+    </div>
+  );
 }
 
 function SettingsLoading({ error }: { error?: Message | null }) {

@@ -1,6 +1,6 @@
 import { useTranslation } from "react-i18next";
 import { t } from "@/i18n";
-import { Globe2, MessageCircle, Settings2 } from "lucide-react";
+import { Cpu, Globe2, MessageCircle, Settings2 } from "lucide-react";
 import type { TabPresentation } from "@/agent/tab-presentations";
 
 export function TabIcon({ item }: { item: TabPresentation }) {
@@ -29,6 +29,12 @@ export function TabIcon({ item }: { item: TabPresentation }) {
       />
     );
   const Icon =
-    item.kind === "settings" ? Settings2 : item.kind === "browser" ? Globe2 : MessageCircle;
+    item.kind === "settings"
+      ? Settings2
+      : item.kind === "compute"
+        ? Cpu
+        : item.kind === "browser"
+          ? Globe2
+          : MessageCircle;
   return <Icon size={17} className="shrink-0" aria-hidden="true" />;
 }

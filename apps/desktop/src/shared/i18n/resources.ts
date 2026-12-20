@@ -1,6 +1,7 @@
 import enBrowser from "./locales/en/browser.ts";
 import enChat from "./locales/en/chat.ts";
 import enCommon from "./locales/en/common.ts";
+import enCompute from "./locales/en/compute.ts";
 import enErrors from "./locales/en/errors.ts";
 import enDiff from "./locales/en/diff.ts";
 import enInspector from "./locales/en/inspector.ts";
@@ -11,6 +12,7 @@ import enSettings from "./locales/en/settings.ts";
 import zhBrowser from "./locales/zh-CN/browser.ts";
 import zhChat from "./locales/zh-CN/chat.ts";
 import zhCommon from "./locales/zh-CN/common.ts";
+import zhCompute from "./locales/zh-CN/compute.ts";
 import zhErrors from "./locales/zh-CN/errors.ts";
 import zhDiff from "./locales/zh-CN/diff.ts";
 import zhInspector from "./locales/zh-CN/inspector.ts";
@@ -24,6 +26,7 @@ export const resources = {
     browser: enBrowser,
     chat: enChat,
     common: enCommon,
+    compute: enCompute,
     errors: enErrors,
     diff: enDiff,
     inspector: enInspector,
@@ -36,6 +39,7 @@ export const resources = {
     browser: zhBrowser,
     chat: zhChat,
     common: zhCommon,
+    compute: zhCompute,
     errors: zhErrors,
     diff: zhDiff,
     inspector: zhInspector,

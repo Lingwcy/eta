@@ -1,6 +1,6 @@
 import { useTranslation } from "react-i18next";
 import { t } from "@/i18n";
-import { Clock, Home, Settings } from "lucide-react";
+import { Clock, Cpu, Home, Settings } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { NavigationQuota } from "./navigation-quota";
 import type { ConversationTab } from "@/agent/desktop-tabs";
@@ -13,6 +13,8 @@ interface Props {
   library?: DesktopLibraryController["library"];
   schedulesActive?: boolean;
   onSchedules?: () => void;
+  computeActive?: boolean;
+  onCompute?: () => void;
   onHome: () => void;
   settingsActive?: boolean;
   /** Receives "about" when a downloaded update is waiting, so the badge leads to it. */
@@ -24,6 +26,8 @@ export function NavigationRail({
   library,
   schedulesActive = false,
   onSchedules,
+  computeActive = false,
+  onCompute,
   onHome,
   onSettings,
   settingsActive = false,
@@ -31,7 +35,7 @@ export function NavigationRail({
   useTranslation();
   const [update] = useUpdateState();
   const updateReady = update?.status === "downloaded";
-  const homeActive = !settingsActive && !schedulesActive;
+  const homeActive = !settingsActive && !schedulesActive && !computeActive;
   return (
     <nav
       className="flex w-[var(--rail-width)] shrink-0 flex-col items-center gap-3 py-2"
@@ -59,6 +63,18 @@ export function NavigationRail({
         onClick={onSchedules}
       >
         <Clock size={20} aria-hidden="true" />
+      </Button>
+      <Button
+        variant="ghost-muted"
+        size="icon"
+        title={t("navigation:navigationRail.compute")}
+        aria-label={t("navigation:navigationRail.compute")}
+        selected={computeActive}
+        aria-pressed={computeActive}
+        disabled={!onCompute}
+        onClick={onCompute}
+      >
+        <Cpu size={20} aria-hidden="true" />
       </Button>
       <div className="flex-1" />
       <NavigationQuota model={model} library={library} conversation={conversation} />

@@ -27,6 +27,7 @@
     "@earendil-works/pi-ai": "1.5.2",
     "@earendil-works/pi-codemode": "1.5.2",
     "@eta/agent": "workspace:*",
+    "@eta/compute": "workspace:*",
     "@eta/computer-use": "workspace:*",
     "effect": "catalog:",
     "quickjs-wasi": "3.6.2",

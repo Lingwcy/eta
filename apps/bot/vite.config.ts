@@ -5,7 +5,7 @@ import { defineConfig } from "vite-plus";
 
 const repository = fileURLToPath(new URL("../../", import.meta.url));
 const workspaceAliases = Object.fromEntries(
-  ["core", "agent", "computer-use"].flatMap((name) =>
+  ["core", "agent", "compute", "computer-use"].flatMap((name) =>
     globSync(`packages/${name}/src/**/*.ts`, { cwd: repository })
       .map((path) => path.replaceAll("\\", "/"))
       .filter((path) => !path.endsWith(".test.ts"))
@@ -20,7 +20,7 @@ export default defineConfig({
   resolve: { conditions: [], alias: publishedPiAliases },
   ssr: {
     resolve: { conditions: [] },
-    noExternal: ["@eta/core", "@eta/agent", /^@earendil-works\/chord/],
+    noExternal: ["@eta/core", "@eta/agent", "@eta/compute", /^@earendil-works\/chord/],
   },
   test: { environment: "node", include: ["src/**/*.test.ts", "extensions/**/*.test.ts"] },
   pack:
@@ -57,6 +57,9 @@ export default defineConfig({
                 "@eta/core$": fileURLToPath(
                   new URL("../../packages/core/src/index.ts", import.meta.url),
                 ),
+                "@eta/compute$": fileURLToPath(
+                  new URL("../../packages/compute/src/index.ts", import.meta.url),
+                ),
                 "@eta/agent$": fileURLToPath(
                   new URL("../../packages/agent/src/index.ts", import.meta.url),
                 ),
@@ -82,6 +85,8 @@ export default defineConfig({
               "@eta/core/**",
               "@eta/agent",
               "@eta/agent/**",
+              "@eta/compute",
+              "@eta/compute/**",
               "@eta/computer-use",
               "@eta/computer-use/**",
               "effect",

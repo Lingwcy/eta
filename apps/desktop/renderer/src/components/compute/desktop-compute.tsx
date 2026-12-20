@@ -1,0 +1,410 @@
+import { useCallback, useEffect, useState } from "react";
+import { useTranslation } from "react-i18next";
+import { CircleAlert, CreditCard, Plus, RefreshCw, Trash2 } from "lucide-react";
+import {
+  COLAB_PAY_URL,
+  getOwn,
+  type ComputeSnapshot,
+  type ComputeSwitchImpact,
+} from "@eta/compute/types";
+import { t } from "@/i18n";
+import { localizedMessage, type Message } from "@/i18n/messages";
+import { DesktopLayout } from "@/components/desktop-layout";
+import { NavigationRail } from "@/components/sidebar/navigation-rail";
+import { Button } from "@/components/ui/button";
+import { ContextMenuItem, ContextMenuSeparator } from "@/components/ui/context-menu";
+import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
+import { ScrollArea } from "@/components/ui/scroll-area";
+import { SegmentedControl } from "@/components/ui/segmented-control";
+import { Spinner } from "@/components/ui/spinner";
+import { ToastNotice, ToastScope } from "@/components/ui/toast";
+import { AddAccountDialog } from "./add-account-dialog";
+import { ComputeSidebar } from "./compute-sidebar";
+import { ConsolePanel } from "./console-panel";
+import { CostGuardPanel } from "./cost-guard-panel";
+import { PluginsPanel } from "./plugins-panel";
+import { RuntimesPanel } from "./runtimes-panel";
+import { ActionMenu, formatNumber } from "./shared";
+import { TunnelsPanel } from "./tunnels-panel";
+
+type Section = "runtimes" | "guard" | "tunnels" | "plugins" | "console";
+
+interface PendingSwitch {
+  targetId: string;
+  targetLabel: string;
+  impact: ComputeSwitchImpact;
+}
+
+interface Props {
+  active?: boolean;
+  inspectorOpen?: boolean;
+  onSchedules?: () => void;
+  onSettings: (category?: string) => void;
+  onOpenBrowserUrl: (url: string) => void;
+  onClose: () => void;
+}
+
+export function DesktopCompute({
+  active = true,
+  inspectorOpen,
+  onSchedules,
+  onSettings,
+  onOpenBrowserUrl,
+  onClose,
+}: Props) {
+  useTranslation();
+  const [snapshot, setSnapshot] = useState<ComputeSnapshot | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<Message | null>(null);
+  const [section, setSection] = useState<Section>("runtimes");
+  const [tunnelTarget, setTunnelTarget] = useState<string>();
+  const [adding, setAdding] = useState(false);
+  const [pendingSwitch, setPendingSwitch] = useState<PendingSwitch | null>(null);
+
+  const load = useCallback(async (refresh: boolean, isCancelled: () => boolean) => {
+    setLoading(true);
+    try {
+      const initial = await window.eta.computeSnapshot();
+      if (!isCancelled()) setSnapshot(initial);
+      if (refresh) {
+        const refreshed = await window.eta.computeRefresh();
+        if (!isCancelled()) setSnapshot(refreshed);
+      }
+    } catch (cause) {
+      if (!isCancelled()) setError(cause instanceof Error ? cause.message : String(cause));
+    } finally {
+      if (!isCancelled()) setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+    void load(true, () => cancelled);
+    const unsubscribe = window.eta.subscribeCompute(() => {
+      void window.eta
+        .computeSnapshot()
+        .then((next) => {
+          if (!cancelled) setSnapshot(next);
+        })
+        .catch(() => {});
+    });
+    return () => {
+      cancelled = true;
+      unsubscribe();
+    };
+  }, [load]);
+
+  /** Runs one IPC action, surfacing its failure as a toast instead of throwing. */
+  const run = async <T,>(action: () => Promise<T>): Promise<T | undefined> => {
+    setBusy(true);
+    setError(null);
+    try {
+      return await action();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : String(cause));
+      return undefined;
+    } finally {
+      setBusy(false);
+    }
+  };
+  const apply = async (action: () => Promise<ComputeSnapshot>) => {
+    const next = await run(action);
+    if (next) setSnapshot(next);
+    return Boolean(next);
+  };
+  const resync = async (action: () => Promise<unknown>) => {
+    await run(action);
+    setSnapshot(await window.eta.computeSnapshot());
+  };
+
+  const activeAccountId = snapshot?.activeAccountId ?? null;
+  const account = snapshot?.accounts.find((item) => item.id === activeAccountId) ?? null;
+  const usage = getOwn(snapshot?.usage, activeAccountId);
+  const sessions = getOwn(snapshot?.sessions, activeAccountId) ?? [];
+  const problem =
+    getOwn(snapshot?.errors, activeAccountId) ??
+    (snapshot && !snapshot.cli.available
+      ? (snapshot.cli.error ?? t("compute:account.cliUnavailable"))
+      : null);
+
+  const selectAccount = async (targetId: string, targetLabel: string) => {
+    if (targetId === activeAccountId) return;
+    const impact = await run(() => window.eta.computePreviewSwitch(targetId));
+    if (!impact) return;
+    if (impact.activeSessionCount || impact.activeTunnelCount || impact.runningPluginCount) {
+      setPendingSwitch({ targetId, targetLabel, impact });
+      return;
+    }
+    await apply(() => window.eta.computeSelectAccount(targetId));
+  };
+
+  const balance = formatNumber(usage?.balance);
+  const burn = formatNumber(usage?.burnRatePerHour);
+  const hours = formatNumber(usage?.estimatedHoursRemaining, 1);
+  const spent = formatNumber(usage?.spentSinceBaseline);
+  const usageDetail = [
+    burn ? t("compute:usage.burnRate", { value: burn }) : null,
+    hours ? t("compute:usage.hoursLeft", { value: hours }) : null,
+    spent && usage?.spentSinceBaseline ? t("compute:usage.spent", { value: spent }) : null,
+  ].filter(Boolean);
+
+  return (
+    <DesktopLayout
+      collapsed={false}
+      inspectorOpen={inspectorOpen}
+      sidebar={
+        <>
+          <NavigationRail
+            computeActive
+            onSchedules={onSchedules}
+            onHome={onClose}
+            onSettings={onSettings}
+          />
+          <ComputeSidebar
+            snapshot={snapshot}
+            activeAccountId={activeAccountId}
+            onAddAccount={() => setAdding(true)}
+            onSelectAccount={(id, label) => void selectAccount(id, label)}
+          />
+        </>
+      }
+    >
+      <ToastScope active={active}>
+        <ToastNotice message={error} title={localizedMessage("compute:action.failed")} />
+        <ScrollArea className="flex-1">
+          <div className="mx-auto w-full max-w-[790px] px-6 pt-8 pb-14 min-[901px]:px-8 min-[901px]:pt-14">
+            {account ? (
+              <>
+                <header className="flex items-center justify-between gap-4">
+                  <h2
+                    className="min-w-0 truncate text-[22px] font-semibold tracking-tight text-heading"
+                    title={account.configPath}
+                  >
+                    {account.label}
+                  </h2>
+                  <div className="flex shrink-0 items-center gap-1">
+                    <Button
+                      variant="ghost-muted"
+                      size="icon-xs"
+                      aria-label={t("compute:account.refresh")}
+                      title={t("compute:account.refresh")}
+                      disabled={busy || loading}
+                      onClick={() => void apply(() => window.eta.computeRefresh())}
+                    >
+                      {loading ? <Spinner size="sm" /> : <RefreshCw size={14} />}
+                    </Button>
+                    <ActionMenu label={t("compute:account.actions")}>
+                      <ContextMenuItem
+                        onClick={() => void window.eta.openExternalUrl(COLAB_PAY_URL)}
+                      >
+                        <CreditCard />
+                        {t("compute:account.manageCu")}
+                      </ContextMenuItem>
+                      <ContextMenuSeparator />
+                      <ContextMenuItem
+                        destructive
+                        disabled={busy}
+                        onClick={() =>
+                          void apply(() => window.eta.computeRemoveAccount(account.id))
+                        }
+                      >
+                        <Trash2 />
+                        {t("compute:account.remove")}
+                      </ContextMenuItem>
+                    </ActionMenu>
+                  </div>
+                </header>
+
+                <div className="mt-1 flex flex-wrap items-baseline gap-x-3 gap-y-1">
+                  {balance ? (
+                    <span className="text-lg font-semibold tabular-nums text-heading">
+                      {balance} <span className="text-xs font-normal text-subtle">CU</span>
+                    </span>
+                  ) : (
+                    <span className="text-sm text-subtle">
+                      {loading ? "—" : t("compute:usage.unavailable")}
+                    </span>
+                  )}
+                  {usageDetail.length > 0 && (
+                    <span className="text-xs tabular-nums text-subtle">
+                      {usageDetail.join(" · ")}
+                    </span>
+                  )}
+                </div>
+
+                {problem && (
+                  <p
+                    className="mt-3 flex items-start gap-1.5 text-xs text-danger-text-600"
+                    title={problem}
+                  >
+                    <CircleAlert size={13} className="mt-px shrink-0" aria-hidden="true" />
+                    <span className="line-clamp-2 min-w-0 break-words">{problem}</span>
+                  </p>
+                )}
+
+                <div className="mt-7">
+                  <SegmentedControl
+                    aria-label={t("compute:section.label")}
+                    value={section}
+                    options={[
+                      { value: "runtimes", label: t("compute:section.runtimes") },
+                      { value: "guard", label: t("compute:section.guard") },
+                      { value: "tunnels", label: t("compute:section.tunnels") },
+                      { value: "plugins", label: t("compute:section.plugins") },
+                      { value: "console", label: t("compute:section.console") },
+                    ]}
+                    onValueChange={setSection}
+                  />
+                </div>
+
+                <div className="mt-4">
+                  {section === "runtimes" && (
+                    <RuntimesPanel
+                      accountId={account.id}
+                      cliAvailable={Boolean(snapshot?.cli.available)}
+                      busy={busy}
+                      usage={usage}
+                      sessions={sessions}
+                      onCreateSession={(input) =>
+                        apply(() => window.eta.computeCreateSession(input))
+                      }
+                      onStopSession={(name) =>
+                        apply(() => window.eta.computeStopSession(account.id, name))
+                      }
+                      onRestartKernel={(name) =>
+                        apply(() => window.eta.computeRestartKernel(account.id, name))
+                      }
+                      onInspectHardware={(name) =>
+                        resync(() => window.eta.computeInspectHardware(account.id, name))
+                      }
+                      onOpenSessionUrl={async (name) => {
+                        const url = await run(() => window.eta.computeSessionUrl(account.id, name));
+                        if (url) onOpenBrowserUrl(url);
+                      }}
+                      onForwardPort={(name) => {
+                        setTunnelTarget(name);
+                        setSection("tunnels");
+                      }}
+                    />
+                  )}
+                  {section === "guard" && (
+                    <CostGuardPanel
+                      accountId={account.id}
+                      policy={account.costGuard}
+                      events={snapshot?.guardEvents ?? []}
+                      busy={busy}
+                      onSave={(patch) =>
+                        apply(() => window.eta.computeUpdateCostGuard(account.id, patch))
+                      }
+                      onCheckNow={() => apply(() => window.eta.computeCheckCostGuard(account.id))}
+                    />
+                  )}
+                  {section === "tunnels" && (
+                    <TunnelsPanel
+                      accountId={account.id}
+                      sessions={sessions}
+                      tunnels={snapshot?.tunnels ?? []}
+                      preferredSession={tunnelTarget}
+                      busy={busy}
+                      onStartTunnel={(input) => resync(() => window.eta.computeStartTunnel(input))}
+                      onStopTunnel={(id) => apply(() => window.eta.computeStopTunnel(id))}
+                      onOpenUrl={onOpenBrowserUrl}
+                    />
+                  )}
+                  {section === "plugins" && (
+                    <PluginsPanel
+                      accountId={account.id}
+                      sessions={sessions}
+                      plugins={snapshot?.plugins ?? []}
+                      pluginRuns={snapshot?.pluginRuns ?? []}
+                      busy={busy}
+                      onRunPlugin={(input) => resync(() => window.eta.computeRunPlugin(input))}
+                      onSaveCustomPlugin={(input) =>
+                        apply(() => window.eta.computeSaveCustomPlugin(input))
+                      }
+                      onRemoveCustomPlugin={(id) =>
+                        apply(() => window.eta.computeRemoveCustomPlugin(id))
+                      }
+                      onOpenUrl={onOpenBrowserUrl}
+                    />
+                  )}
+                  {section === "console" && (
+                    <ConsolePanel
+                      accountId={account.id}
+                      sessions={sessions}
+                      onExec={(input) => run(() => window.eta.computeExec(input))}
+                      onUpload={async (input) =>
+                        (await run(() => window.eta.computeUploadFile(input))) !== undefined
+                      }
+                      onDownload={async (input) =>
+                        (await run(() => window.eta.computeDownloadFile(input))) !== undefined
+                      }
+                    />
+                  )}
+                </div>
+              </>
+            ) : snapshot ? (
+              <div className="flex flex-col items-center gap-3 py-24 text-center">
+                <p className="text-sm text-subtle">{t("compute:empty.title")}</p>
+                <Button size="sm" onClick={() => setAdding(true)}>
+                  <Plus size={14} />
+                  {t("compute:sidebar.addAccount")}
+                </Button>
+              </div>
+            ) : (
+              <div className="flex justify-center py-24">
+                <Spinner size="default" />
+              </div>
+            )}
+          </div>
+        </ScrollArea>
+      </ToastScope>
+
+      <AddAccountDialog
+        open={adding}
+        busy={busy}
+        onOpenChange={setAdding}
+        onSubmit={(input) => apply(() => window.eta.computeAddAccount(input))}
+      />
+
+      <Dialog
+        open={pendingSwitch !== null}
+        onOpenChange={(open) => {
+          if (!open) setPendingSwitch(null);
+        }}
+      >
+        {pendingSwitch && (
+          <DialogContent variant="compact-form">
+            <div className="flex flex-col gap-3">
+              <DialogTitle className="text-sm font-medium text-foreground">
+                {t("compute:switch.title", { label: pendingSwitch.targetLabel })}
+              </DialogTitle>
+              <p className="text-xs text-subtle">
+                {t("compute:switch.body", {
+                  sessions: pendingSwitch.impact.activeSessionCount,
+                  tunnels: pendingSwitch.impact.activeTunnelCount,
+                })}
+              </p>
+              <div className="mt-1 flex justify-end gap-2">
+                <Button variant="ghost-muted" size="compact" onClick={() => setPendingSwitch(null)}>
+                  {t("compute:action.cancel")}
+                </Button>
+                <Button
+                  size="compact"
+                  onClick={() => {
+                    const { targetId } = pendingSwitch;
+                    setPendingSwitch(null);
+                    void apply(() => window.eta.computeSelectAccount(targetId));
+                  }}
+                >
+                  {t("compute:switch.confirm")}
+                </Button>
+              </div>
+            </div>
+          </DialogContent>
+        )}
+      </Dialog>
+    </DesktopLayout>
+  );
+}

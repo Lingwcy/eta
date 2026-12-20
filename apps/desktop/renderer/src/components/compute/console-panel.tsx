@@ -1,0 +1,158 @@
+import { useEffect, useState } from "react";
+import { useTranslation } from "react-i18next";
+import { ArrowLeftRight, Download, Upload } from "lucide-react";
+import type {
+  ComputeExecInput,
+  ComputeExecResult,
+  ComputeFileTransferInput,
+  ComputeSession,
+} from "@eta/compute/types";
+import { t } from "@/i18n";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Spinner } from "@/components/ui/spinner";
+import { CodeEditor, pickRuntime, RuntimeSelect } from "./shared";
+
+interface Props {
+  accountId: string;
+  sessions: readonly ComputeSession[];
+  onExec: (input: ComputeExecInput) => Promise<ComputeExecResult | undefined>;
+  onUpload: (input: ComputeFileTransferInput) => Promise<boolean>;
+  onDownload: (input: ComputeFileTransferInput) => Promise<boolean>;
+}
+
+export function ConsolePanel({ accountId, sessions, onExec, onUpload, onDownload }: Props) {
+  useTranslation();
+  const [sessionName, setSessionName] = useState(() => pickRuntime(sessions, ""));
+  const [code, setCode] = useState("import torch\nprint('CUDA:', torch.cuda.is_available())");
+  const [running, setRunning] = useState(false);
+  const [result, setResult] = useState<ComputeExecResult | null>(null);
+  const [localPath, setLocalPath] = useState("");
+  const [remotePath, setRemotePath] = useState("/content/");
+  const [transferred, setTransferred] = useState<"upload" | "download" | null>(null);
+
+  useEffect(() => {
+    setSessionName((current) => pickRuntime(sessions, current));
+  }, [sessions]);
+
+  const exec = async () => {
+    if (!sessionName || !code.trim() || running) return;
+    setRunning(true);
+    try {
+      const next = await onExec({ accountId, sessionName, code });
+      if (next) setResult(next);
+    } finally {
+      setRunning(false);
+    }
+  };
+
+  const transfer = async (mode: "upload" | "download") => {
+    if (!sessionName || !localPath.trim() || !remotePath.trim()) return;
+    setRunning(true);
+    setTransferred(null);
+    try {
+      const input = {
+        accountId,
+        sessionName,
+        localPath: localPath.trim(),
+        remotePath: remotePath.trim(),
+      };
+      if (await (mode === "upload" ? onUpload(input) : onDownload(input))) setTransferred(mode);
+    } finally {
+      setRunning(false);
+    }
+  };
+
+  const canTransfer = !running && Boolean(sessionName && localPath.trim() && remotePath.trim());
+
+  return (
+    <div className="flex flex-col gap-6">
+      <section className="flex flex-col gap-2">
+        <CodeEditor
+          rows={6}
+          aria-label={t("compute:console.code")}
+          value={code}
+          onChange={(event) => setCode(event.target.value)}
+          onKeyDown={(event) => {
+            if ((event.metaKey || event.ctrlKey) && event.key === "Enter") {
+              event.preventDefault();
+              void exec();
+            }
+          }}
+        />
+        <div className="flex items-center gap-2">
+          <RuntimeSelect sessions={sessions} value={sessionName} onChange={setSessionName} />
+          <span className="flex-1 truncate text-xs tabular-nums text-subtle">
+            {result && t("compute:console.exit", { code: result.exitCode, ms: result.durationMs })}
+          </span>
+          <Button
+            size="compact"
+            title="⌘↵"
+            disabled={running || !sessionName || !code.trim()}
+            onClick={() => void exec()}
+          >
+            {running && <Spinner size="xs" />}
+            {t("compute:action.run")}
+          </Button>
+        </div>
+        {result && (result.stdout || result.stderr) && (
+          <pre className="max-h-72 overflow-y-auto whitespace-pre-wrap break-words rounded-lg bg-surface-subtle p-3 font-mono text-xs/5 text-heading">
+            {result.stdout}
+            {result.stderr && <span className="text-danger-text-600">{result.stderr}</span>}
+          </pre>
+        )}
+      </section>
+
+      <div className="flex items-center gap-2">
+        <Input
+          variant="compact"
+          aria-label={t("compute:console.localPath")}
+          placeholder={t("compute:console.localPath")}
+          value={localPath}
+          onChange={(event) => setLocalPath(event.target.value)}
+        />
+        <ArrowLeftRight size={14} className="shrink-0 text-subtle" aria-hidden="true" />
+        <Input
+          variant="compact"
+          aria-label={t("compute:console.remotePath")}
+          placeholder={t("compute:console.remotePath")}
+          value={remotePath}
+          onChange={(event) => setRemotePath(event.target.value)}
+        />
+        <Button
+          variant="ghost-muted"
+          size="icon-xs"
+          aria-label={t("compute:console.upload")}
+          title={
+            transferred === "upload" ? t("compute:console.uploaded") : t("compute:console.upload")
+          }
+          disabled={!canTransfer}
+          onClick={() => void transfer("upload")}
+        >
+          <Upload size={14} />
+        </Button>
+        <Button
+          variant="ghost-muted"
+          size="icon-xs"
+          aria-label={t("compute:console.download")}
+          title={
+            transferred === "download"
+              ? t("compute:console.downloaded")
+              : t("compute:console.download")
+          }
+          disabled={!canTransfer}
+          onClick={() => void transfer("download")}
+        >
+          <Download size={14} />
+        </Button>
+      </div>
+      {transferred && (
+        <p className="-mt-4 text-xs text-subtle" role="status">
+          {transferred === "upload"
+            ? t("compute:console.uploaded")
+            : t("compute:console.downloaded")}
+        </p>
+      )}
+    </div>
+  );
+}

@@ -92,6 +92,7 @@ export function runtimeCodemode(sandbox: RuntimeCodemodeSandbox) {
         const enrichedCalls = [];
         const computerImages: string[] = [];
         let computerFailure = false;
+        let computeFailure = false;
         const failures = computerFailureReport();
         let remainingPreview = 32_000;
         for (const call of calls) {
@@ -103,6 +104,9 @@ export function runtimeCodemode(sandbox: RuntimeCodemodeSandbox) {
           if (call.name === "computer" && nested?.result?.isError) {
             computerFailure = true;
             failures.add(call.id, nested.result);
+          }
+          if (call.name === "compute" && nested?.result?.isError) {
+            computeFailure = true;
           }
           const content = Array.isArray(value) ? value : [value];
           const structured = typeof call.name === "string" && structuredTools.has(call.name);
@@ -217,7 +221,9 @@ export function runtimeCodemode(sandbox: RuntimeCodemodeSandbox) {
                     type: "text" as const,
                     text: computerFailure
                       ? "computer 调用失败，请根据工具错误修正参数或重新观察。此前成功的动作不会撤销；不要盲目重放输入或发送。"
-                      : "Code mode 执行失败。可重试，或在设置 → 应用 → 权限切换普通模式后发起新任务。",
+                      : computeFailure
+                        ? "compute 调用失败，请根据工具返回的 error、availableSessions 和 hint 修正参数后重试。"
+                        : "Code mode 执行失败。可重试，或在设置 → 应用 → 权限切换普通模式后发起新任务。",
                   },
                 ]
               : []),
