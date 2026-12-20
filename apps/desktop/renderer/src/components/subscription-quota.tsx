@@ -6,7 +6,7 @@ import { Tooltip } from "@/components/ui/tooltip";
 import { useSubscriptionQuota } from "@/agent/use-subscription-quota";
 import { currentFormatLocale, t } from "@/i18n";
 
-function windowName(window: QuotaWindow) {
+export function quotaWindowName(window: QuotaWindow) {
   const minutes = window.windowMinutes;
   if (minutes !== undefined && minutes > 0 && minutes % 1440 === 0)
     return t("settings:subscriptionQuota.days", { count: minutes / 1440 });
@@ -30,7 +30,7 @@ function windowName(window: QuotaWindow) {
   }
 }
 
-function remaining(window: QuotaWindow) {
+export function quotaRemainingText(window: QuotaWindow) {
   if (window.unlimited) return t("settings:subscriptionQuota.unlimited");
   const format = new Intl.NumberFormat(currentFormatLocale(), { maximumFractionDigits: 1 });
   if (window.remaining !== undefined) {
@@ -46,7 +46,7 @@ function remaining(window: QuotaWindow) {
   return t("settings:subscriptionQuota.unknown");
 }
 
-function resetTime(timestamp: number, now: number) {
+export function quotaResetText(timestamp: number, now: number) {
   const minutes = (timestamp - now) / 60_000;
   if (minutes <= 0) return t("settings:subscriptionQuota.resetDue");
   const unit = minutes >= 1440 ? "day" : minutes >= 60 ? "hour" : "minute";
@@ -58,7 +58,7 @@ function resetTime(timestamp: number, now: number) {
   return t("settings:subscriptionQuota.resets", { time });
 }
 
-function fraction(window: QuotaWindow) {
+export function quotaWindowFraction(window: QuotaWindow) {
   if (window.unlimited) return 1;
   if (window.remaining !== undefined && window.total !== undefined && window.total > 0)
     return Math.max(0, Math.min(1, window.remaining / window.total));
@@ -67,15 +67,55 @@ function fraction(window: QuotaWindow) {
   return undefined;
 }
 
+export function groupQuotaWindows(
+  windows: readonly QuotaWindow[],
+): { group?: string; windows: QuotaWindow[] }[] {
+  const groups: { group?: string; windows: QuotaWindow[] }[] = [];
+  const indexByGroup = new Map<string, number>();
+  for (const win of windows) {
+    const key = win.group ?? "";
+    const existingIndex = indexByGroup.get(key);
+    if (existingIndex === undefined) {
+      indexByGroup.set(key, groups.length);
+      groups.push({ ...(win.group ? { group: win.group } : {}), windows: [win] });
+    } else {
+      groups[existingIndex]!.windows.push(win);
+    }
+  }
+  return groups;
+}
+
+/** Pick the active model family's group for the compact 18px sidebar ring when quotas are grouped. */
+export function selectRingWindows(
+  windows: readonly QuotaWindow[],
+  modelId?: string,
+): QuotaWindow[] {
+  const grouped = groupQuotaWindows(windows);
+  if (grouped.length <= 1) return [...windows];
+  const lower = (modelId ?? "").toLowerCase();
+  if (lower) {
+    const isClaudeOrGpt = /claude|gpt|codex|o[134](?:$|[-_.])/.test(lower);
+    const isGemini = /gemini/.test(lower);
+    const matched = grouped.find(({ group }) => {
+      const g = (group ?? "").toLowerCase();
+      if (isClaudeOrGpt && /claude|gpt|codex/.test(g)) return true;
+      if (isGemini && /gemini/.test(g)) return true;
+      return false;
+    });
+    if (matched) return matched.windows;
+  }
+  return grouped[0]!.windows;
+}
+
 const colors = ["text-success-text-500", "text-info-text-500", "text-warning-text-500"];
 
 /** Each window owns a fixed arc; its filled fraction represents the remaining allowance. */
-function QuotaRing({
+export function QuotaRing({
   windows,
   loading,
   error,
 }: {
-  windows: QuotaWindow[];
+  windows: readonly QuotaWindow[];
   loading: boolean;
   error: boolean;
 }) {
@@ -84,7 +124,7 @@ function QuotaRing({
   return (
     <svg width="18" height="18" viewBox="0 0 20 20" fill="none" aria-hidden="true">
       {(windows.length ? windows : [undefined]).map((window, index) => {
-        const value = window && fraction(window);
+        const value = window && quotaWindowFraction(window);
         const offset = -(index / segments + (segments > 1 ? 0.0275 : 0));
         const arc = {
           cx: 10,
@@ -133,11 +173,13 @@ function QuotaRing({
 export function SubscriptionQuota({
   providerId,
   connectionId,
+  modelId,
   fallback,
   autoRefresh = false,
 }: {
   providerId: string;
   connectionId: string;
+  modelId?: string;
   fallback?: ReactNode;
   autoRefresh?: boolean;
 }) {
@@ -162,17 +204,24 @@ export function SubscriptionQuota({
   const error = failed || quota?.status === "error";
   const cooldown = retryAt !== undefined && retryAt > now;
   const windows = quota?.windows ?? [];
+  const ringWindows = selectRingWindows(windows, modelId);
+  const groups = groupQuotaWindows(windows);
   return (
     <Tooltip
       content={
-        <div className="flex flex-col gap-1">
-          {windows.map((window, index) => (
-            <div key={window.id} className="flex items-baseline gap-2">
-              <span className={colors[index % colors.length]}>{windowName(window)}</span>
-              <span>{remaining(window)}</span>
-              {window.resetsAt !== undefined && (
-                <span className="text-disabled">{resetTime(window.resetsAt, now)}</span>
-              )}
+        <div className="flex flex-col gap-1.5">
+          {groups.map((section, sectionIndex) => (
+            <div key={section.group ?? sectionIndex} className="flex flex-col gap-0.5">
+              {section.group && <span className="font-medium">{section.group}</span>}
+              {section.windows.map((window, index) => (
+                <div key={window.id} className="flex items-baseline gap-2">
+                  <span className={colors[index % colors.length]}>{quotaWindowName(window)}</span>
+                  <span>{quotaRemainingText(window)}</span>
+                  {window.resetsAt !== undefined && (
+                    <span className="text-disabled">{quotaResetText(window.resetsAt, now)}</span>
+                  )}
+                </div>
+              ))}
             </div>
           ))}
           {loading && !windows.length && <span>{t("settings:subscriptionQuota.loading")}</span>}
@@ -213,7 +262,7 @@ export function SubscriptionQuota({
           if (!loading && !cooldown) refresh();
         }}
       >
-        <QuotaRing windows={windows} loading={loading} error={error} />
+        <QuotaRing windows={ringWindows} loading={loading} error={error} />
       </Button>
     </Tooltip>
   );

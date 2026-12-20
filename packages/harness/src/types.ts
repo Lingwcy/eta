@@ -37,11 +37,24 @@ export interface HarnessModelSpec {
   readonly thinkingLevels: readonly HarnessThinkingLevel[];
 }
 
+export interface HarnessQuotaWindow {
+  readonly id: string;
+  readonly name: string;
+  readonly group?: string;
+  readonly usedPercent?: number;
+  readonly remaining?: number;
+  readonly total?: number;
+  readonly unlimited?: boolean;
+  readonly resetsAt?: number;
+  readonly windowMinutes?: number;
+}
+
 export interface DetectedHarness {
   readonly id: ExternalHarnessId;
   readonly name: string;
   readonly binaryPath: string;
   readonly models: readonly HarnessModelSpec[];
+  readonly supportsQuota?: boolean;
 }
 
 export interface HarnessUsage {
@@ -87,6 +100,8 @@ export interface HarnessAdapter {
   readonly name: string;
   detect(signal?: AbortSignal): Promise<string | undefined>;
   listModels(binaryPath: string, signal?: AbortSignal): Promise<readonly HarnessModelSpec[]>;
+  supportsQuota?(binaryPath: string): boolean | Promise<boolean>;
+  readQuota?(binaryPath: string, signal?: AbortSignal): Promise<readonly HarnessQuotaWindow[]>;
   runTurn(
     binaryPath: string,
     request: HarnessRunRequest,

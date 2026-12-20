@@ -213,3 +213,94 @@ test("ModelPicker popup switches between Eta and detected external harnesses", a
     await i18n.changeLanguage("zh-CN");
   }
 });
+
+test("ModelPicker shows View Usage panel for quota-enabled external harnesses", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    },
+  );
+  const subscriptionQuota = vi.fn(async () => ({
+    providerId: "antigravity",
+    connectionId: "harness:antigravity",
+    status: "ready" as const,
+    readAt: Date.now(),
+    windows: [
+      {
+        id: "gemini-weekly",
+        group: "Gemini Models",
+        name: "Weekly limit",
+        usedPercent: 9,
+        windowMinutes: 10080,
+      },
+      {
+        id: "3p-weekly",
+        group: "Claude and GPT models",
+        name: "Weekly limit",
+        usedPercent: 32,
+        windowMinutes: 10080,
+      },
+    ],
+  }));
+  vi.stubGlobal("eta", { subscriptionQuota });
+  Object.defineProperty(HTMLElement.prototype, "getAnimations", {
+    configurable: true,
+    value: () => [],
+  });
+  await i18n.changeLanguage("en");
+
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  try {
+    await act(async () => {
+      root.render(
+        createElement(ModelPicker, {
+          model: models[4],
+          models,
+          providers,
+          quotaConnections: [{ providerId: "antigravity", connectionId: "harness:antigravity" }],
+          disabled: false,
+          onChange: vi.fn(),
+        }),
+      );
+    });
+
+    await act(async () => {
+      container
+        .querySelector<HTMLButtonElement>(
+          `[aria-label="${i18n.t("chat:modelPicker.chooseAModelAndThinkingLevel")}"]`,
+        )!
+        .click();
+    });
+
+    // Antigravity tab exposes the "View Usage" row.
+    const viewUsageBtn = [...document.querySelectorAll<HTMLButtonElement>("button")].find((btn) =>
+      btn.textContent?.includes("View Usage"),
+    )!;
+    expect(viewUsageBtn).toBeTruthy();
+
+    await act(async () => viewUsageBtn.click());
+    expect(subscriptionQuota).toHaveBeenCalledWith("antigravity", "harness:antigravity", false);
+    expect(document.body.textContent).toContain("Gemini Models");
+    expect(document.body.textContent).toContain("91% remaining");
+    expect(document.body.textContent).toContain("Claude and GPT models");
+    expect(document.body.textContent).toContain("68% remaining");
+
+    // Clicking Back returns to the Antigravity model list.
+    await act(async () => {
+      document.querySelector<HTMLButtonElement>('button[aria-label="Back to models"]')!.click();
+    });
+    expect(document.body.textContent).toContain("Gemini Neon (High)");
+  } finally {
+    await act(async () => root.unmount());
+    document.body.replaceChildren();
+    delete (HTMLElement.prototype as Partial<HTMLElement>).getAnimations;
+    vi.unstubAllGlobals();
+    await i18n.changeLanguage("zh-CN");
+  }
+});

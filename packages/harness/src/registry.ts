@@ -27,6 +27,7 @@ import {
   type ExternalHarnessId,
   type HarnessAdapter,
   type HarnessModelSpec,
+  type HarnessQuotaWindow,
   type HarnessSandboxMode,
   type HarnessThinkingLevel,
   type HarnessToolCallUpdate,
@@ -192,11 +193,17 @@ export class ExternalHarnessRegistry {
           if (!binaryPath) return undefined;
           const models = await adapter.listModels(binaryPath, probeSignal);
           if (models.length === 0) return undefined;
+          const supportsQuota = adapter.readQuota
+            ? adapter.supportsQuota
+              ? await Promise.resolve(adapter.supportsQuota(binaryPath)).catch(() => false)
+              : true
+            : false;
           return {
             id: adapter.id,
             name: adapter.name,
             binaryPath,
             models,
+            supportsQuota,
           };
         } catch {
           return undefined;
@@ -218,6 +225,30 @@ export class ExternalHarnessRegistry {
 
   getDetected(id: ExternalHarnessId): DetectedHarness | undefined {
     return this.detectedById.get(id);
+  }
+
+  /** Quota connections for detected local harnesses that support live subscription usage reads. */
+  quotaConnections(): readonly { providerId: ExternalHarnessId; connectionId: string }[] {
+    return this.detectedList
+      .filter((item) => item.supportsQuota)
+      .map((item) => ({ providerId: item.id, connectionId: `harness:${item.id}` }));
+  }
+
+  isQuotaConnection(providerId: string, connectionId: string): boolean {
+    if (connectionId !== `harness:${providerId}`) return false;
+    const item = this.detectedById.get(providerId as ExternalHarnessId);
+    return Boolean(item?.supportsQuota);
+  }
+
+  async readQuota(
+    providerId: string,
+    signal?: AbortSignal,
+  ): Promise<readonly HarnessQuotaWindow[]> {
+    const detected = this.detectedById.get(providerId as ExternalHarnessId);
+    if (!detected?.supportsQuota) return [];
+    const adapter = this.adapters.find((entry) => entry.id === detected.id);
+    if (!adapter?.readQuota) return [];
+    return adapter.readQuota(detected.binaryPath, signal);
   }
 
   /** Register an active Eta thread's workspace context; returns an owner-checked unregister fn. */
@@ -575,6 +606,7 @@ export class ExternalHarnessRegistry {
           name: adapter.name,
           binaryPath,
           models: specs,
+          supportsQuota: initial.supportsQuota,
         };
         this.detectedById.set(adapter.id, nextDetected);
         this.detectedList = this.detectedList.map((item) =>

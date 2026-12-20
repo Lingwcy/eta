@@ -13,8 +13,14 @@ export {
   buildAntigravityArgs,
   createAntigravityAdapter,
   parseAntigravityModels,
+  parseAntigravityUsage,
 } from "./adapters/antigravity.ts";
-export { buildCodexArgs, createCodexAdapter, parseCodexModelsCache } from "./adapters/codex.ts";
+export {
+  buildCodexArgs,
+  createCodexAdapter,
+  parseCodexModelsCache,
+  parseCodexWhamUsage,
+} from "./adapters/codex.ts";
 export { buildPiArgs, createPiAdapter, parsePiModelsList } from "./adapters/pi.ts";
 export {
   ExternalHarnessRegistry,

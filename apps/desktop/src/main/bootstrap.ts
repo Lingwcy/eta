@@ -10,6 +10,7 @@ import {
   type SaveCustomPluginInput,
   type UpdateComputeAccountInput,
 } from "@eta/compute";
+import { ExternalHarnessRegistry } from "@eta/harness";
 import { LocalizedError } from "../shared/i18n/messages.ts";
 import type { CreateThreadConfiguration } from "@eta/core/agent/protocol";
 import { DesktopBot, withBot } from "./bot.ts";
@@ -92,10 +93,19 @@ async function createLocalDesktopApplication(
   registerBundledOAuthFlows();
   await loadProjectEnvironment(root);
   const compute = new ComputeManager({ dataRoot });
+  const harnesses = new ExternalHarnessRegistry({ dataRoot });
   // 创建并持有 desktop 后台服务的 Effect 运行时
   const runtime = ManagedRuntime.make(
     // undefined 为使用 默认的 layer 服务
-    desktopServices(dataRoot, undefined, processImage, undefined, computer, { manager: compute }),
+    desktopServices(
+      dataRoot,
+      undefined,
+      processImage,
+      undefined,
+      computer,
+      { manager: compute },
+      harnesses,
+    ),
   );
   try {
     const projects = await runtime.runPromise(ProjectService);
@@ -133,6 +143,12 @@ async function createLocalDesktopApplication(
       connections: () => runtime.runPromise(credentials.accountConnections),
       isCurrent: (providerId, connectionId) =>
         credentials.isAccountConnection(providerId, connectionId),
+      externalQuotas: {
+        list: () => harnesses.quotaConnections(),
+        isCurrent: (providerId, connectionId) =>
+          harnesses.isQuotaConnection(providerId, connectionId),
+        query: (providerId, signal) => harnesses.readQuota(providerId, signal),
+      },
     });
     const stopQuotaInvalidation = credentials.subscribe(quotas.invalidate);
     if ((await readJson(join(dataRoot, "credentials.json"))) === undefined)

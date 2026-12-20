@@ -68,6 +68,10 @@ describe("ExternalHarnessRegistry", () => {
           },
         ];
       },
+      supportsQuota: () => true,
+      readQuota: async () => [
+        { id: "gemini-weekly", group: "Gemini Models", name: "Weekly limit", usedPercent: 9 },
+      ],
       runTurn: async (_bin, req, emit) => {
         calls.push(req);
         emit({ type: "session", sessionId: req.nativeSessionId ?? "agy-session-1" });
@@ -129,6 +133,13 @@ describe("ExternalHarnessRegistry", () => {
 
     const detected = await registry.discover();
     expect(detected.map((item) => item.id)).toEqual(["antigravity"]);
+    expect(registry.quotaConnections()).toEqual([
+      { providerId: "antigravity", connectionId: "harness:antigravity" },
+    ]);
+    expect(registry.isQuotaConnection("antigravity", "harness:antigravity")).toBe(true);
+    expect(await registry.readQuota("antigravity")).toEqual([
+      { id: "gemini-weekly", group: "Gemini Models", name: "Weekly limit", usedPercent: 9 },
+    ]);
 
     const models = createModels();
     for (const provider of registry.createProviders()) {

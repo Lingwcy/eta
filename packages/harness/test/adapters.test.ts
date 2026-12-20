@@ -6,11 +6,13 @@ import {
   buildAntigravityArgs,
   createAntigravityAdapter,
   parseAntigravityModels,
+  parseAntigravityUsage,
 } from "../src/adapters/antigravity.ts";
 import {
   buildCodexArgs,
   createCodexAdapter,
   parseCodexModelsCache,
+  parseCodexWhamUsage,
 } from "../src/adapters/codex.ts";
 import { buildPiArgs, createPiAdapter, parsePiModelsList } from "../src/adapters/pi.ts";
 import type { HarnessStreamEvent } from "../src/types.ts";
@@ -210,6 +212,84 @@ setTimeout(() => {}, 30000);
 
     await expect(promise).rejects.toThrow(/aborted/i);
   });
+
+  it("parses `agy usage --json` grouped quota buckets and TSV fallback", () => {
+    const json = JSON.stringify({
+      status: "SUCCESS",
+      command: {
+        name: "usage",
+        data: {
+          groups: [
+            {
+              name: "Gemini Models",
+              buckets: [
+                {
+                  id: "gemini-weekly",
+                  name: "Weekly Limit Remaining",
+                  window: "weekly",
+                  remaining_fraction: 0.9148,
+                  reset_time: "2026-12-26T21:56:00Z",
+                },
+                {
+                  id: "gemini-5h",
+                  name: "Five Hour Limit Remaining",
+                  window: "5h",
+                  remaining_fraction: 0.865,
+                  reset_time: "2026-12-20T14:46:09Z",
+                },
+              ],
+            },
+            {
+              name: "Claude and GPT models",
+              buckets: [
+                {
+                  id: "3p-weekly",
+                  name: "Weekly Limit Remaining",
+                  window: "weekly",
+                  remaining_fraction: 0.682,
+                  reset_time: "2026-12-27T06:01:06Z",
+                },
+                {
+                  id: "3p-5h",
+                  name: "Five Hour Limit Remaining",
+                  window: "5h",
+                  remaining_fraction: 1,
+                },
+              ],
+            },
+          ],
+        },
+      },
+    });
+
+    const windows = parseAntigravityUsage(json);
+    expect(windows).toHaveLength(4);
+    expect(windows[0]).toMatchObject({
+      id: "gemini-weekly",
+      group: "Gemini Models",
+      name: "Weekly limit",
+      usedPercent: 8.5,
+      windowMinutes: 10080,
+      resetsAt: Date.parse("2026-12-26T21:56:00Z"),
+    });
+    expect(windows[3]).toMatchObject({
+      id: "3p-5h",
+      group: "Claude and GPT models",
+      name: "5h limit",
+      usedPercent: 0,
+      windowMinutes: 300,
+    });
+
+    const tsvWindows = parseAntigravityUsage(
+      "Gemini Models\tWeekly Limit Remaining\t91%\t2026-12-26T21:56:00Z\n",
+    );
+    expect(tsvWindows).toHaveLength(1);
+    expect(tsvWindows[0]).toMatchObject({
+      group: "Gemini Models",
+      usedPercent: 9,
+      windowMinutes: 10080,
+    });
+  });
 });
 
 describe("Codex adapter", () => {
@@ -241,6 +321,36 @@ describe("Codex adapter", () => {
       reasoning: true,
       thinkingLevels: ["low", "high", "xhigh"],
     });
+
+    const codexQuota = parseCodexWhamUsage(
+      {
+        rate_limit: {
+          primary_window: { used_percent: 14, limit_window_seconds: 18000, reset_at: 1800000000 },
+          secondary_window: {
+            used_percent: 32,
+            limit_window_seconds: 604800,
+            reset_after_seconds: 3600,
+          },
+        },
+      },
+      1_700_000_000_000,
+    );
+    expect(codexQuota).toEqual([
+      {
+        id: "primary",
+        name: "5h limit",
+        usedPercent: 14,
+        windowMinutes: 300,
+        resetsAt: 1_800_000_000_000,
+      },
+      {
+        id: "secondary",
+        name: "Weekly limit",
+        usedPercent: 32,
+        windowMinutes: 10080,
+        resetsAt: 1_700_003_600_000,
+      },
+    ]);
   });
 
   it("builds fresh and resumed `codex exec` args correctly", () => {

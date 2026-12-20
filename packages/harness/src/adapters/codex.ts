@@ -7,6 +7,7 @@ import { buildHarnessToolCallUpdate } from "../tool-normalizer.ts";
 import type {
   HarnessAdapter,
   HarnessModelSpec,
+  HarnessQuotaWindow,
   HarnessRunRequest,
   HarnessThinkingLevel,
   HarnessUsage,
@@ -148,15 +149,84 @@ export function buildCodexArgs(request: HarnessRunRequest): string[] {
   return args;
 }
 
+export function parseCodexWhamUsage(value: unknown, now = Date.now()): HarnessQuotaWindow[] {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return [];
+  const rate = (value as Record<string, unknown>).rate_limit;
+  if (!rate || typeof rate !== "object" || Array.isArray(rate)) return [];
+  const rateObj = rate as Record<string, unknown>;
+  const windows: HarnessQuotaWindow[] = [];
+  for (const id of ["primary", "secondary"] as const) {
+    const raw = rateObj[`${id}_window`];
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) continue;
+    const row = raw as Record<string, unknown>;
+    const usedPercent =
+      typeof row.used_percent === "number" &&
+      Number.isFinite(row.used_percent) &&
+      row.used_percent >= 0 &&
+      row.used_percent <= 100
+        ? row.used_percent
+        : undefined;
+    if (usedPercent === undefined) continue;
+    const seconds =
+      typeof row.limit_window_seconds === "number" && row.limit_window_seconds > 0
+        ? row.limit_window_seconds
+        : undefined;
+    const resetAt =
+      typeof row.reset_at === "number" && row.reset_at > 0 ? row.reset_at * 1000 : undefined;
+    const resetAfter =
+      typeof row.reset_after_seconds === "number" && row.reset_after_seconds > 0
+        ? now + row.reset_after_seconds * 1000
+        : undefined;
+    const resetsAt = resetAt ?? resetAfter;
+    windows.push({
+      id,
+      name: id === "primary" ? "5h limit" : "Weekly limit",
+      usedPercent,
+      ...(seconds !== undefined ? { windowMinutes: seconds / 60 } : {}),
+      ...(resetsAt !== undefined && Number.isFinite(resetsAt) && resetsAt <= 8.64e15
+        ? { resetsAt }
+        : {}),
+    });
+  }
+  return windows;
+}
+
+async function readCodexOAuthCredentials(
+  codexHome: string,
+): Promise<{ accessToken: string; accountId: string } | undefined> {
+  try {
+    const raw = await readFile(join(codexHome, "auth.json"), "utf8");
+    const parsed = JSON.parse(raw) as Record<string, unknown>;
+    const tokens =
+      parsed.tokens && typeof parsed.tokens === "object"
+        ? (parsed.tokens as Record<string, unknown>)
+        : parsed;
+    const accessToken =
+      typeof tokens.access_token === "string" && tokens.access_token.trim()
+        ? tokens.access_token.trim()
+        : undefined;
+    const accountId =
+      typeof tokens.account_id === "string" && tokens.account_id.trim()
+        ? tokens.account_id.trim()
+        : undefined;
+    if (!accessToken || !accountId) return undefined;
+    return { accessToken, accountId };
+  } catch {
+    return undefined;
+  }
+}
+
 export interface CodexAdapterOptions {
   readonly binaryPath?: string;
   readonly codexHome?: string;
   readonly spawnStream?: typeof spawnStreamingCommand;
+  readonly fetch?: typeof fetch;
 }
 
 export function createCodexAdapter(options: CodexAdapterOptions = {}): HarnessAdapter {
   const codexHome = options.codexHome ?? process.env.CODEX_HOME ?? join(homedir(), ".codex");
   const streamCmd = options.spawnStream ?? spawnStreamingCommand;
+  const fetcher = options.fetch ?? fetch;
 
   return {
     id: "codex",
@@ -202,6 +272,32 @@ export function createCodexAdapter(options: CodexAdapterOptions = {}): HarnessAd
       const hasAuth =
         existsSync(join(codexHome, "auth.json")) || Boolean(process.env.OPENAI_API_KEY);
       return hasAuth ? [...FALLBACK_CODEX_MODELS] : [];
+    },
+
+    async supportsQuota() {
+      return (await readCodexOAuthCredentials(codexHome)) !== undefined;
+    },
+
+    async readQuota(_binaryPath, signal) {
+      const creds = await readCodexOAuthCredentials(codexHome);
+      if (!creds) return [];
+      const response = await fetcher("https://chatgpt.com/backend-api/wham/usage", {
+        headers: {
+          Authorization: `Bearer ${creds.accessToken}`,
+          "ChatGPT-Account-Id": creds.accountId,
+          Accept: "application/json",
+        },
+        signal: signal
+          ? AbortSignal.any([signal, AbortSignal.timeout(15_000)])
+          : AbortSignal.timeout(15_000),
+        redirect: "manual",
+      });
+      if (!response.ok) {
+        void response.body?.cancel().catch(() => {});
+        throw new Error(`Codex usage request failed (${response.status})`);
+      }
+      const body: unknown = await response.json();
+      return parseCodexWhamUsage(body);
     },
 
     async runTurn(binaryPath, request, emit) {

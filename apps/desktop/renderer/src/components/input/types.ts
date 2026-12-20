@@ -4,6 +4,7 @@ import type { AgentModel } from "@eta/core/agent/protocol";
 import type { AuthProvider } from "../../../../src/authentication.ts";
 import type { ReactNode } from "react";
 import type { SandboxMode } from "@eta/core/shared/sandbox";
+import type { QuotaConnection } from "@eta/core/shared/subscription-quota";
 
 export type InputModel = Pick<AgentModel, "id" | "provider" | "name" | "thinkingLevels"> &
   Pick<AgentModel, "input" | "inputLimits">;
@@ -40,6 +41,7 @@ export interface ActionToolbarProps {
   readonly models?: readonly InputModel[];
   readonly recentModels?: readonly { provider: string; modelId: string }[];
   readonly providers?: readonly InputProvider[];
+  readonly quotaConnections?: readonly QuotaConnection[];
   readonly onModelChange?: (model: InputModel, thinkingLevel: ThinkingLevel) => void;
   readonly thinkingLevel?: ThinkingLevel;
   readonly contextTokens?: number;

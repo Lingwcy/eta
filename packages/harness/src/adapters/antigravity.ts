@@ -3,6 +3,7 @@ import { buildHarnessToolCallUpdate } from "../tool-normalizer.ts";
 import type {
   HarnessAdapter,
   HarnessModelSpec,
+  HarnessQuotaWindow,
   HarnessRunRequest,
   HarnessThinkingLevel,
   HarnessUsage,
@@ -145,6 +146,129 @@ function parseAgyUsage(raw: unknown): HarnessUsage | undefined {
   return { input, output, cacheRead, cacheWrite };
 }
 
+function parseValidTimestamp(value: unknown): number | undefined {
+  if (typeof value !== "string" || !value.trim()) return undefined;
+  const parsed = Date.parse(value.trim());
+  return Number.isFinite(parsed) && parsed >= 0 && parsed <= 8.64e15 ? parsed : undefined;
+}
+
+function windowMinutesFromAgyWindow(windowName: unknown): number | undefined {
+  if (typeof windowName !== "string") return undefined;
+  const w = windowName.trim().toLowerCase();
+  if (w === "weekly" || w === "7d") return 7 * 24 * 60;
+  if (w === "5h" || w === "five_hour") return 5 * 60;
+  const hours = /^(\d+)h$/.exec(w);
+  if (hours) return Number(hours[1]) * 60;
+  const days = /^(\d+)d$/.exec(w);
+  if (days) return Number(days[1]) * 24 * 60;
+  return undefined;
+}
+
+/**
+ * Parse `agy usage --json` (with TSV fallback) into normalized `HarnessQuotaWindow[]`.
+ */
+export function parseAntigravityUsage(rawOutput: string): HarnessQuotaWindow[] {
+  const trimmed = rawOutput.trim();
+  if (!trimmed) return [];
+
+  const windows: HarnessQuotaWindow[] = [];
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(trimmed);
+  } catch {
+    parsed = undefined;
+  }
+
+  if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+    const root = parsed as Record<string, unknown>;
+    const command =
+      root.command && typeof root.command === "object"
+        ? (root.command as Record<string, unknown>)
+        : undefined;
+    const data =
+      command?.data && typeof command.data === "object"
+        ? (command.data as Record<string, unknown>)
+        : root.data && typeof root.data === "object"
+          ? (root.data as Record<string, unknown>)
+          : undefined;
+    const groups = Array.isArray(data?.groups) ? data.groups : [];
+    for (const groupEntry of groups) {
+      if (!groupEntry || typeof groupEntry !== "object") continue;
+      const groupObj = groupEntry as Record<string, unknown>;
+      const groupName = typeof groupObj.name === "string" ? groupObj.name.trim() : undefined;
+      const buckets = Array.isArray(groupObj.buckets) ? groupObj.buckets : [];
+      for (const bucketEntry of buckets) {
+        if (!bucketEntry || typeof bucketEntry !== "object") continue;
+        const bucket = bucketEntry as Record<string, unknown>;
+        const frac = bucket.remaining_fraction;
+        if (typeof frac !== "number" || !Number.isFinite(frac)) continue;
+        const clampedRemaining = Math.max(0, Math.min(1, frac));
+        const usedPercent = Math.round((1 - clampedRemaining) * 1000) / 10;
+        const windowMinutes = windowMinutesFromAgyWindow(bucket.window);
+        const id =
+          typeof bucket.id === "string" && bucket.id.trim()
+            ? bucket.id.trim()
+            : `${groupName ?? "quota"}:${windows.length}`;
+        const rawLabel = typeof bucket.name === "string" ? bucket.name.trim() : "";
+        const label =
+          bucket.window === "weekly"
+            ? "Weekly limit"
+            : bucket.window === "5h"
+              ? "5h limit"
+              : rawLabel || id;
+        const resetsAt = parseValidTimestamp(bucket.reset_time);
+        windows.push({
+          id,
+          name: label,
+          ...(groupName ? { group: groupName } : {}),
+          usedPercent,
+          ...(windowMinutes !== undefined ? { windowMinutes } : {}),
+          ...(resetsAt !== undefined ? { resetsAt } : {}),
+        });
+      }
+    }
+    if (windows.length > 0) return windows;
+    if (typeof root.response === "string") {
+      return parseAntigravityUsageTsv(root.response);
+    }
+  }
+
+  return parseAntigravityUsageTsv(trimmed);
+}
+
+function parseAntigravityUsageTsv(text: string): HarnessQuotaWindow[] {
+  const windows: HarnessQuotaWindow[] = [];
+  for (const rawLine of text.split(/\r?\n/)) {
+    const line = rawLine.trim();
+    if (!line || !line.includes("\t")) continue;
+    const [groupName, label, percentText, resetText] = line.split("\t").map((s) => s.trim());
+    const pctMatch = percentText ? /^(\d+(?:\.\d+)?)%$/.exec(percentText) : null;
+    if (!groupName || !label || !pctMatch) continue;
+    const remainingPct = Math.max(0, Math.min(100, Number(pctMatch[1])));
+    const lower = label.toLowerCase();
+    const windowMinutes = lower.includes("weekly")
+      ? 7 * 24 * 60
+      : lower.includes("five hour") || lower.includes("5h")
+        ? 5 * 60
+        : undefined;
+    const resetsAt = parseValidTimestamp(resetText);
+    windows.push({
+      id: `${groupName}:${windows.length}`,
+      name:
+        windowMinutes === 7 * 24 * 60
+          ? "Weekly limit"
+          : windowMinutes === 5 * 60
+            ? "5h limit"
+            : label,
+      group: groupName,
+      usedPercent: Math.round((100 - remainingPct) * 10) / 10,
+      ...(windowMinutes !== undefined ? { windowMinutes } : {}),
+      ...(resetsAt !== undefined ? { resetsAt } : {}),
+    });
+  }
+  return windows;
+}
+
 export interface AntigravityAdapterOptions {
   readonly binaryPath?: string;
   readonly runCmd?: typeof runCommand;
@@ -167,6 +291,21 @@ export function createAntigravityAdapter(options: AntigravityAdapterOptions = {}
       const result = await execCmd(binaryPath, ["models"], { timeoutMs: 8000, signal });
       if (result.exitCode !== 0) return [];
       return parseAntigravityModels(result.stdout);
+    },
+
+    supportsQuota() {
+      return true;
+    },
+
+    async readQuota(binaryPath, signal) {
+      const result = await execCmd(binaryPath, ["usage", "--json"], {
+        timeoutMs: 15_000,
+        signal,
+      });
+      if (result.exitCode !== 0) {
+        throw new Error(result.stderr || `Antigravity usage exited with code ${result.exitCode}`);
+      }
+      return parseAntigravityUsage(result.stdout);
     },
 
     async runTurn(binaryPath, request, emit) {

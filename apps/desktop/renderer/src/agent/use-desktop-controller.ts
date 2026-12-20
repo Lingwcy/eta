@@ -355,6 +355,7 @@ export function useDesktopController(
             name: id,
           }))
         : (desktop.library?.providers ?? []),
+      quotaConnections: cloud ? undefined : desktop.library?.quotaConnections,
       onModelChange: (model: InputModel, level: ThinkingLevel) => {
         if (running || backgroundWork) return;
         const change = ++modelChangeGeneration.current;
