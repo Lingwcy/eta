@@ -34,6 +34,11 @@ jobs:
           vp run --no-cache @eta/computer-use#build
           vp run @eta/computer-use#typecheck
           vp run @eta/computer-use#test
+      - name: Verify compute package
+        run: |
+          vp run --no-cache @eta/compute#build
+          vp run @eta/compute#typecheck
+          vp run @eta/compute#test
       - name: Verify Core
         run: |
           vp run --no-cache @eta/core#typecheck
