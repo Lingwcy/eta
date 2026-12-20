@@ -10,7 +10,13 @@ import { ScrollArea } from "@/components/ui/scroll-area";
 import { cn } from "@/lib/utils";
 import type { InputModel, InputProvider } from "./types";
 import { resolveThinkingLevel, thinkingOptions } from "./model-thinking";
-import { modelPickerProviders, visiblePickerModels } from "./model-picker-options";
+import {
+  ETA_HARNESS_CATEGORY_ID,
+  modelPickerCategoryForProvider,
+  modelPickerProviderName,
+  modelPickerProviders,
+  visiblePickerModels,
+} from "./model-picker-options";
 import { ProviderMark } from "./provider-mark";
 import { ThinkingLevelControl } from "./thinking-level-control";
 
@@ -52,13 +58,15 @@ export function ModelPicker({
   useTranslation();
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
-  const [providerId, setProviderId] = useState<string | null>(model?.provider ?? null);
+  const [providerId, setProviderId] = useState<string | null>(
+    model ? modelPickerCategoryForProvider(model.provider) : null,
+  );
   const searchInput = useRef<HTMLInputElement>(null);
   const availableProviders = modelPickerProviders(models, providers);
   const activeProvider = availableProviders.some((provider) => provider.id === providerId)
     ? providerId
     : null;
-  const visible = visiblePickerModels(models, availableProviders, activeProvider, query);
+  const visible = visiblePickerModels(models, providers, activeProvider, query);
   const recent =
     !selection && !query.trim() && activeProvider === null
       ? recentModels.flatMap((item) => {
@@ -85,7 +93,14 @@ export function ModelPicker({
         }
         setOpen(next);
         setQuery("");
-        if (next) setProviderId(recentModels.length ? null : (model?.provider ?? null));
+        if (next)
+          setProviderId(
+            recentModels.length
+              ? null
+              : model
+                ? modelPickerCategoryForProvider(model.provider)
+                : null,
+          );
       }}
     >
       <Popover.Trigger
@@ -255,9 +270,7 @@ export function ModelPicker({
                       showThinking &&
                       selected &&
                       entry.thinkingLevels.some((value) => value !== "off");
-                    const providerName =
-                      availableProviders.find((provider) => provider.id === entry.provider)?.name ??
-                      entry.provider;
+                    const providerName = modelPickerProviderName(entry.provider, providers);
                     return (
                       <div key={JSON.stringify([entry.provider, entry.id])}>
                         {recent.length > 0 && (index === 0 || index === recent.length) && (
@@ -306,7 +319,9 @@ export function ModelPicker({
                             </span>
                             <span className="min-w-0 flex-1 truncate text-[13px] text-foreground">
                               {entry.name}
-                              {(query.trim() || activeProvider === null) && (
+                              {(query.trim() ||
+                                activeProvider === null ||
+                                activeProvider === ETA_HARNESS_CATEGORY_ID) && (
                                 <span className="ml-1.5 text-subtle">{providerName}</span>
                               )}
                             </span>

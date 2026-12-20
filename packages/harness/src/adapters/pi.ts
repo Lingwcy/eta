@@ -1,0 +1,236 @@
+import { randomUUID } from "node:crypto";
+import { findLocalBinary, runCommand, spawnStreamingCommand } from "../binary.ts";
+import type {
+  HarnessAdapter,
+  HarnessModelSpec,
+  HarnessRunRequest,
+  HarnessThinkingLevel,
+  HarnessUsage,
+} from "../types.ts";
+
+const PI_THINKING_LEVELS: readonly HarnessThinkingLevel[] = [
+  "minimal",
+  "low",
+  "medium",
+  "high",
+  "xhigh",
+  "max",
+];
+
+function parseTokenCount(raw: string, fallback: number): number {
+  const match = raw.trim().match(/^(\d+(?:\.\d+)?)\s*([kKmM])?$/);
+  if (!match?.[1]) return fallback;
+  const num = Number(match[1]);
+  if (!Number.isFinite(num) || num <= 0) return fallback;
+  const unit = match[2]?.toLowerCase();
+  if (unit === "m") return Math.round(num * 1_000_000);
+  if (unit === "k") return Math.round(num * 1_000);
+  return Math.round(num);
+}
+
+/**
+ * Parse `pi --list-models` tabular stdout:
+ * `provider  model  context  max-out  thinking  images`
+ */
+export function parsePiModelsList(stdout: string): HarnessModelSpec[] {
+  const seen = new Set<string>();
+  const models: HarnessModelSpec[] = [];
+  for (const rawLine of stdout.split(/\r?\n/)) {
+    const line = rawLine.trim();
+    if (!line) continue;
+    const cols = line.split(/\s+/);
+    if (cols.length < 2) continue;
+    const provider = cols[0]!;
+    const model = cols[1]!;
+    if (provider.toLowerCase() === "provider" && model.toLowerCase() === "model") continue;
+    const id = `${provider}/${model}`;
+    if (seen.has(id)) continue;
+    seen.add(id);
+
+    const contextWindow = parseTokenCount(cols[2] ?? "", 200_000);
+    const maxTokens = Math.min(parseTokenCount(cols[3] ?? "", 65_536), contextWindow);
+    const reasoning = (cols[4] ?? "").toLowerCase() === "yes";
+    const supportsImages = (cols[5] ?? "").toLowerCase() === "yes";
+
+    models.push({
+      id,
+      name: `${model} (${provider})`,
+      contextWindow,
+      maxTokens,
+      input: supportsImages ? ["text", "image"] : ["text"],
+      reasoning,
+      thinkingLevels: reasoning ? PI_THINKING_LEVELS : [],
+    });
+  }
+  return models;
+}
+
+export function buildPiArgs(request: HarnessRunRequest, sessionId: string | undefined): string[] {
+  const args = ["--mode", "json", "-p", "--model", request.modelId];
+  if (request.thinkingLevel) {
+    args.push("--thinking", request.thinkingLevel);
+  }
+  if (request.ephemeral) {
+    args.push("--no-session", "--no-tools");
+  } else {
+    if (sessionId) {
+      args.push("--session-id", sessionId);
+    }
+    if (request.sandboxMode === "read-only") {
+      args.push("--tools", "read");
+    }
+  }
+  args.push("--", request.prompt);
+  return args;
+}
+
+function parsePiUsage(raw: unknown): HarnessUsage | undefined {
+  if (!raw || typeof raw !== "object") return undefined;
+  const u = raw as Record<string, unknown>;
+  const input = typeof u.input === "number" ? u.input : 0;
+  const output = typeof u.output === "number" ? u.output : 0;
+  const cacheRead = typeof u.cacheRead === "number" ? u.cacheRead : 0;
+  const cacheWrite = typeof u.cacheWrite === "number" ? u.cacheWrite : 0;
+  if (input === 0 && output === 0 && cacheRead === 0 && cacheWrite === 0) return undefined;
+  return { input, output, cacheRead, cacheWrite };
+}
+
+export interface PiAdapterOptions {
+  readonly binaryPath?: string;
+  readonly runCmd?: typeof runCommand;
+  readonly spawnStream?: typeof spawnStreamingCommand;
+}
+
+export function createPiAdapter(options: PiAdapterOptions = {}): HarnessAdapter {
+  const execCmd = options.runCmd ?? runCommand;
+  const streamCmd = options.spawnStream ?? spawnStreamingCommand;
+
+  return {
+    id: "pi",
+    name: "Pi",
+
+    async detect() {
+      return options.binaryPath ?? findLocalBinary("pi");
+    },
+
+    async listModels(binaryPath, signal) {
+      const result = await execCmd(binaryPath, ["--list-models"], { timeoutMs: 10_000, signal });
+      if (result.exitCode !== 0) return [];
+      return parsePiModelsList(result.stdout);
+    },
+
+    async runTurn(binaryPath, request, emit) {
+      let sessionId = request.ephemeral ? undefined : (request.nativeSessionId ?? randomUUID());
+      if (sessionId) {
+        emit({ type: "session", sessionId });
+      }
+      const args = buildPiArgs(request, sessionId);
+      let streamedText = "";
+      let fallbackText: string | undefined;
+      let usage: HarnessUsage | undefined;
+      let streamError: string | undefined;
+
+      const handleEvent = (line: string) => {
+        if (!line.startsWith("{")) return;
+        let record: Record<string, unknown>;
+        try {
+          record = JSON.parse(line) as Record<string, unknown>;
+        } catch {
+          return;
+        }
+        const type = typeof record.type === "string" ? record.type : "";
+
+        if (
+          type === "session" &&
+          typeof record.id === "string" &&
+          record.id &&
+          !request.ephemeral
+        ) {
+          sessionId = record.id;
+          emit({ type: "session", sessionId });
+          return;
+        }
+
+        if (type === "message_update") {
+          const event =
+            record.assistantMessageEvent && typeof record.assistantMessageEvent === "object"
+              ? (record.assistantMessageEvent as Record<string, unknown>)
+              : undefined;
+          const eventType = typeof event?.type === "string" ? event.type : "";
+          const delta = typeof event?.delta === "string" ? event.delta : "";
+          if (eventType === "thinking_delta" && delta) {
+            emit({ type: "thinking_delta", delta });
+          } else if (eventType === "text_delta" && delta) {
+            streamedText += delta;
+            emit({ type: "text_delta", delta });
+          }
+          const u = parsePiUsage(record.usage);
+          if (u) {
+            usage = u;
+            emit({ type: "usage", usage: u });
+          }
+          return;
+        }
+
+        if (type === "tool_execution_start" || type === "tool_execution_end") {
+          const toolName =
+            typeof record.toolName === "string" && record.toolName ? record.toolName : "tool";
+          emit({
+            type: "tool_activity",
+            name: toolName,
+            status: type === "tool_execution_end" ? "end" : "start",
+          });
+          return;
+        }
+
+        if (
+          (type === "message_end" || type === "turn_end") &&
+          record.message &&
+          typeof record.message === "object"
+        ) {
+          const msg = record.message as Record<string, unknown>;
+          if (msg.role !== "assistant") return;
+          const u = parsePiUsage(msg.usage ?? record.usage);
+          if (u) {
+            usage = u;
+            emit({ type: "usage", usage: u });
+          }
+          if (msg.stopReason === "error") {
+            streamError =
+              typeof msg.errorMessage === "string" && msg.errorMessage
+                ? msg.errorMessage
+                : "Pi execution failed";
+            emit({ type: "error", message: streamError });
+            return;
+          }
+          if (Array.isArray(msg.content)) {
+            const texts = (msg.content as Array<Record<string, unknown>>)
+              .filter((block) => block?.type === "text" && typeof block.text === "string")
+              .map((block) => block.text as string);
+            if (texts.length > 0) fallbackText = texts.join("");
+          }
+        }
+      };
+
+      const outcome = await streamCmd(binaryPath, args, {
+        cwd: request.cwd,
+        signal: request.signal,
+        onLine: handleEvent,
+      });
+
+      if (request.signal?.aborted) throw new Error("Aborted");
+      if (streamError) throw new Error(streamError);
+      if (outcome.exitCode !== 0) {
+        throw new Error(outcome.stderr || `Pi CLI exited with code ${outcome.exitCode}`);
+      }
+      if (!streamedText && fallbackText) {
+        emit({ type: "text_delta", delta: fallbackText });
+      }
+      return {
+        finalText: streamedText || fallbackText,
+        nativeSessionId: sessionId,
+        usage,
+      };
+    },
+  };
+}

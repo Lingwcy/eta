@@ -1,0 +1,206 @@
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { createModels, type Context } from "@earendil-works/pi-ai";
+import { afterEach, describe, expect, it } from "vite-plus/test";
+import { ExternalHarnessRegistry } from "../src/registry.ts";
+import { ExternalHarnessSessionStore } from "../src/session-store.ts";
+import type { HarnessAdapter, HarnessRunRequest } from "../src/types.ts";
+
+const tempDirs: string[] = [];
+
+async function makeTempDir(): Promise<string> {
+  const dir = await mkdtemp(join(tmpdir(), "eta-harness-reg-"));
+  tempDirs.push(dir);
+  return dir;
+}
+
+afterEach(async () => {
+  while (tempDirs.length > 0) {
+    const dir = tempDirs.pop()!;
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+describe("ExternalHarnessSessionStore", () => {
+  it("persists bindings across reopen and treats special keys as own data", async () => {
+    const dir = await makeTempDir();
+    const store1 = new ExternalHarnessSessionStore(dir);
+
+    expect(await store1.get("constructor", "antigravity")).toBeUndefined();
+    expect(await store1.get("__proto__", "codex")).toBeUndefined();
+
+    await store1.set("constructor", "antigravity", "native-1");
+    await store1.set("__proto__", "codex", "native-2");
+
+    const store2 = new ExternalHarnessSessionStore(dir);
+    expect(await store2.get("constructor", "antigravity")).toBe("native-1");
+    expect(await store2.get("__proto__", "codex")).toBe("native-2");
+    expect(await store2.get("toString", "pi")).toBeUndefined();
+  });
+});
+
+describe("ExternalHarnessRegistry", () => {
+  it("isolates discovery failures and exposes detected harnesses as pi-ai providers", async () => {
+    const dir = await makeTempDir();
+    const calls: HarnessRunRequest[] = [];
+
+    const workingAdapter: HarnessAdapter = {
+      id: "antigravity",
+      name: "Antigravity",
+      detect: async () => "/usr/local/bin/agy",
+      listModels: async () => [
+        {
+          id: "gemini-4-neon-high",
+          name: "Gemini Neon (High)",
+          contextWindow: 200_000,
+          maxTokens: 32_768,
+          input: ["text", "image"],
+          reasoning: true,
+          thinkingLevels: ["low", "medium", "high"],
+        },
+      ],
+      runTurn: async (_bin, req, emit) => {
+        calls.push(req);
+        emit({ type: "session", sessionId: req.nativeSessionId ?? "agy-session-1" });
+        emit({ type: "thinking_delta", delta: "Analyzing..." });
+        emit({ type: "tool_activity", name: "shell", status: "start", summary: "git status" });
+        emit({ type: "text_delta", delta: `Echo: ${req.prompt}` });
+        emit({ type: "usage", usage: { input: 20, output: 8, cacheRead: 0, cacheWrite: 0 } });
+        return {
+          finalText: `Echo: ${req.prompt}`,
+          nativeSessionId: req.nativeSessionId ?? "agy-session-1",
+        };
+      },
+    };
+
+    const brokenAdapter: HarnessAdapter = {
+      id: "codex",
+      name: "Codex",
+      detect: async () => {
+        throw new Error("boom");
+      },
+      listModels: async () => [],
+      runTurn: async () => ({}),
+    };
+
+    const missingAdapter: HarnessAdapter = {
+      id: "pi",
+      name: "Pi",
+      detect: async () => undefined,
+      listModels: async () => [],
+      runTurn: async () => ({}),
+    };
+
+    const registry = new ExternalHarnessRegistry({
+      dataRoot: dir,
+      adapters: [workingAdapter, brokenAdapter, missingAdapter],
+    });
+
+    const detected = await registry.discover();
+    expect(detected.map((item) => item.id)).toEqual(["antigravity"]);
+
+    const models = createModels();
+    for (const provider of registry.createProviders()) {
+      models.setProvider(provider);
+    }
+
+    const available = await models.getAvailable("antigravity");
+    expect(available).toHaveLength(1);
+    const model = available[0]!;
+
+    const unregister = registry.registerThread("thread-1", {
+      cwd: "/tmp/project-a",
+      getSandboxMode: async () => "workspace-write",
+    });
+
+    // Turn 1: mid-thread handoff (thread already has prior turns before switching to Antigravity).
+    const handoffContext: Context = {
+      messages: [
+        { role: "user", content: "Earlier question", timestamp: 1 },
+        {
+          role: "assistant",
+          content: [{ type: "text", text: "Earlier answer" }],
+          api: "anthropic-messages",
+          provider: "anthropic",
+          model: "claude-sonnet-4-5",
+          usage: {
+            input: 0,
+            output: 0,
+            cacheRead: 0,
+            cacheWrite: 0,
+            totalTokens: 0,
+            cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+          },
+          stopReason: "stop",
+          timestamp: 2,
+        },
+        { role: "user", content: "Continue in Antigravity", timestamp: 3 },
+      ],
+    };
+
+    const turn1 = await models.completeSimple(model, handoffContext, {
+      headers: { "x-opencode-session": "thread-1" },
+      reasoning: "high",
+    });
+
+    expect(turn1.stopReason).toBe("stop");
+    expect(turn1.usage.totalTokens).toBe(28);
+    expect(calls[0]?.cwd).toBe("/tmp/project-a");
+    expect(calls[0]?.sandboxMode).toBe("workspace-write");
+    expect(calls[0]?.nativeSessionId).toBeUndefined();
+    expect(calls[0]?.prompt).toContain("Earlier question");
+    expect(calls[0]?.prompt).toContain("Continue in Antigravity");
+
+    // Turn 2: resumes persisted native session ID and sends only the latest user prompt.
+    const turn2 = await models.completeSimple(
+      model,
+      {
+        messages: [
+          ...handoffContext.messages,
+          turn1,
+          { role: "user", content: "Follow up", timestamp: 4 },
+        ],
+      },
+      { headers: { "x-opencode-session": "thread-1" } },
+    );
+
+    expect(turn2.stopReason).toBe("stop");
+    expect(calls[1]?.nativeSessionId).toBe("agy-session-1");
+    expect(calls[1]?.prompt).toBe("Follow up");
+
+    // Ephemeral title generation does NOT reuse or overwrite the thread's native session.
+    const titleTurn = await models.completeSimple(
+      model,
+      {
+        systemPrompt: "Generate a short title.",
+        messages: [{ role: "user", content: "Earlier question", timestamp: 5 }],
+      },
+      {
+        headers: { "x-opencode-session": "thread-1" },
+        sessionId: "thread-1:title",
+        cacheRetention: "none",
+      },
+    );
+
+    expect(titleTurn.stopReason).toBe("stop");
+    expect(calls[2]?.ephemeral).toBe(true);
+    expect(calls[2]?.sandboxMode).toBe("read-only");
+    expect(calls[2]?.nativeSessionId).toBeUndefined();
+
+    // Owner-checked unregister does not delete a newer registration.
+    const unregisterReplacement = registry.registerThread("thread-1", {
+      cwd: "/tmp/project-b",
+      getSandboxMode: async () => "read-only",
+    });
+    unregister();
+
+    await models.completeSimple(
+      model,
+      { messages: [{ role: "user", content: "After stale unregister", timestamp: 6 }] },
+      { headers: { "x-opencode-session": "thread-1" } },
+    );
+    expect(calls[3]?.cwd).toBe("/tmp/project-b");
+    unregisterReplacement();
+  });
+});

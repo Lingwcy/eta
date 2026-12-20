@@ -1,5 +1,16 @@
-import { expect, test } from "vite-plus/test";
-import { modelPickerProviders, visiblePickerModels } from "./model-picker-options";
+// @vitest-environment jsdom
+import { act, createElement } from "react";
+import { createRoot } from "react-dom/client";
+import { expect, test, vi } from "vite-plus/test";
+import { i18n } from "@/i18n";
+import { ModelPicker } from "./model-picker";
+import {
+  ETA_HARNESS_CATEGORY_ID,
+  modelPickerCategoryForProvider,
+  modelPickerProviderName,
+  modelPickerProviders,
+  visiblePickerModels,
+} from "./model-picker-options";
 import type { InputModel } from "./types";
 
 const models = [
@@ -7,47 +18,160 @@ const models = [
   { id: "shared", name: "GPT Mini", provider: "github-copilot", thinkingLevels: ["off", "high"] },
   { id: "haiku", name: "Claude Haiku", provider: "github-copilot", thinkingLevels: ["off"] },
   { id: "custom", name: "Local model", provider: "custom", thinkingLevels: ["off"] },
+  {
+    id: "gemini-4-neon-high",
+    name: "Gemini Neon (High)",
+    provider: "antigravity",
+    thinkingLevels: ["off", "high"],
+  },
+  { id: "gpt-5.4", name: "GPT-5.4", provider: "codex", thinkingLevels: ["off", "high"] },
+  {
+    id: "anthropic/claude-sonnet-4-5",
+    name: "claude-sonnet-4-5 (anthropic)",
+    provider: "pi",
+    thinkingLevels: ["off", "medium"],
+  },
 ] satisfies InputModel[];
+
 const providers = [
   { id: "openai", name: "OpenAI" },
   { id: "github-copilot", name: "GitHub Copilot" },
   { id: "anthropic", name: "Anthropic" },
 ];
 
-test("provider rail groups available models and retains providers without known artwork", () => {
+test("consolidates Eta providers under Eta and separates detected native harnesses", () => {
   expect(modelPickerProviders(models, providers)).toEqual([
-    { id: "openai", name: "OpenAI" },
-    { id: "github-copilot", name: "GitHub Copilot" },
-    { id: "custom", name: "custom" },
+    { id: ETA_HARNESS_CATEGORY_ID, name: "Eta" },
+    { id: "antigravity", name: "Antigravity" },
+    { id: "codex", name: "Codex" },
+    { id: "pi", name: "Pi" },
   ]);
-  expect(visiblePickerModels(models, providers, "github-copilot", "")).toEqual(models.slice(1, 3));
+  expect(modelPickerCategoryForProvider("openai")).toBe(ETA_HARNESS_CATEGORY_ID);
+  expect(modelPickerCategoryForProvider("magpie")).toBe(ETA_HARNESS_CATEGORY_ID);
+  expect(modelPickerCategoryForProvider("antigravity")).toBe("antigravity");
+
+  expect(visiblePickerModels(models, providers, ETA_HARNESS_CATEGORY_ID, "")).toEqual(
+    models.slice(0, 4),
+  );
+  expect(visiblePickerModels(models, providers, "antigravity", "")).toEqual([models[4]]);
+  expect(visiblePickerModels(models, providers, "codex", "")).toEqual([models[5]]);
+  expect(visiblePickerModels(models, providers, "pi", "")).toEqual([models[6]]);
   expect(visiblePickerModels(models, providers, null, "")).toEqual(models);
 });
 
-test("dynamic Magpie models have a searchable group without changing provider identity", () => {
+test("omits Eta category when only external harnesses are detected and hides undetected harnesses", () => {
+  const onlyAgy: InputModel[] = [models[4]!];
+  expect(modelPickerProviders(onlyAgy, [])).toEqual([{ id: "antigravity", name: "Antigravity" }]);
+
+  const onlyBuiltins = models.slice(0, 4);
+  expect(modelPickerProviders(onlyBuiltins, providers)).toEqual([
+    { id: ETA_HARNESS_CATEGORY_ID, name: "Eta" },
+  ]);
+});
+
+test("dynamic Magpie models live under Eta while keeping Magpie searchable and labeled", () => {
   const magpieModels: InputModel[] = [
     { id: "shared", name: "Shared", provider: "magpie", thinkingLevels: ["off"] },
     { id: "shared", name: "Shared", provider: "custom", thinkingLevels: ["off"] },
   ];
-  const groups = modelPickerProviders(magpieModels, []);
-  expect(groups).toEqual([
-    { id: "magpie", name: "Magpie" },
-    { id: "custom", name: "custom" },
+  expect(modelPickerProviders(magpieModels, [])).toEqual([
+    { id: ETA_HARNESS_CATEGORY_ID, name: "Eta" },
   ]);
-  expect(visiblePickerModels(magpieModels, groups, "magpie", "")).toEqual([magpieModels[0]]);
-  expect(visiblePickerModels(magpieModels, groups, "custom", "Magpie")).toEqual([magpieModels[0]]);
-  expect(modelPickerProviders(magpieModels, [{ id: "magpie", name: "Custom name" }])[0]).toEqual({
-    id: "magpie",
-    name: "Custom name",
-  });
+  expect(modelPickerProviderName("magpie", [])).toBe("Magpie");
+  expect(modelPickerProviderName("magpie", [{ id: "magpie", name: "Custom name" }])).toBe(
+    "Custom name",
+  );
+  expect(visiblePickerModels(magpieModels, [], ETA_HARNESS_CATEGORY_ID, "Magpie")).toEqual([
+    magpieModels[0],
+  ]);
 });
 
-test("search spans providers and clearing it restores the active provider", () => {
-  expect(visiblePickerModels(models, providers, "openai", "  gPt  ")).toEqual(models.slice(0, 2));
-  expect(visiblePickerModels(models, providers, "openai", "GitHub Copilot")).toEqual(
+test("search spans Eta and external harnesses and clearing restores the active category", () => {
+  expect(visiblePickerModels(models, providers, "antigravity", "  gPt  ")).toEqual([
+    models[0],
+    models[1],
+    models[5],
+  ]);
+  expect(visiblePickerModels(models, providers, "codex", "GitHub Copilot")).toEqual(
     models.slice(1, 3),
   );
-  expect(visiblePickerModels(models, providers, "openai", "Haiku")).toEqual([models[2]]);
-  expect(visiblePickerModels(models, providers, "openai", "   ")).toEqual([models[0]]);
+  expect(visiblePickerModels(models, providers, ETA_HARNESS_CATEGORY_ID, "Antigravity")).toEqual([
+    models[4],
+  ]);
+  expect(visiblePickerModels(models, providers, "antigravity", "   ")).toEqual([models[4]]);
   expect(visiblePickerModels(models, providers, null, "missing")).toEqual([]);
+});
+
+test("ModelPicker popup switches between Eta and detected external harnesses", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    },
+  );
+  Object.defineProperty(HTMLElement.prototype, "getAnimations", {
+    configurable: true,
+    value: () => [],
+  });
+  await i18n.changeLanguage("en");
+
+  const onChange = vi.fn();
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  try {
+    await act(async () => {
+      root.render(
+        createElement(ModelPicker, {
+          model: models[0],
+          models,
+          providers,
+          disabled: false,
+          onChange,
+        }),
+      );
+    });
+
+    await act(async () => {
+      container
+        .querySelector<HTMLButtonElement>(
+          `[aria-label="${i18n.t("chat:modelPicker.chooseAModelAndThinkingLevel")}"]`,
+        )!
+        .click();
+    });
+
+    // Rail contains All models + Eta + Antigravity + Codex + Pi (not OpenAI / GitHub Copilot).
+    const navButtons = [
+      ...document.querySelectorAll<HTMLButtonElement>("nav[aria-label] button[aria-label]"),
+    ].map((btn) => btn.getAttribute("aria-label"));
+    expect(navButtons).toEqual(["All models", "Eta", "Antigravity", "Codex", "Pi"]);
+
+    // Inside Eta, rows still retain their original provider label (e.g. OpenAI, GitHub Copilot).
+    expect(document.body.textContent).toContain("OpenAI");
+    expect(document.body.textContent).toContain("GitHub Copilot");
+    expect(document.body.textContent).not.toContain("Gemini Neon (High)");
+
+    // Switching to Antigravity filters exclusively to Antigravity models and allows selection.
+    await act(async () => {
+      document.querySelector<HTMLButtonElement>('nav button[aria-label="Antigravity"]')!.click();
+    });
+    expect(document.body.textContent).toContain("Gemini Neon (High)");
+    expect(document.body.textContent).not.toContain("Claude Haiku");
+
+    await act(async () => {
+      document
+        .querySelector<HTMLButtonElement>('[aria-pressed][title="antigravity/gemini-4-neon-high"]')!
+        .click();
+    });
+    expect(onChange).toHaveBeenCalledWith(models[4], "off");
+  } finally {
+    await act(async () => root.unmount());
+    document.body.replaceChildren();
+    delete (HTMLElement.prototype as Partial<HTMLElement>).getAnimations;
+    vi.unstubAllGlobals();
+    await i18n.changeLanguage("zh-CN");
+  }
 });

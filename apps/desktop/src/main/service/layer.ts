@@ -10,6 +10,7 @@ import { SkillsService } from "./skills/index.ts";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import type { CoreEnvironment } from "@eta/core/service/environment";
+import { ExternalHarnessRegistry } from "@eta/harness";
 
 /** Desktop supplies its environment and preferences to the shared runtime graph. */
 export function desktopServices(
@@ -19,6 +20,7 @@ export function desktopServices(
   skillLayer = SkillsService.layer,
   computer?: CoreEnvironment["computer"],
   compute?: CoreEnvironment["compute"],
+  harnesses: ExternalHarnessRegistry = new ExternalHarnessRegistry({ dataRoot }),
 ) {
   const worker =
     typeof __dirname === "string"
@@ -30,6 +32,7 @@ export function desktopServices(
         userAgent: "eta-desktop",
         computer,
         compute,
+        harnesses,
         shutdown: "abortForeground",
         sandboxWorkerPath: worker && existsSync(worker) ? worker : undefined,
         codemodeAssets:

@@ -39,6 +39,11 @@ jobs:
           vp run --no-cache @eta/compute#build
           vp run @eta/compute#typecheck
           vp run @eta/compute#test
+      - name: Verify harness package
+        run: |
+          vp run --no-cache @eta/harness#build
+          vp run @eta/harness#typecheck
+          vp run @eta/harness#test
       - name: Verify Core
         run: |
           vp run --no-cache @eta/core#typecheck
