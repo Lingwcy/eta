@@ -1291,7 +1291,7 @@ test("the bell shows cross-project input priority and opening a row preserves th
     [...document.querySelectorAll<HTMLButtonElement>('nav[aria-label="主导航"] button')].map(
       (button) => button.getAttribute("aria-label"),
     ),
-  ).toEqual(["项目与会话", "定时任务", "计算", "设置 / 模型与认证"]);
+  ).toEqual(["项目与会话", "定时任务", "计算", "插件", "设置 / 模型与认证"]);
   await act(async () =>
     document.querySelector<HTMLButtonElement>('[aria-label="最近聊天"]')!.click(),
   );
