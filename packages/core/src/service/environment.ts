@@ -19,6 +19,10 @@ export interface CoreEnvironment {
   readonly compute?: {
     manager: ComputeManager;
   };
+  readonly plugins?: {
+    extensions: () => readonly Extension[] | Promise<readonly Extension[]>;
+    subscribe: (listener: () => void) => () => void;
+  };
   readonly harnesses?: ExternalHarnessRegistry;
   readonly github?: GitHubAdapter;
   readonly userAgent: string;
@@ -53,6 +57,7 @@ export class CoreEnvironmentService extends Context.Service<
       github: options.github,
       computer: options.computer,
       compute: options.compute,
+      plugins: options.plugins,
       harnesses: options.harnesses,
       shutdown: options.shutdown ?? "preserve",
       allowedSandboxModes: options.allowedSandboxModes ?? sandboxModes,

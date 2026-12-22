@@ -5,6 +5,8 @@ export default {
   "desktopTabs.newTab": "New tab",
   "tabPresentations.settings": "Settings",
   "tabPresentations.compute": "Compute",
+  "tabPresentations.plugins": "Plugins",
+  "tabPresentations.managePlugins": "Enable or disable optional Eta plugins on demand.",
   "tabPresentations.manageComputeAccountsAndInstances":
     "Connect compute accounts, monitor CU balance, and manage active runtimes.",
   "tabPresentations.manageAccountsApiKeysToolsAndImage":
@@ -52,6 +54,7 @@ export default {
   "navigationRail.projectsAndChats": "Projects and chats",
   "navigationRail.scheduledTasks": "Scheduled tasks",
   "navigationRail.compute": "Compute",
+  "navigationRail.plugins": "Plugins",
   "navigationRail.settingsUpdateReadyToInstall": "Settings / Update ready to install",
   "navigationRail.settingsModelsAndAuthentication": "Settings / Models and authentication",
   "projectGroup.newChat": "New chat",
@@ -93,6 +96,7 @@ export default {
   "desktopPanels.settingsAreNotLoadedYet": "Settings are not loaded yet",
   "desktopPanels.openingSettings": "Opening Settings…",
   "desktopPanels.openingCompute": "Opening Compute…",
+  "desktopPanels.openingPlugins": "Opening Plugins…",
   "desktopTabBar.goToThePreviousTab": "Go to the previous tab",
   "desktopTabBar.back": "Back",
   "desktopTabBar.goToTheNextTab": "Go to the next tab",

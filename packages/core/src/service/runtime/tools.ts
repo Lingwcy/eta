@@ -5,6 +5,7 @@ import { omitImages } from "../../images/content.ts";
 import type { RuntimeSettings } from "../../shared/runtime-settings.ts";
 import type { SkillCatalog } from "../../skills/types.ts";
 import type { createSubagentsExtension } from "../../agent/extension/subagent/index.ts";
+import type { CoreEnvironment } from "../environment.ts";
 import { createSkillsExtension, SkillsDoc } from "../skills/extension.ts";
 import { InputsDoc, RecoveryDoc } from "../runs/inputs.ts";
 import { boundComputerImages } from "../../computer/images.ts";
@@ -17,6 +18,7 @@ export function createRuntimeTools({
   schedule,
   readSettings,
   skillCatalog,
+  plugins,
 }: {
   registry: Registry;
   storage: Storage;
@@ -25,10 +27,12 @@ export function createRuntimeTools({
   schedule: ReturnType<typeof import("../schedules/extension.ts").createScheduleExtension>["tool"];
   readSettings: () => Promise<RuntimeSettings>;
   skillCatalog: () => Promise<SkillCatalog>;
+  plugins?: CoreEnvironment["plugins"];
 }) {
   const codingTools = registry.snapshot().extension("coding-tools")!;
   const codemode = registry.snapshot().extension("codemode")!.tools![0]!;
   let computer: Extension | undefined;
+  const installedPlugins = new Set<string>();
   let skills = createSkillsExtension(
     { directories: [], skills: [], issues: [] },
     { defaultThinkingLevel: "off" },
@@ -105,6 +109,19 @@ export function createRuntimeTools({
       },
     );
     registry.install(skills.extension);
+    const activePlugins = plugins ? await plugins.extensions() : [];
+    const activePluginNames = new Set(activePlugins.map((ext) => ext.name));
+    for (const previousName of installedPlugins) {
+      if (!activePluginNames.has(previousName)) {
+        registry.install({ name: previousName, tools: [], sections: [] });
+        installedPlugins.delete(previousName);
+      }
+    }
+    for (const pluginExtension of activePlugins) {
+      registry.install(pluginExtension);
+      installedPlugins.add(pluginExtension.name);
+    }
+    const pluginTools = activePlugins.flatMap((ext) => ext.tools ?? []);
     if (harness()) {
       const root = await harness()!.conversation(ROOT_CONVERSATION_ID, BACKGROUND_CONTEXT);
       await root?.configure(
@@ -117,6 +134,7 @@ export function createRuntimeTools({
                   schedule,
                   ...(registry.snapshot().extension("computer")?.tools ?? []),
                   ...(registry.snapshot().extension("compute")?.tools ?? []),
+                  ...pluginTools,
                 ]
               : { remove: [subagents.updateTool] },
         },

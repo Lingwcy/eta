@@ -54,6 +54,7 @@ import type { SkillCatalog } from "@eta/core/skills/types";
 import type { SandboxMode } from "@eta/core/shared/sandbox";
 import type { MessageReference } from "./shared/i18n/messages.ts";
 import type { AppLocale } from "./shared/i18n/locales.ts";
+import type { DesktopPluginHealthResult, DesktopPluginsSnapshot } from "./shared/plugins.ts";
 import type { ComputerPermission, ComputerStatus } from "./shared/computer.ts";
 import type {
   FileEditorOption,
@@ -246,6 +247,15 @@ export interface DesktopBridge extends AgentBridge {
   computeRunPlugin(input: RunComputePluginInput): Promise<ComputePluginRun>;
   computeSaveCustomPlugin(input: SaveCustomPluginInput): Promise<ComputeSnapshot>;
   computeRemoveCustomPlugin(pluginId: string): Promise<ComputeSnapshot>;
+  subscribePlugins(listener: () => void): () => void;
+  pluginsSnapshot(): Promise<DesktopPluginsSnapshot>;
+  pluginsRefresh(): Promise<DesktopPluginsSnapshot>;
+  pluginsSetEnabled(pluginId: string, enabled: boolean): Promise<DesktopPluginsSnapshot>;
+  pluginsSetupRuntime(pluginId: string): Promise<DesktopPluginsSnapshot>;
+  pluginsCancelSetup(pluginId: string): Promise<boolean>;
+  pluginsUninstall(pluginId: string): Promise<DesktopPluginsSnapshot>;
+  pluginsCheckHealth(pluginId: string): Promise<DesktopPluginHealthResult>;
+  pluginsOpenFolder(pluginId: string): Promise<void>;
   startLogin(provider: string, method: LoginMethod): Promise<LoginState>;
   loginState(id: string): Promise<LoginState>;
   answerLogin(id: string, promptId: string, value: string): Promise<void>;

@@ -1,0 +1,93 @@
+{
+  "name": "@eta-ext/mol-docking",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Optional Pi / Eta plugin for AI molecular docking and SCI publication-grade 3D/2D triptych visualization (Pixi native runtime, zero overhead when disabled).",
+  "keywords": [
+    "eta-plugin",
+    "molecular-docking",
+    "pi-package",
+    "prolif",
+    "pymol",
+    "rdkit"
+  ],
+  "type": "module",
+  "peerDependencies": {
+    "@earendil-works/pi-coding-agent": "*",
+    "typebox": "*"
+  },
+  "etaPlugin": {
+    "id": "mol-docking",
+    "name": "AI Molecular Docking & SCI Figures",
+    "nameZh": "AI 分子对接与 SCI 自动出图",
+    "publisher": "Eta Science",
+    "license": "MIT / Open-Source",
+    "icon": "molecule",
+    "description": "End-to-end ligand-protein molecular docking (AutoDock Vina + PoseBusters + P2Rank) and SCI publication-grade 3D/2D triptych visualization (Open-Source PyMOL + ProLIF + RDKit + Mol*).",
+    "descriptionZh": "从化合物与靶点名称出发，自动完成 PDB 选型清洗、AutoDock Vina 对接与 PoseBusters 校验，并生成 SCI 出版级 3D/2D 三联图、可交互 Mol* 3D 视图及可拖拽编辑 2D SVG。",
+    "category": "science",
+    "tags": [
+      "Molecular Docking",
+      "PyMOL",
+      "RDKit",
+      "ProLIF",
+      "SCI Figures"
+    ],
+    "entry": "./src/plugin.mjs",
+    "skills": [
+      "./skills"
+    ],
+    "samplePrompt": "Dock Quercetin with EGFR, visually inspect the binding pocket, and export a 300 DPI SCI triptych figure.",
+    "samplePromptZh": "帮我把槲皮素和 EGFR 做分子对接，检查一下结合口袋视角并导出 300 DPI SCI 三联图。",
+    "tools": [
+      {
+        "name": "mol_resolve_structures",
+        "label": "Resolve Molecular Structures",
+        "description": "Resolve ligands (CN/EN names, PubChem CID, SMILES, local SDF/MOL2/PDB) and targets (gene symbol, UniProt, PDB ID, local PDB/CIF) with automated X-ray Holo ranking and AlphaFold fallback."
+      },
+      {
+        "name": "mol_run_docking",
+        "label": "Run Molecular Docking",
+        "description": "Clean & protonate receptor with PDBFixer, detect binding pocket (Holo box or P2Rank ML), parameterize with Meeko, run AutoDock Vina, and filter poses via PoseBusters."
+      },
+      {
+        "name": "mol_analyze_interactions",
+        "label": "Analyze Protein-Ligand Interactions",
+        "description": "Extract atomic & aromatic-ring non-covalent interactions (H-bonds, hydrophobic, pi-stacking, pi-cation, salt bridges, halogen, van der Waals) via OpenMM topology + ProLIF."
+      },
+      {
+        "name": "mol_render_preview",
+        "label": "Render 3D/2D Triptych Preview",
+        "description": "Render headless Open-Source PyMOL 3D views (Viewpoint Entropy camera + foreground occlusion stripping + borderless residue labels) and Discovery Studio ball-and-stick 2D SVG."
+      },
+      {
+        "name": "mol_adjust_scene",
+        "label": "Adjust 3D/2D Scene",
+        "description": "Refine camera angles, translucent fade, palettes (sci_blue / sci_pink / sci_mint), 2D repulsion, or roll back to the highest-scoring Pre-QA frame."
+      },
+      {
+        "name": "mol_export_deliverables",
+        "label": "Export Publication Deliverables",
+        "description": "Export 300/500 DPI PNG, lossless PDF/SVG, editable PyMOL .pse, interactive Mol* 3D HTML, and drag-to-edit 2D HTML."
+      }
+    ],
+    "runtime": {
+      "kind": "pixi",
+      "manifest": "./pixi.toml",
+      "envDir": "./.pixi",
+      "postInstallTask": "post-install",
+      "extraDirs": [
+        "./.p2rank"
+      ],
+      "estimatedSize": "~2.5 GB"
+    }
+  },
+  "pi": {
+    "extensions": [
+      "./src/index.ts"
+    ],
+    "skills": [
+      "./skills"
+    ]
+  }
+}

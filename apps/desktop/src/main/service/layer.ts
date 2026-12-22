@@ -21,6 +21,7 @@ export function desktopServices(
   computer?: CoreEnvironment["computer"],
   compute?: CoreEnvironment["compute"],
   harnesses: ExternalHarnessRegistry = new ExternalHarnessRegistry({ dataRoot }),
+  plugins?: CoreEnvironment["plugins"],
 ) {
   const worker =
     typeof __dirname === "string"
@@ -32,6 +33,7 @@ export function desktopServices(
         userAgent: "eta-desktop",
         computer,
         compute,
+        plugins,
         harnesses,
         shutdown: "abortForeground",
         sandboxWorkerPath: worker && existsSync(worker) ? worker : undefined,

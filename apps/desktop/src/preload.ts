@@ -207,6 +207,22 @@ const bridge: DesktopBridge = {
     invoke("eta:command", { type: "compute-save-custom-plugin", input }),
   computeRemoveCustomPlugin: (pluginId) =>
     invoke("eta:command", { type: "compute-remove-custom-plugin", pluginId }),
+  subscribePlugins(listener) {
+    ipcRenderer.on("eta:plugins-changed", listener);
+    return () => ipcRenderer.removeListener("eta:plugins-changed", listener);
+  },
+  pluginsSnapshot: () => invoke("eta:command", { type: "plugins-snapshot" }),
+  pluginsRefresh: () => invoke("eta:command", { type: "plugins-refresh" }),
+  pluginsSetEnabled: (pluginId, enabled) =>
+    invoke("eta:command", { type: "plugins-set-enabled", pluginId, enabled }),
+  pluginsSetupRuntime: (pluginId) =>
+    invoke("eta:command", { type: "plugins-setup-runtime", pluginId }),
+  pluginsCancelSetup: (pluginId) =>
+    invoke("eta:command", { type: "plugins-cancel-setup", pluginId }),
+  pluginsUninstall: (pluginId) => invoke("eta:command", { type: "plugins-uninstall", pluginId }),
+  pluginsCheckHealth: (pluginId) =>
+    invoke("eta:command", { type: "plugins-check-health", pluginId }),
+  pluginsOpenFolder: (pluginId) => invoke("eta:command", { type: "plugins-open-folder", pluginId }),
   subscriptionQuota: (providerId, connectionId, refresh = false) =>
     invoke("eta:command", { type: "subscription-quota", providerId, connectionId, refresh }),
   startLogin: (provider, method) =>
