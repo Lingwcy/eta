@@ -33,6 +33,18 @@ const Method = Schema.Literals(["oauth", "api_key"]);
 const DiffScope = Schema.Literals(["all", "staged", "unstaged"]);
 const Command = Schema.Union([
   Schema.Struct({ type: Schema.Literal("schedule-snapshot") }),
+  Schema.Struct({ type: Schema.Literal("plugins-snapshot") }),
+  Schema.Struct({ type: Schema.Literal("plugins-refresh") }),
+  Schema.Struct({
+    type: Schema.Literal("plugins-set-enabled"),
+    pluginId: Id,
+    enabled: Schema.Boolean,
+  }),
+  Schema.Struct({ type: Schema.Literal("plugins-setup-runtime"), pluginId: Id }),
+  Schema.Struct({ type: Schema.Literal("plugins-cancel-setup"), pluginId: Id }),
+  Schema.Struct({ type: Schema.Literal("plugins-uninstall"), pluginId: Id }),
+  Schema.Struct({ type: Schema.Literal("plugins-check-health"), pluginId: Id }),
+  Schema.Struct({ type: Schema.Literal("plugins-open-folder"), pluginId: Id }),
   ...ComputeCommandSchemas,
   Schema.Struct({ type: Schema.Literal("schedule-write"), input: ScheduleWriteInputSchema }),
   Schema.Struct({ type: Schema.Literal("schedule-propose"), input: ScheduleProposeInputSchema }),
@@ -264,6 +276,22 @@ export async function dispatchCommand(application: DesktopApplication, raw: unkn
   switch (command.type) {
     case "schedule-snapshot":
       return application.scheduleSnapshot();
+    case "plugins-snapshot":
+      return application.pluginsSnapshot();
+    case "plugins-refresh":
+      return application.pluginsRefresh();
+    case "plugins-set-enabled":
+      return application.pluginsSetEnabled(command.pluginId, command.enabled);
+    case "plugins-setup-runtime":
+      return application.pluginsSetupRuntime(command.pluginId);
+    case "plugins-cancel-setup":
+      return application.pluginsCancelSetup(command.pluginId);
+    case "plugins-uninstall":
+      return application.pluginsUninstall(command.pluginId);
+    case "plugins-check-health":
+      return application.pluginsCheckHealth(command.pluginId);
+    case "plugins-open-folder":
+      return application.pluginsOpenFolder(command.pluginId);
     case "schedule-write":
       return application.writeSchedule(command.input);
     case "schedule-propose":

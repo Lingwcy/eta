@@ -126,6 +126,7 @@ export class RuntimeRegistryService extends Context.Service<
         let unregisterHarnessThread: (() => void) | undefined;
         let settingsDelivery = Promise.resolve();
         let unsubscribeSettings: (() => void) | undefined;
+        let unsubscribePlugins: (() => void) | undefined;
         let environmentScope = { active: true, retiring: 0 };
         const adoptEnvironment = async (env: ExecutionEnv, scope: typeof environmentScope) => {
           if (runtimeRecord?.disposed || !scope.active) {
@@ -255,6 +256,7 @@ export class RuntimeRegistryService extends Context.Service<
             schedule: scheduled.tool,
             readSettings: () => Effect.runPromise(preferences.read),
             skillCatalog: () => Effect.runPromise(skillsService.catalog(ref.metadata.cwd)),
+            plugins: environment.plugins,
           });
           const refreshTools = tools.refresh;
           await refreshTools();
@@ -526,6 +528,19 @@ export class RuntimeRegistryService extends Context.Service<
                 }
               });
           });
+          unsubscribePlugins = environment.plugins?.subscribe(() => {
+            settingsDelivery = settingsDelivery
+              .then(async () => {
+                if (record.disposed) return;
+                await refreshTools();
+              })
+              .catch((error: unknown) => {
+                if (!record.disposed) {
+                  record.error = error instanceof Error ? error.message : "无法应用插件变更";
+                  for (const notify of record.changes) notify();
+                }
+              });
+          });
           const subagentWatch = await harness.watchDoc(SubagentsDoc, BACKGROUND_CONTEXT);
           subagentWatch?.start(async () => {
             for (const notify of record.changes) notify();
@@ -540,6 +555,7 @@ export class RuntimeRegistryService extends Context.Service<
             await closeAll([
               () => computer?.close(),
               () => unsubscribeSettings?.(),
+              () => unsubscribePlugins?.(),
               () => settingsDelivery,
               () => subagentWatch?.stop(),
               () => approvalWatch?.stop(),
@@ -570,6 +586,7 @@ export class RuntimeRegistryService extends Context.Service<
           await closeAll(
             [
               () => unsubscribeSettings?.(),
+              () => unsubscribePlugins?.(),
               () => settingsDelivery,
               () => computer?.close(),
               () =>

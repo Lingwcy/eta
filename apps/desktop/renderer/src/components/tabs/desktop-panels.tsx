@@ -22,6 +22,11 @@ const DesktopCompute = lazy(() =>
     default: module.DesktopCompute,
   })),
 );
+const DesktopPlugins = lazy(() =>
+  import("@/components/plugins/desktop-plugins").then((module) => ({
+    default: module.DesktopPlugins,
+  })),
+);
 
 /** Keep inactive pages mounted so each composer and web page retains its own state. */
 export function DesktopPanels({ shell }: { shell: DesktopShell }) {
@@ -63,8 +68,20 @@ export function DesktopPanels({ shell }: { shell: DesktopShell }) {
                     active={active}
                     inspectorOpen={shell.inspectorOpen}
                     onSchedules={shell.showSchedules}
+                    onPlugins={() => tabs.openPlugins()}
                     onSettings={(category) => tabs.openSettings(category)}
                     onOpenBrowserUrl={(url) => tabs.newBrowser(url)}
+                    onClose={() => tabs.close(tab.id)}
+                  />
+                </Suspense>
+              ) : tab.kind === "plugins" ? (
+                <Suspense fallback={<PluginsLoading />}>
+                  <DesktopPlugins
+                    active={active}
+                    inspectorOpen={shell.inspectorOpen}
+                    onSchedules={shell.showSchedules}
+                    onCompute={() => tabs.openCompute()}
+                    onSettings={(category) => tabs.openSettings(category)}
                     onClose={() => tabs.close(tab.id)}
                   />
                 </Suspense>
@@ -79,6 +96,7 @@ export function DesktopPanels({ shell }: { shell: DesktopShell }) {
                       library={shell.desktop.library}
                       onSchedules={shell.showSchedules}
                       onCompute={() => tabs.openCompute()}
+                      onPlugins={() => tabs.openPlugins()}
                       busy={shell.desktop.busy}
                       act={shell.desktop.act}
                       error={shell.desktop.error}
@@ -133,6 +151,7 @@ function ConversationWorkspace({ shell }: { shell: DesktopShell }) {
             onNew={() => tabs.newConversation()}
             onChoose={shell.chooseProject}
             onCompute={() => tabs.openCompute()}
+            onPlugins={() => tabs.openPlugins()}
             onSettings={() => tabs.openSettings()}
             onSkills={() => tabs.openSettings("skills")}
             onSelect={shell.selectThread}
@@ -234,6 +253,19 @@ function ComputeLoading() {
     >
       <Spinner size="sm" />
       <span>{t("navigation:desktopPanels.openingCompute")}</span>
+    </div>
+  );
+}
+
+function PluginsLoading() {
+  useTranslation();
+  return (
+    <div
+      role="status"
+      className="flex flex-1 items-center justify-center gap-2 text-sm text-muted transition-opacity duration-(--eta-duration-panel) starting:opacity-0 motion-reduce:duration-(--eta-duration-fast)"
+    >
+      <Spinner size="sm" />
+      <span>{t("navigation:desktopPanels.openingPlugins")}</span>
     </div>
   );
 }

@@ -35,6 +35,7 @@ interface Props {
   active?: boolean;
   inspectorOpen?: boolean;
   onSchedules?: () => void;
+  onPlugins?: () => void;
   onSettings: (category?: string) => void;
   onOpenBrowserUrl: (url: string) => void;
   onClose: () => void;
@@ -44,6 +45,7 @@ export function DesktopCompute({
   active = true,
   inspectorOpen,
   onSchedules,
+  onPlugins,
   onSettings,
   onOpenBrowserUrl,
   onClose,
@@ -183,6 +185,7 @@ export function DesktopCompute({
           <NavigationRail
             computeActive
             onSchedules={onSchedules}
+            onPlugins={onPlugins}
             onHome={onClose}
             onSettings={onSettings}
           />

@@ -1,0 +1,8 @@
+.pixi/
+.p2rank/
+.DS_Store
+__pycache__/
+*.pyc
+jobs/
+*.egg-info/
+node_modules/

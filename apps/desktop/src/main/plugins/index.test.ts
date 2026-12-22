@@ -1,0 +1,220 @@
+import { existsSync } from "node:fs";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { afterEach, describe, expect, test } from "vite-plus/test";
+import { createRegistry } from "@eta/agent";
+import { DesktopPluginManager } from "./index.ts";
+
+const repoRoot = resolve(import.meta.dirname, "../../../../..");
+const tempDirs: string[] = [];
+
+async function makeTempDir(prefix = "eta-plugins-test-") {
+  const dir = await mkdtemp(join(tmpdir(), prefix));
+  tempDirs.push(dir);
+  return dir;
+}
+
+async function createFakePlugin(parentDir: string, id: string) {
+  const pluginDir = join(parentDir, id);
+  await mkdir(join(pluginDir, "src"), { recursive: true });
+  await mkdir(join(pluginDir, ".pixi"), { recursive: true });
+  await mkdir(join(pluginDir, ".p2rank"), { recursive: true });
+  await writeFile(join(pluginDir, "pixi.toml"), '[workspace]\nname = "demo"\n');
+  await writeFile(join(pluginDir, ".pixi", "marker"), "ok");
+  await writeFile(join(pluginDir, ".p2rank", "marker"), "ok");
+  await writeFile(
+    join(pluginDir, "src", "plugin.mjs"),
+    `export default function register(api) {
+  api.registerTool({
+    name: "${id.replaceAll("-", "_")}_ping",
+    label: "Ping",
+    description: "Demo tool",
+    parameters: { type: "object", properties: {} },
+    async execute() {
+      return { content: [{ type: "text", text: "pong" }], details: { ok: true } };
+    },
+  });
+}
+`,
+  );
+  await writeFile(
+    join(pluginDir, "package.json"),
+    JSON.stringify(
+      {
+        name: id,
+        version: "0.1.0",
+        description: "Fake plugin",
+        etaPlugin: {
+          id,
+          name: "Demo Plugin",
+          entry: "./src/plugin.mjs",
+          runtime: {
+            kind: "pixi",
+            manifest: "pixi.toml",
+            estimatedSize: "~10 MB",
+            extraDirs: [".p2rank"],
+          },
+        },
+      },
+      null,
+      2,
+    ),
+  );
+  return pluginDir;
+}
+
+afterEach(async () => {
+  while (tempDirs.length) {
+    const dir = tempDirs.pop()!;
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+describe("DesktopPluginManager", () => {
+  test("discovers local plugins disabled by default with zero active tools", async () => {
+    const dataRoot = await makeTempDir();
+    const manager = new DesktopPluginManager({ root: repoRoot, dataRoot });
+
+    const snap = await manager.snapshot();
+    const mol = snap.plugins.find((p) => p.id === "mol-docking");
+    expect(mol).toBeDefined();
+    expect(mol?.enabled).toBe(false);
+    expect(mol?.status).toBe("disabled");
+    expect(mol?.tools).toEqual([]);
+    expect(mol?.declaredTools.length).toBe(6);
+    expect(mol?.publisher).toBe("Eta Science");
+    expect(mol?.icon).toBe("molecule");
+    expect(mol?.readmeZh).toContain("SCI 出版级 3D/2D 三联图");
+    expect(await manager.activeExtensions()).toEqual([]);
+    expect(manager.enabledPiExtensionPaths()).toEqual([]);
+  });
+
+  test("enabling loads tools + skill section, persists across reopen, and disabling unloads cleanly", async () => {
+    const dataRoot = await makeTempDir();
+    const manager = new DesktopPluginManager({ root: repoRoot, dataRoot });
+    let notifications = 0;
+    const unsubscribe = manager.subscribe(() => {
+      notifications++;
+    });
+
+    const enabledSnap = await manager.setEnabled("mol-docking", true);
+    const molEnabled = enabledSnap.plugins.find((p) => p.id === "mol-docking");
+    expect(molEnabled?.enabled).toBe(true);
+    expect(molEnabled?.status).toBe("enabled");
+    expect(molEnabled?.tools.map((t) => t.name)).toContain("mol_resolve_structures");
+    expect(molEnabled?.tools.map((t) => t.name)).toContain("mol_export_deliverables");
+    expect(notifications).toBe(1);
+
+    const active = await manager.activeExtensions();
+    expect(active).toHaveLength(1);
+    expect(active[0]?.name).toBe("plugin:mol-docking");
+    expect(active[0]?.tools?.length).toBe(6);
+    expect(active[0]?.sections?.length).toBe(1);
+    expect(manager.enabledPiExtensionPaths()).toHaveLength(1);
+
+    // Must install cleanly into a real @eta/agent Registry (validates section keys & unique tool names)
+    const registry = createRegistry();
+    expect(() => registry.install(active[0]!)).not.toThrow();
+    const registeredTools = registry
+      .snapshot()
+      .tools()
+      .map((entry) => entry.tool);
+    expect(registeredTools.map((tool) => tool.name)).toContain("mol_resolve_structures");
+    // Every adapted tool declares structuredOutputSchema so codemode resolves structured JS objects instead of failing
+    for (const tool of registeredTools) {
+      expect(tool.structuredOutputSchema).toBeDefined();
+    }
+    expect(
+      registry
+        .snapshot()
+        .sections()
+        .map((entry) => entry.section.key),
+    ).toEqual(["plugin-mol-docking"]);
+
+    // Reopen fresh manager against same dataRoot: enabled state persists
+    const reopened = new DesktopPluginManager({ root: repoRoot, dataRoot });
+    const reopenedSnap = await reopened.snapshot();
+    expect(reopenedSnap.plugins.find((p) => p.id === "mol-docking")?.enabled).toBe(true);
+    expect((await reopened.activeExtensions()).length).toBe(1);
+
+    // Disable cleanly returns to zero active tools
+    const disabledSnap = await reopened.setEnabled("mol-docking", false);
+    expect(disabledSnap.plugins.find((p) => p.id === "mol-docking")?.enabled).toBe(false);
+    expect(await reopened.activeExtensions()).toEqual([]);
+    expect(reopened.enabledPiExtensionPaths()).toEqual([]);
+
+    unsubscribe();
+  });
+
+  test("rejects unknown and prototype-property plugin ids safely", async () => {
+    const dataRoot = await makeTempDir();
+    const manager = new DesktopPluginManager({ root: repoRoot, dataRoot });
+    await expect(manager.setEnabled("constructor", true)).rejects.toThrow(/Unknown plugin/);
+    await expect(manager.setEnabled("__proto__", true)).rejects.toThrow(/Unknown plugin/);
+    await expect(manager.uninstall("constructor")).rejects.toThrow(/Unknown plugin/);
+    expect(manager.cancelSetup("mol-docking")).toBe(false);
+  });
+
+  test("uninstall disables a bundled plugin, removes runtime & extraDirs, and keeps package discoverable", async () => {
+    const dataRoot = await makeTempDir();
+    const fakeRoot = await makeTempDir("eta-bundled-root-");
+    const extDir = join(fakeRoot, "extensions");
+    await mkdir(extDir, { recursive: true });
+    const pluginDir = await createFakePlugin(extDir, "bundled-demo");
+
+    // Also populate writable dataRoot/plugin-runtimes/<id> to verify both locations are cleaned
+    const dataRuntimeDir = join(dataRoot, "plugin-runtimes", "bundled-demo");
+    await mkdir(join(dataRuntimeDir, ".pixi"), { recursive: true });
+    await writeFile(join(dataRuntimeDir, ".pixi", "marker"), "ok");
+
+    const manager = new DesktopPluginManager({ root: fakeRoot, dataRoot });
+    await manager.setEnabled("bundled-demo", true);
+    expect((await manager.activeExtensions()).length).toBe(1);
+
+    const before = (await manager.snapshot()).plugins.find((p) => p.id === "bundled-demo");
+    expect(before?.enabled).toBe(true);
+    expect(before?.canUninstall).toBe(true);
+    expect(before?.removablePackage).toBe(false);
+    expect(before?.runtime?.installed).toBe(true);
+
+    const afterSnap = await manager.uninstall("bundled-demo");
+    const after = afterSnap.plugins.find((p) => p.id === "bundled-demo");
+    expect(after).toBeDefined();
+    expect(after?.enabled).toBe(false);
+    expect(after?.status).toBe("disabled");
+    expect(after?.runtime?.installed).toBe(false);
+    expect(after?.canUninstall).toBe(false);
+    expect(await manager.activeExtensions()).toEqual([]);
+    expect(existsSync(join(pluginDir, ".pixi"))).toBe(false);
+    expect(existsSync(join(pluginDir, ".p2rank"))).toBe(false);
+    expect(existsSync(dataRuntimeDir)).toBe(false);
+    // Bundled package source remains intact so user can reinstall later
+    expect(existsSync(join(pluginDir, "package.json"))).toBe(true);
+
+    // Persisted disabled state survives reopen
+    const reopened = new DesktopPluginManager({ root: fakeRoot, dataRoot });
+    expect((await reopened.snapshot()).plugins.find((p) => p.id === "bundled-demo")?.enabled).toBe(
+      false,
+    );
+  });
+
+  test("uninstall removes both runtime and package directory for user-installed plugins under dataRoot/plugins", async () => {
+    const dataRoot = await makeTempDir();
+    const fakeRoot = await makeTempDir("eta-empty-root-");
+    const userPluginsDir = join(dataRoot, "plugins");
+    await mkdir(userPluginsDir, { recursive: true });
+    const pluginDir = await createFakePlugin(userPluginsDir, "user-demo");
+
+    const manager = new DesktopPluginManager({ root: fakeRoot, dataRoot });
+    await manager.setEnabled("user-demo", true);
+    const before = (await manager.snapshot()).plugins.find((p) => p.id === "user-demo");
+    expect(before?.canUninstall).toBe(true);
+    expect(before?.removablePackage).toBe(true);
+
+    const afterSnap = await manager.uninstall("user-demo");
+    expect(afterSnap.plugins.find((p) => p.id === "user-demo")).toBeUndefined();
+    expect(await manager.activeExtensions()).toEqual([]);
+    expect(existsSync(pluginDir)).toBe(false);
+  });
+});

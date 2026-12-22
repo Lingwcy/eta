@@ -245,6 +245,10 @@ try {
     "applied",
   );
   assert.equal((await application.library()).projects[0].id, library.projects[0].id);
+  const pluginsSnap = await application.pluginsSnapshot();
+  const molPlugin = pluginsSnap.plugins.find((p) => p.id === "mol-docking");
+  assert.ok(molPlugin, "Packaged app must discover optional bundled plugins");
+  assert.equal(molPlugin.enabled, false, "Optional bundled plugins must start disabled");
   console.log(
     "Packaged runtime verified: isolated Code mode worker/WASM/tool bridge and cancellation, startup, model catalog, authentication, image decoding, persistence, scheduled proposals and durable plans.",
   );

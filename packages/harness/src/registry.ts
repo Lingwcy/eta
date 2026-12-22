@@ -55,6 +55,7 @@ export interface HarnessThreadContext {
 export interface ExternalHarnessRegistryOptions {
   readonly dataRoot: string;
   readonly adapters?: readonly HarnessAdapter[];
+  readonly piExtensionPaths?: () => readonly string[];
   readonly discoverTimeoutMs?: number;
   readonly modelCacheTtlMs?: number;
 }
@@ -171,7 +172,7 @@ export class ExternalHarnessRegistry {
     this.adapters = options.adapters ?? [
       createAntigravityAdapter(),
       createCodexAdapter(),
-      createPiAdapter(),
+      createPiAdapter({ getExtensionPaths: options.piExtensionPaths }),
     ];
     this.discoverTimeoutMs = options.discoverTimeoutMs ?? DEFAULT_DISCOVER_TIMEOUT_MS;
     this.modelCacheTtlMs = options.modelCacheTtlMs ?? DEFAULT_MODEL_CACHE_TTL_MS;

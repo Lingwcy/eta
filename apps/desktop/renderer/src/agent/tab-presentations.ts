@@ -39,6 +39,13 @@ export function presentTab(
         subtitle: "Colab",
         text: t("navigation:tabPresentations.manageComputeAccountsAndInstances"),
       };
+    case "plugins":
+      return {
+        ...identity,
+        title: t("navigation:tabPresentations.plugins"),
+        subtitle: "Eta",
+        text: t("navigation:tabPresentations.managePlugins"),
+      };
     case "browser": {
       const page = browser?.page;
       const hostname = tab.url

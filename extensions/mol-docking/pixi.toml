@@ -1,0 +1,40 @@
+[workspace]
+name = "eta-mol-docking"
+version = "0.1.0"
+description = "Self-contained native molecular docking and SCI publication-grade visualization runtime for Eta (Pi extension)"
+channels = ["conda-forge"]
+platforms = ["osx-arm64", "linux-64", "linux-aarch64"]
+
+[dependencies]
+python = ">=3.11,<3.12"
+pymol-open-source = "*"
+rdkit = "*"
+openmm = "*"
+pdbfixer = "*"
+vina = "*"
+numpy = "*"
+scipy = "*"
+matplotlib-base = "*"
+pillow = "*"
+cairo = "*"
+pango = "*"
+cairosvg = "*"
+openjdk = ">=17,<22"
+fastapi = "*"
+uvicorn = "*"
+pydantic = ">=2.9,<3"
+requests = "*"
+biotite = "*"
+
+[pypi-dependencies]
+prolif = ">=2.0.3"
+meeko = ">=0.6.1"
+posebusters = ">=0.3.1"
+rcsb-api = ">=1.2.0"
+adjustText = ">=1.2.0"
+
+[tasks]
+serve = "uvicorn worker.server:app --host 127.0.0.1 --port 18420"
+cli = "python -m worker.cli"
+post-install = "python -m worker.bootstrap_assets"
+check = "python -c 'import pymol, rdkit, openmm, pdbfixer, vina, prolif, meeko, posebusters, cairosvg; print(\"OK: all core packages imported\")'"

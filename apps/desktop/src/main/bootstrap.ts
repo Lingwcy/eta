@@ -11,6 +11,7 @@ import {
   type UpdateComputeAccountInput,
 } from "@eta/compute";
 import { ExternalHarnessRegistry } from "@eta/harness";
+import { DesktopPluginManager } from "./plugins/index.ts";
 import { LocalizedError } from "../shared/i18n/messages.ts";
 import type { CreateThreadConfiguration } from "@eta/core/agent/protocol";
 import { DesktopBot, withBot } from "./bot.ts";
@@ -93,7 +94,11 @@ async function createLocalDesktopApplication(
   registerBundledOAuthFlows();
   await loadProjectEnvironment(root);
   const compute = new ComputeManager({ dataRoot });
-  const harnesses = new ExternalHarnessRegistry({ dataRoot });
+  const plugins = new DesktopPluginManager({ root, dataRoot });
+  const harnesses = new ExternalHarnessRegistry({
+    dataRoot,
+    piExtensionPaths: () => plugins.enabledPiExtensionPaths(),
+  });
   // 创建并持有 desktop 后台服务的 Effect 运行时
   const runtime = ManagedRuntime.make(
     // undefined 为使用 默认的 layer 服务
@@ -105,6 +110,10 @@ async function createLocalDesktopApplication(
       computer,
       { manager: compute },
       harnesses,
+      {
+        extensions: () => plugins.activeExtensions(),
+        subscribe: (listener) => plugins.subscribe(listener),
+      },
     ),
   );
   try {
@@ -232,6 +241,18 @@ async function createLocalDesktopApplication(
       computeRunPlugin: (input: RunComputePluginInput) => compute.runPlugin(input),
       computeSaveCustomPlugin: (input: SaveCustomPluginInput) => compute.saveCustomPlugin(input),
       computeRemoveCustomPlugin: (pluginId: string) => compute.removeCustomPlugin(pluginId),
+      subscribePlugins: (listener: () => void) => plugins.subscribe(listener),
+      pluginsSnapshot: () => plugins.snapshot(),
+      pluginsRefresh: () => plugins.refresh(),
+      pluginsSetEnabled: (pluginId: string, enabled: boolean) =>
+        plugins.setEnabled(pluginId, enabled),
+      pluginsSetupRuntime: (pluginId: string) => plugins.setupRuntime(pluginId),
+      pluginsCancelSetup: async (pluginId: string) => plugins.cancelSetup(pluginId),
+      pluginsUninstall: (pluginId: string) => plugins.uninstall(pluginId),
+      pluginsCheckHealth: (pluginId: string) => plugins.checkHealth(pluginId),
+      pluginsOpenFolder: async (pluginId: string) => {
+        revealPath(plugins.pluginDirectory(pluginId));
+      },
       subagent: (id: string, command: SubagentCommand, requestId: string) =>
         run(threads.subagent(id, command, requestId)),
       skills: (cwd?: string) => run(skills.catalog(cwd)),

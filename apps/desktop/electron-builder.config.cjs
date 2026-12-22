@@ -24,9 +24,9 @@ module.exports = {
     output: "dist/release",
     buildResources: "resources",
   },
-  files: ["dist/**/*", "package.json"],
+  files: ["dist/**/*", "extensions/**/*", "package.json"],
   asar: true,
-  asarUnpack: ["dist/electron/**"],
+  asarUnpack: ["dist/electron/**", "extensions/**"],
   // The staged app contains its entire runtime; do not collect workspace node_modules.
   beforeBuild: async () => false,
   forceCodeSigning: signedRelease,

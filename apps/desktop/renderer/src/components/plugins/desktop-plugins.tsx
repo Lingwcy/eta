@@ -1,0 +1,1156 @@
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { useTranslation } from "react-i18next";
+import {
+  Blocks,
+  BookOpen,
+  CheckCircle2,
+  ChevronDown,
+  ChevronRight,
+  CircleAlert,
+  Download,
+  FolderOpen,
+  HeartPulse,
+  Power,
+  PowerOff,
+  RefreshCw,
+  Search,
+  Trash2,
+  Wrench,
+  X,
+} from "lucide-react";
+import type {
+  DesktopPluginHealthResult,
+  DesktopPluginInfo,
+  DesktopPluginTaskProgress,
+  DesktopPluginsSnapshot,
+} from "../../../../src/shared/plugins.ts";
+import { t } from "@/i18n";
+import { localizedMessage, type Message } from "@/i18n/messages";
+import { DesktopLayout } from "@/components/desktop-layout";
+import { MessageMarkdown } from "@/components/chat/message-markdown";
+import { NavigationRail } from "@/components/sidebar/navigation-rail";
+import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { ScrollArea } from "@/components/ui/scroll-area";
+import { Spinner } from "@/components/ui/spinner";
+import { ToastNotice, ToastScope } from "@/components/ui/toast";
+import { PluginIcon } from "./plugin-icon";
+
+type DetailTab = "details" | "features" | "runtime";
+
+interface Props {
+  active?: boolean;
+  inspectorOpen?: boolean;
+  onSchedules?: () => void;
+  onCompute?: () => void;
+  onSettings: (category?: string) => void;
+  onClose: () => void;
+}
+
+function localizedPluginText(locale: string, en: string, zh?: string): string {
+  return locale.startsWith("zh") && zh ? zh : en;
+}
+
+function isPluginInstalled(plugin: DesktopPluginInfo): boolean {
+  return !plugin.runtime || plugin.runtime.installed;
+}
+
+function taskPhaseLabel(task: DesktopPluginTaskProgress): string {
+  switch (task.phase) {
+    case "downloading-pixi":
+      return t("plugins:detail.phaseDownloadingPixi", {
+        step: task.step,
+        total: task.totalSteps,
+      });
+    case "installing-env":
+      return t("plugins:detail.phaseInstallingEnv", {
+        step: task.step,
+        total: task.totalSteps,
+      });
+    case "post-install":
+      return t("plugins:detail.phasePostInstall", {
+        step: task.step,
+        total: task.totalSteps,
+      });
+    case "uninstalling":
+      return t("plugins:detail.phaseUninstalling");
+  }
+}
+
+function StatusLabel({ plugin }: { plugin: DesktopPluginInfo }) {
+  if (plugin.task?.kind === "install") {
+    return (
+      <span className="inline-flex items-center gap-1.5 text-xs text-muted">
+        <Spinner size="sm" />
+        {t("plugins:detail.installingRuntime")}
+      </span>
+    );
+  }
+  if (plugin.task?.kind === "uninstall") {
+    return (
+      <span className="inline-flex items-center gap-1.5 text-xs text-muted">
+        <Spinner size="sm" />
+        {t("plugins:detail.uninstalling")}
+      </span>
+    );
+  }
+  if (plugin.status === "enabled") {
+    return (
+      <span className="inline-flex items-center gap-1.5 text-xs text-success-600 dark:text-success-400">
+        <span aria-hidden="true" className="size-1.5 rounded-full bg-success-500" />
+        {t("plugins:detail.statusEnabled")}
+      </span>
+    );
+  }
+  if (plugin.status === "error") {
+    return (
+      <span className="inline-flex items-center gap-1.5 text-xs text-danger-text-600">
+        <span aria-hidden="true" className="size-1.5 rounded-full bg-danger-500" />
+        {t("plugins:detail.statusError")}
+      </span>
+    );
+  }
+  return (
+    <span className="inline-flex items-center gap-1.5 text-xs text-subtle">
+      <span aria-hidden="true" className="size-1.5 rounded-full bg-subtle/45" />
+      {t("plugins:detail.statusDisabled")}
+    </span>
+  );
+}
+
+function SidebarPluginRow({
+  plugin,
+  locale,
+  selected,
+  busy,
+  onSelect,
+  onQuickInstall,
+}: {
+  plugin: DesktopPluginInfo;
+  locale: string;
+  selected: boolean;
+  busy: boolean;
+  onSelect: () => void;
+  onQuickInstall: () => void;
+}) {
+  const title = localizedPluginText(locale, plugin.name, plugin.nameZh);
+  const needsRuntime = Boolean(plugin.runtime && !plugin.runtime.installed);
+
+  const statusText =
+    plugin.task?.kind === "install"
+      ? t("plugins:sidebar.installing")
+      : plugin.task?.kind === "uninstall"
+        ? t("plugins:sidebar.uninstalling")
+        : plugin.status === "enabled"
+          ? t("plugins:sidebar.enabled")
+          : plugin.status === "error"
+            ? t("plugins:sidebar.error")
+            : t("plugins:sidebar.disabled");
+
+  return (
+    <div
+      className={`flex items-center gap-1.5 rounded-md px-2 py-1.5 transition-colors ${
+        selected ? "bg-surface-hover/70 text-heading" : "hover:bg-surface-subtle/60"
+      }`}
+    >
+      <button
+        type="button"
+        onClick={onSelect}
+        className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 text-left outline-none"
+      >
+        <PluginIcon icon={plugin.icon} size="sm" />
+        <div className="min-w-0 flex-1">
+          <div className="truncate text-[12.5px] leading-snug font-medium text-heading">
+            {title}
+          </div>
+          <div className="mt-0.5 flex items-center gap-1.5 text-[11px] leading-none text-subtle">
+            {plugin.task ? (
+              <Spinner size="sm" />
+            ) : (
+              <span
+                aria-hidden="true"
+                className={`size-1.5 shrink-0 rounded-full ${
+                  plugin.status === "enabled"
+                    ? "bg-success-500"
+                    : plugin.status === "error"
+                      ? "bg-danger-500"
+                      : "bg-subtle/35"
+                }`}
+              />
+            )}
+            <span className="truncate">{statusText}</span>
+          </div>
+        </div>
+      </button>
+      {needsRuntime && !plugin.task && (
+        <Button
+          variant="secondary"
+          size="compact"
+          disabled={busy}
+          onClick={(event) => {
+            event.stopPropagation();
+            onSelect();
+            onQuickInstall();
+          }}
+        >
+          {t("plugins:sidebar.installShort")}
+        </Button>
+      )}
+    </div>
+  );
+}
+
+function SidebarSectionHeader({
+  label,
+  count,
+  open,
+  onToggle,
+}: {
+  label: string;
+  count: number;
+  open: boolean;
+  onToggle: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onToggle}
+      className="flex w-full cursor-pointer items-center justify-between rounded px-1.5 py-1 text-[11px] font-medium text-subtle transition-colors hover:text-heading"
+    >
+      <span className="flex items-center gap-1">
+        {open ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
+        <span>{label}</span>
+      </span>
+      <span className="text-[11px] text-subtle/80 tabular-nums">{count}</span>
+    </button>
+  );
+}
+
+export function DesktopPlugins({
+  active = true,
+  inspectorOpen,
+  onSchedules,
+  onCompute,
+  onSettings,
+  onClose,
+}: Props) {
+  const { i18n } = useTranslation();
+  const locale = i18n.language || "en";
+  const [snapshot, setSnapshot] = useState<DesktopPluginsSnapshot | null>(null);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [query, setQuery] = useState("");
+  const [installedOpen, setInstalledOpen] = useState(true);
+  const [availableOpen, setAvailableOpen] = useState(true);
+  const [activeTab, setActiveTab] = useState<DetailTab>("details");
+  const [loading, setLoading] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const [checkingId, setCheckingId] = useState<string | null>(null);
+  const [cancellingId, setCancellingId] = useState<string | null>(null);
+  const [confirmUninstall, setConfirmUninstall] = useState<DesktopPluginInfo | null>(null);
+  const [healthById, setHealthById] = useState<Record<string, DesktopPluginHealthResult>>({});
+  const [error, setError] = useState<Message | null>(null);
+
+  const applySnapshot = useCallback((next: DesktopPluginsSnapshot) => {
+    setSnapshot(next);
+    setSelectedId((prev) =>
+      prev && next.plugins.some((p) => p.id === prev) ? prev : (next.plugins[0]?.id ?? null),
+    );
+  }, []);
+
+  const load = useCallback(
+    async (isCancelled: () => boolean) => {
+      setLoading(true);
+      try {
+        const next = await window.eta.pluginsSnapshot();
+        if (!isCancelled()) {
+          applySnapshot(next);
+        }
+      } catch (cause) {
+        if (!isCancelled()) setError(cause instanceof Error ? cause.message : String(cause));
+      } finally {
+        if (!isCancelled()) setLoading(false);
+      }
+    },
+    [applySnapshot],
+  );
+
+  useEffect(() => {
+    let cancelled = false;
+    void load(() => cancelled);
+    const unsubscribe = window.eta.subscribePlugins(() => {
+      void window.eta
+        .pluginsSnapshot()
+        .then((next) => {
+          if (!cancelled) {
+            applySnapshot(next);
+          }
+        })
+        .catch(() => {});
+    });
+    return () => {
+      cancelled = true;
+      unsubscribe();
+    };
+  }, [applySnapshot, load]);
+
+  useEffect(() => {
+    if (active === false || confirmUninstall !== null) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape" && !event.defaultPrevented) onClose();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [onClose, active, confirmUninstall]);
+
+  const runAction = async <T,>(action: () => Promise<T>): Promise<T | undefined> => {
+    setBusy(true);
+    setError(null);
+    try {
+      return await action();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : String(cause));
+      return undefined;
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const togglePlugin = async (pluginId: string, enabled: boolean) => {
+    const next = await runAction(() => window.eta.pluginsSetEnabled(pluginId, enabled));
+    if (next) applySnapshot(next);
+  };
+
+  const refreshPlugins = async () => {
+    const next = await runAction(() => window.eta.pluginsRefresh());
+    if (next) applySnapshot(next);
+  };
+
+  const installRuntime = async (pluginId: string) => {
+    setError(null);
+    try {
+      const next = await window.eta.pluginsSetupRuntime(pluginId);
+      applySnapshot(next);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : String(cause));
+    }
+  };
+
+  const cancelSetup = async (pluginId: string) => {
+    setCancellingId(pluginId);
+    try {
+      await window.eta.pluginsCancelSetup(pluginId);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : String(cause));
+    } finally {
+      setCancellingId(null);
+    }
+  };
+
+  const uninstallPlugin = async (pluginId: string) => {
+    setError(null);
+    setHealthById((prev) => {
+      const next = { ...prev };
+      delete next[pluginId];
+      return next;
+    });
+    try {
+      const next = await window.eta.pluginsUninstall(pluginId);
+      applySnapshot(next);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : String(cause));
+    }
+  };
+
+  const checkHealth = async (pluginId: string) => {
+    setCheckingId(pluginId);
+    try {
+      const result = await runAction(() => window.eta.pluginsCheckHealth(pluginId));
+      if (result) {
+        setHealthById((prev) => ({ ...prev, [pluginId]: result }));
+      }
+    } finally {
+      setCheckingId(null);
+    }
+  };
+
+  const filteredPlugins = useMemo(() => {
+    const all = snapshot?.plugins ?? [];
+    const q = query.trim().toLowerCase();
+    if (!q) return all;
+    return all.filter((plugin) => {
+      const haystack = [
+        plugin.id,
+        plugin.name,
+        plugin.nameZh,
+        plugin.description,
+        plugin.descriptionZh,
+        plugin.publisher,
+        plugin.category,
+        ...plugin.tags,
+      ]
+        .filter(Boolean)
+        .join(" ")
+        .toLowerCase();
+      return haystack.includes(q);
+    });
+  }, [snapshot?.plugins, query]);
+
+  const installedPlugins = useMemo(
+    () => filteredPlugins.filter((plugin) => isPluginInstalled(plugin)),
+    [filteredPlugins],
+  );
+  const availablePlugins = useMemo(
+    () => filteredPlugins.filter((plugin) => !isPluginInstalled(plugin)),
+    [filteredPlugins],
+  );
+
+  const selected =
+    snapshot?.plugins.find((item) => item.id === selectedId) ?? snapshot?.plugins[0] ?? null;
+  const effectiveTab: DetailTab =
+    activeTab === "runtime" && !selected?.runtime ? "details" : activeTab;
+  const health = selected ? healthById[selected.id] : undefined;
+  const selectedTask = selected?.task;
+  const displayTools = selected
+    ? selected.enabled && selected.tools.length > 0
+      ? selected.tools
+      : selected.declaredTools
+    : [];
+  const selectedReadme = selected
+    ? localizedPluginText(locale, selected.readme ?? "", selected.readmeZh)
+    : "";
+  const categoryTags = selected
+    ? [...new Set([selected.category, ...selected.tags].filter((v): v is string => Boolean(v)))]
+    : [];
+
+  return (
+    <DesktopLayout
+      collapsed={false}
+      inspectorOpen={inspectorOpen}
+      sidebar={
+        <>
+          <NavigationRail
+            pluginsActive
+            onSchedules={onSchedules}
+            onCompute={onCompute}
+            onHome={onClose}
+            onSettings={onSettings}
+          />
+          <aside
+            aria-label={t("plugins:sidebar.label")}
+            className="flex w-[212px] shrink-0 flex-col rounded-l-[14px] border-r border-border-soft bg-panel py-2"
+          >
+            <div className="flex items-center justify-between px-3 py-1">
+              <span className="text-xs font-medium text-subtle">{t("plugins:sidebar.title")}</span>
+              <Button
+                variant="ghost-muted"
+                size="icon-xs"
+                aria-label={t("plugins:sidebar.refresh")}
+                title={t("plugins:sidebar.refresh")}
+                disabled={busy || loading}
+                onClick={() => void refreshPlugins()}
+              >
+                {loading ? <Spinner size="sm" /> : <RefreshCw size={12} />}
+              </Button>
+            </div>
+
+            <div className="px-2 pb-2">
+              <div className="flex items-center gap-1 rounded-md border border-border-soft bg-surface/80 px-2 focus-within:border-border-control">
+                <Search size={12} className="shrink-0 text-subtle" aria-hidden="true" />
+                <Input
+                  variant="embedded-compact"
+                  value={query}
+                  onChange={(event) => setQuery(event.target.value)}
+                  placeholder={t("plugins:sidebar.searchPlaceholder")}
+                  aria-label={t("plugins:sidebar.searchPlaceholder")}
+                />
+                {query && (
+                  <Button
+                    variant="ghost-muted"
+                    size="icon-tiny"
+                    aria-label={t("plugins:sidebar.clearSearch")}
+                    onClick={() => setQuery("")}
+                  >
+                    <X size={11} />
+                  </Button>
+                )}
+              </div>
+            </div>
+
+            <ScrollArea className="flex-1" gutter="overlay">
+              <nav className="flex flex-col gap-2 px-1.5 pb-4">
+                {installedPlugins.length > 0 && (
+                  <div className="space-y-0.5">
+                    <SidebarSectionHeader
+                      label={t("plugins:sidebar.sectionInstalled")}
+                      count={installedPlugins.length}
+                      open={installedOpen}
+                      onToggle={() => setInstalledOpen((prev) => !prev)}
+                    />
+                    {installedOpen && (
+                      <div className="flex flex-col gap-0.5">
+                        {installedPlugins.map((plugin) => (
+                          <SidebarPluginRow
+                            key={plugin.id}
+                            plugin={plugin}
+                            locale={locale}
+                            selected={selected?.id === plugin.id}
+                            busy={busy}
+                            onSelect={() => setSelectedId(plugin.id)}
+                            onQuickInstall={() => void installRuntime(plugin.id)}
+                          />
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {availablePlugins.length > 0 && (
+                  <div className="space-y-0.5">
+                    <SidebarSectionHeader
+                      label={t("plugins:sidebar.sectionAvailable")}
+                      count={availablePlugins.length}
+                      open={availableOpen}
+                      onToggle={() => setAvailableOpen((prev) => !prev)}
+                    />
+                    {availableOpen && (
+                      <div className="flex flex-col gap-0.5">
+                        {availablePlugins.map((plugin) => (
+                          <SidebarPluginRow
+                            key={plugin.id}
+                            plugin={plugin}
+                            locale={locale}
+                            selected={selected?.id === plugin.id}
+                            busy={busy}
+                            onSelect={() => setSelectedId(plugin.id)}
+                            onQuickInstall={() => void installRuntime(plugin.id)}
+                          />
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {snapshot && snapshot.plugins.length === 0 && (
+                  <p className="px-2 py-2 text-xs text-subtle">{t("plugins:sidebar.empty")}</p>
+                )}
+                {snapshot && snapshot.plugins.length > 0 && filteredPlugins.length === 0 && (
+                  <p className="px-2 py-2 text-xs text-subtle">
+                    {t("plugins:sidebar.emptySearch", { query: query.trim() })}
+                  </p>
+                )}
+              </nav>
+            </ScrollArea>
+          </aside>
+        </>
+      }
+    >
+      <ToastScope active={active}>
+        <ToastNotice message={error} title={localizedMessage("plugins:action.failed")} />
+        <ScrollArea className="flex-1">
+          <div className="mx-auto w-full max-w-[960px] px-6 pt-7 pb-14 min-[960px]:px-10 min-[960px]:pt-9">
+            {selected ? (
+              <div className="flex flex-col">
+                {/* Extension Editor Hero Header */}
+                <header className="flex flex-col gap-4 pb-5 sm:flex-row sm:items-start">
+                  <PluginIcon icon={selected.icon} size="lg" />
+                  <div className="min-w-0 flex-1 space-y-2">
+                    <div className="flex flex-wrap items-baseline gap-x-2.5 gap-y-1">
+                      <h2 className="min-w-0 text-[21px] leading-snug font-semibold tracking-tight text-heading">
+                        {localizedPluginText(locale, selected.name, selected.nameZh)}
+                      </h2>
+                      <span className="font-mono text-xs text-subtle">
+                        {t("plugins:detail.version", { version: selected.version })}
+                      </span>
+                      <StatusLabel plugin={selected} />
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-subtle">
+                      <span className="text-muted">{selected.publisher ?? "Eta Extensions"}</span>
+                      <span aria-hidden="true" className="text-border-control">
+                        ·
+                      </span>
+                      <code className="font-mono text-[11px]">{selected.id}</code>
+                      {selected.runtime?.estimatedSize && (
+                        <>
+                          <span aria-hidden="true" className="text-border-control">
+                            ·
+                          </span>
+                          <span>{selected.runtime.estimatedSize}</span>
+                        </>
+                      )}
+                    </div>
+
+                    <p className="max-w-2xl text-[13px] leading-relaxed text-muted">
+                      {localizedPluginText(locale, selected.description, selected.descriptionZh)}
+                    </p>
+
+                    {/* Action Bar */}
+                    <div className="flex flex-wrap items-center gap-2 pt-1">
+                      {selected.runtime && !selected.runtime.installed && !selectedTask && (
+                        <Button
+                          variant="default"
+                          size="compact"
+                          disabled={busy}
+                          onClick={() => void installRuntime(selected.id)}
+                        >
+                          <Download size={13} />
+                          {t("plugins:detail.installRuntime")}
+                        </Button>
+                      )}
+
+                      {selectedTask?.kind === "install" && (
+                        <Button
+                          variant="ghost-muted"
+                          size="compact"
+                          disabled={cancellingId === selected.id}
+                          onClick={() => void cancelSetup(selected.id)}
+                        >
+                          <X size={13} />
+                          {t("plugins:detail.cancelInstall")}
+                        </Button>
+                      )}
+
+                      {(!selected.runtime || selected.runtime.installed) && !selectedTask && (
+                        <Button
+                          variant={selected.enabled ? "secondary" : "default"}
+                          size="compact"
+                          disabled={busy}
+                          onClick={() => void togglePlugin(selected.id, !selected.enabled)}
+                        >
+                          {selected.enabled ? <PowerOff size={13} /> : <Power size={13} />}
+                          {selected.enabled
+                            ? t("plugins:detail.disable")
+                            : t("plugins:detail.enable")}
+                        </Button>
+                      )}
+
+                      {selected.supportsHealthCheck &&
+                        (!selected.runtime || selected.runtime.installed) &&
+                        !selectedTask && (
+                          <Button
+                            variant="outline"
+                            size="compact"
+                            disabled={busy || checkingId === selected.id}
+                            onClick={() => void checkHealth(selected.id)}
+                          >
+                            {checkingId === selected.id ? (
+                              <Spinner size="sm" />
+                            ) : (
+                              <HeartPulse size={13} />
+                            )}
+                            {checkingId === selected.id
+                              ? t("plugins:detail.checkingHealth")
+                              : t("plugins:detail.checkHealth")}
+                          </Button>
+                        )}
+
+                      {selected.canUninstall && !selectedTask && (
+                        <Button
+                          variant="ghost-destructive"
+                          size="compact"
+                          disabled={busy}
+                          onClick={() => setConfirmUninstall(selected)}
+                        >
+                          <Trash2 size={13} />
+                          {t("plugins:detail.uninstall")}
+                        </Button>
+                      )}
+
+                      <Button
+                        variant="ghost-muted"
+                        size="compact"
+                        onClick={() => void window.eta.pluginsOpenFolder(selected.id)}
+                      >
+                        <FolderOpen size={13} />
+                        {t("plugins:detail.openFolder")}
+                      </Button>
+                    </div>
+                  </div>
+                </header>
+
+                {/* Live Task Progress Banner */}
+                {selectedTask && (
+                  <div className="mb-4 space-y-2 rounded-lg border border-border-soft bg-panel px-3.5 py-3 text-xs">
+                    <div className="flex items-center justify-between gap-3">
+                      <div className="flex items-center gap-2 font-medium text-heading">
+                        <Spinner size="sm" />
+                        <span>{taskPhaseLabel(selectedTask)}</span>
+                      </div>
+                      <span className="font-mono text-[11px] text-subtle tabular-nums">
+                        {selectedTask.step}/{selectedTask.totalSteps}
+                      </span>
+                    </div>
+                    <div className="h-1 w-full overflow-hidden rounded-full bg-surface-subtle">
+                      <div
+                        className="h-full rounded-full bg-heading/80 transition-[width] duration-300 ease-out"
+                        style={{
+                          width: `${Math.min(100, Math.max(12, Math.round((selectedTask.step / Math.max(1, selectedTask.totalSteps)) * 100)))}%`,
+                        }}
+                      />
+                    </div>
+                    {selectedTask.detail && (
+                      <p className="truncate font-mono text-[11px] text-subtle">
+                        {selectedTask.detail}
+                      </p>
+                    )}
+                  </div>
+                )}
+
+                {/* Error Banner */}
+                {selected.error && (
+                  <div className="mb-4 flex items-start gap-2 rounded-lg border border-danger-500/30 bg-danger-500/5 px-3.5 py-2.5 text-xs text-danger-text-600">
+                    <CircleAlert size={15} className="mt-0.5 shrink-0" />
+                    <span className="break-words">{selected.error}</span>
+                  </div>
+                )}
+
+                {/* Health Check Banner */}
+                {health && !selectedTask && (
+                  <div className="mb-4 flex items-start justify-between gap-3 rounded-lg border border-border-soft bg-panel px-3.5 py-2.5 text-xs">
+                    <div className="min-w-0 space-y-1">
+                      <div className="flex items-center gap-1.5 font-medium text-heading">
+                        {health.ok ? (
+                          <CheckCircle2 size={14} className="text-success-500" />
+                        ) : (
+                          <CircleAlert size={14} className="text-danger-500" />
+                        )}
+                        <span>
+                          {health.ok
+                            ? t("plugins:detail.healthOk")
+                            : t("plugins:detail.healthFailed")}
+                        </span>
+                      </div>
+                      <p className="break-all font-mono text-[11px] text-subtle">
+                        {health.details ? JSON.stringify(health.details) : health.summary}
+                      </p>
+                    </div>
+                    <Button
+                      variant="ghost-muted"
+                      size="icon-tiny"
+                      aria-label={t("plugins:detail.cancel")}
+                      onClick={() =>
+                        setHealthById((prev) => {
+                          const next = { ...prev };
+                          delete next[selected.id];
+                          return next;
+                        })
+                      }
+                    >
+                      <X size={12} />
+                    </Button>
+                  </div>
+                )}
+
+                {/* Underline Tab Strip */}
+                <div
+                  role="tablist"
+                  className="flex items-center gap-6 border-b border-border-soft text-xs font-medium"
+                >
+                  {(
+                    [
+                      {
+                        id: "details",
+                        label: t("plugins:detail.tabDetails"),
+                      },
+                      {
+                        id: "features",
+                        label: t("plugins:detail.tabFeatures"),
+                        badge: displayTools.length > 0 ? String(displayTools.length) : undefined,
+                      },
+                      ...(selected.runtime
+                        ? [
+                            {
+                              id: "runtime" as const,
+                              label: t("plugins:detail.tabRuntime"),
+                            },
+                          ]
+                        : []),
+                    ] as Array<{
+                      id: DetailTab;
+                      label: string;
+                      badge?: string;
+                    }>
+                  ).map((tab) => {
+                    const isActive = effectiveTab === tab.id;
+                    return (
+                      <button
+                        key={tab.id}
+                        type="button"
+                        role="tab"
+                        aria-selected={isActive}
+                        onClick={() => setActiveTab(tab.id)}
+                        className={`relative flex cursor-pointer items-center gap-1.5 pb-2.5 transition-colors ${
+                          isActive
+                            ? "text-heading after:absolute after:right-0 after:bottom-[-1px] after:left-0 after:h-[1.5px] after:bg-heading"
+                            : "text-subtle hover:text-strong"
+                        }`}
+                      >
+                        <span>{tab.label}</span>
+                        {tab.badge && (
+                          <span className="font-mono text-[11px] text-subtle tabular-nums">
+                            {tab.badge}
+                          </span>
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {/* Two-Column Body: Main Content + Right Metadata Sidebar */}
+                <div className="grid grid-cols-1 gap-8 pt-6 min-[860px]:grid-cols-[minmax(0,1fr)_204px]">
+                  <div className="min-w-0 space-y-6">
+                    {effectiveTab === "details" && (
+                      <>
+                        {selectedReadme ? (
+                          <article className="space-y-3 text-[13px] leading-relaxed text-muted [&_blockquote]:my-3 [&_blockquote]:rounded-r-md [&_blockquote]:border-l-2 [&_blockquote]:border-border-control [&_blockquote]:bg-panel [&_blockquote]:px-3.5 [&_blockquote]:py-2 [&_blockquote]:text-xs [&_blockquote]:text-subtle [&_h1]:pb-1 [&_h1]:text-base [&_h1]:font-semibold [&_h1]:text-heading [&_h2]:mt-5 [&_h2]:border-b [&_h2]:border-border-soft [&_h2]:pb-1.5 [&_h2]:text-sm [&_h2]:font-semibold [&_h2]:text-heading [&_h3]:mt-4 [&_h3]:text-[13px] [&_h3]:font-semibold [&_h3]:text-heading [&_li]:my-1 [&_ol]:list-decimal [&_ol]:pl-5 [&_strong]:font-medium [&_strong]:text-heading [&_table]:text-xs [&_ul]:list-disc [&_ul]:pl-5">
+                            <MessageMarkdown text={selectedReadme} />
+                          </article>
+                        ) : (
+                          <div className="space-y-3 text-[13px] leading-relaxed text-muted">
+                            <p>
+                              {localizedPluginText(
+                                locale,
+                                selected.description,
+                                selected.descriptionZh,
+                              )}
+                            </p>
+                            <p className="rounded-lg border border-border-soft bg-panel px-3.5 py-2.5 text-xs text-subtle">
+                              {t("plugins:detail.enableHint")}
+                            </p>
+                          </div>
+                        )}
+                      </>
+                    )}
+
+                    {effectiveTab === "features" && (
+                      <div className="space-y-5">
+                        {!selected.enabled && (
+                          <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border-soft bg-panel px-3.5 py-2.5 text-xs text-subtle">
+                            <span>{t("plugins:detail.toolsDisabledHint")}</span>
+                            {(!selected.runtime || selected.runtime.installed) && !selectedTask && (
+                              <Button
+                                variant="default"
+                                size="compact"
+                                disabled={busy}
+                                onClick={() => void togglePlugin(selected.id, true)}
+                              >
+                                <Power size={12} />
+                                {t("plugins:detail.enable")}
+                              </Button>
+                            )}
+                          </div>
+                        )}
+
+                        <section className="space-y-2.5">
+                          <div className="flex items-center gap-2 text-xs font-medium text-heading">
+                            <Wrench size={13} className="text-subtle" aria-hidden="true" />
+                            <span>
+                              {t("plugins:detail.toolsTitle", { count: displayTools.length })}
+                            </span>
+                          </div>
+                          {displayTools.length > 0 ? (
+                            <div className="divide-y divide-border-soft rounded-lg border border-border-soft bg-panel">
+                              {displayTools.map((tool) => (
+                                <div key={tool.name} className="px-3.5 py-2.5">
+                                  <div className="flex flex-wrap items-center gap-2">
+                                    <span
+                                      aria-hidden="true"
+                                      className={`size-1.5 rounded-full ${
+                                        selected.enabled ? "bg-success-500" : "bg-subtle/40"
+                                      }`}
+                                    />
+                                    <code className="font-mono text-xs font-medium text-heading">
+                                      {tool.name}
+                                    </code>
+                                    {tool.label && (
+                                      <span className="text-[11px] text-subtle">{tool.label}</span>
+                                    )}
+                                  </div>
+                                  <p className="mt-1 pl-3.5 text-xs leading-relaxed text-muted">
+                                    {tool.description}
+                                  </p>
+                                </div>
+                              ))}
+                            </div>
+                          ) : (
+                            <p className="rounded-lg border border-border-soft bg-panel px-3.5 py-2.5 text-xs text-subtle">
+                              {t("plugins:detail.toolsDisabledHint")}
+                            </p>
+                          )}
+                        </section>
+
+                        {selected.skillCount > 0 && (
+                          <section className="space-y-2">
+                            <div className="flex items-center gap-2 text-xs font-medium text-heading">
+                              <BookOpen size={13} className="text-subtle" aria-hidden="true" />
+                              <span>{t("plugins:detail.skillsTitle")}</span>
+                            </div>
+                            <p className="rounded-lg border border-border-soft bg-panel px-3.5 py-2.5 text-xs text-muted">
+                              {t("plugins:detail.skillsSummary", { count: selected.skillCount })}
+                            </p>
+                          </section>
+                        )}
+                      </div>
+                    )}
+
+                    {effectiveTab === "runtime" && selected.runtime && (
+                      <section className="space-y-4">
+                        <div className="rounded-lg border border-border-soft bg-panel p-4">
+                          <div className="flex flex-wrap items-center justify-between gap-3">
+                            <div className="space-y-1">
+                              <div className="flex items-center gap-2 text-sm font-medium text-heading">
+                                <span>{t("plugins:detail.runtimeTitle")}</span>
+                                <span className="rounded bg-surface px-1.5 py-0.5 text-[11px] font-normal text-muted">
+                                  {selected.runtime.installed
+                                    ? t("plugins:detail.runtimeInstalled")
+                                    : t("plugins:detail.runtimeMissing")}
+                                </span>
+                              </div>
+                              {selected.runtime.estimatedSize && (
+                                <p className="text-xs text-subtle">
+                                  {t("plugins:detail.runtimeSize", {
+                                    size: selected.runtime.estimatedSize,
+                                  })}
+                                </p>
+                              )}
+                            </div>
+                            <div className="flex flex-wrap items-center gap-2">
+                              {!selected.runtime.installed && !selectedTask && (
+                                <Button
+                                  variant="default"
+                                  size="compact"
+                                  disabled={busy}
+                                  onClick={() => void installRuntime(selected.id)}
+                                >
+                                  <Download size={13} />
+                                  {t("plugins:detail.installRuntime")}
+                                </Button>
+                              )}
+                              {selected.runtime.installed && !selectedTask && (
+                                <Button
+                                  variant="outline"
+                                  size="compact"
+                                  disabled={busy || checkingId === selected.id}
+                                  onClick={() => void checkHealth(selected.id)}
+                                >
+                                  {checkingId === selected.id ? (
+                                    <Spinner size="sm" />
+                                  ) : (
+                                    <HeartPulse size={13} />
+                                  )}
+                                  {checkingId === selected.id
+                                    ? t("plugins:detail.checkingHealth")
+                                    : t("plugins:detail.checkHealth")}
+                                </Button>
+                              )}
+                              {selected.canUninstall && !selectedTask && (
+                                <Button
+                                  variant="ghost-destructive"
+                                  size="compact"
+                                  disabled={busy}
+                                  onClick={() => setConfirmUninstall(selected)}
+                                >
+                                  <Trash2 size={13} />
+                                  {t("plugins:detail.uninstall")}
+                                </Button>
+                              )}
+                            </div>
+                          </div>
+
+                          <dl className="mt-4 grid grid-cols-1 gap-2 border-t border-border-soft pt-3.5 text-xs sm:grid-cols-[112px_minmax(0,1fr)]">
+                            <dt className="text-subtle">{t("plugins:detail.runtimeManager")}</dt>
+                            <dd className="text-strong">
+                              {selected.runtime.binaryAvailable
+                                ? t("plugins:detail.runtimeManagerReady")
+                                : t("plugins:detail.runtimeManagerAuto")}
+                            </dd>
+                            {selected.runtime.runtimeDir && (
+                              <>
+                                <dt className="text-subtle">{t("plugins:detail.runtimePath")}</dt>
+                                <dd className="break-all font-mono text-[11px] text-muted">
+                                  {selected.runtime.runtimeDir}
+                                </dd>
+                              </>
+                            )}
+                          </dl>
+                        </div>
+
+                        <p className="rounded-lg border border-border-soft bg-panel px-3.5 py-2.5 text-xs text-subtle">
+                          {t("plugins:detail.enableHint")}
+                        </p>
+                      </section>
+                    )}
+                  </div>
+
+                  {/* Right Metadata Sidebar */}
+                  <aside className="space-y-5 text-xs min-[860px]:border-l min-[860px]:border-border-soft min-[860px]:pl-6">
+                    <section className="space-y-2.5">
+                      <h3 className="text-xs font-medium text-heading">
+                        {t("plugins:detail.metaInstallation")}
+                      </h3>
+                      <dl className="grid grid-cols-[64px_minmax(0,1fr)] gap-x-2 gap-y-2">
+                        <dt className="text-subtle">{t("plugins:detail.metaIdentifier")}</dt>
+                        <dd className="truncate font-mono text-[11px] text-strong">
+                          {selected.id}
+                        </dd>
+
+                        <dt className="text-subtle">{t("plugins:detail.metaVersion")}</dt>
+                        <dd className="font-mono text-[11px] text-strong">{selected.version}</dd>
+
+                        <dt className="text-subtle">{t("plugins:detail.metaStatus")}</dt>
+                        <dd className="text-strong">
+                          {selected.status === "enabled"
+                            ? t("plugins:detail.statusEnabled")
+                            : selected.status === "error"
+                              ? t("plugins:detail.statusError")
+                              : t("plugins:detail.statusDisabled")}
+                        </dd>
+
+                        {selected.runtime && (
+                          <>
+                            <dt className="text-subtle">{t("plugins:detail.metaRuntime")}</dt>
+                            <dd className="text-strong">
+                              {selected.runtime.installed
+                                ? `Pixi · ${t("plugins:detail.runtimeInstalled")}`
+                                : `Pixi · ${t("plugins:detail.runtimeMissing")}`}
+                            </dd>
+                          </>
+                        )}
+
+                        {selected.runtime?.estimatedSize && (
+                          <>
+                            <dt className="text-subtle">{t("plugins:detail.metaSize")}</dt>
+                            <dd className="text-strong">{selected.runtime.estimatedSize}</dd>
+                          </>
+                        )}
+
+                        {selected.license && (
+                          <>
+                            <dt className="text-subtle">{t("plugins:detail.metaLicense")}</dt>
+                            <dd className="text-strong">{selected.license}</dd>
+                          </>
+                        )}
+                      </dl>
+                    </section>
+
+                    {categoryTags.length > 0 && (
+                      <section className="space-y-2 border-t border-border-soft pt-4">
+                        <h3 className="text-xs font-medium text-heading">
+                          {t("plugins:detail.metaCategories")}
+                        </h3>
+                        <div className="flex flex-wrap gap-1.5">
+                          {categoryTags.map((tag) => (
+                            <span
+                              key={tag}
+                              className="rounded border border-border-soft bg-panel px-1.5 py-0.5 text-[11px] text-muted"
+                            >
+                              {tag}
+                            </span>
+                          ))}
+                        </div>
+                      </section>
+                    )}
+
+                    <section className="space-y-1 border-t border-border-soft pt-4">
+                      <h3 className="pb-1 text-xs font-medium text-heading">
+                        {t("plugins:detail.metaResources")}
+                      </h3>
+                      <div className="flex flex-col items-start gap-0.5">
+                        <Button
+                          variant="link"
+                          size="compact"
+                          onClick={() => void window.eta.pluginsOpenFolder(selected.id)}
+                        >
+                          <FolderOpen size={12} />
+                          {t("plugins:detail.openFolder")}
+                        </Button>
+                        {selected.supportsHealthCheck &&
+                          (!selected.runtime || selected.runtime.installed) && (
+                            <Button
+                              variant="link"
+                              size="compact"
+                              disabled={busy || checkingId === selected.id || Boolean(selectedTask)}
+                              onClick={() => void checkHealth(selected.id)}
+                            >
+                              <HeartPulse size={12} />
+                              {t("plugins:detail.checkHealth")}
+                            </Button>
+                          )}
+                        <Button
+                          variant="link"
+                          size="compact"
+                          disabled={busy || loading}
+                          onClick={() => void refreshPlugins()}
+                        >
+                          <RefreshCw size={12} />
+                          {t("plugins:sidebar.refresh")}
+                        </Button>
+                      </div>
+                    </section>
+                  </aside>
+                </div>
+              </div>
+            ) : loading ? (
+              <div className="flex items-center justify-center py-20">
+                <Spinner />
+              </div>
+            ) : (
+              <div className="flex flex-col items-center justify-center gap-2 py-20 text-center">
+                <Blocks size={28} className="text-subtle" aria-hidden="true" />
+                <h2 className="text-base font-medium text-heading">{t("plugins:empty.title")}</h2>
+                <p className="max-w-md text-xs text-subtle">{t("plugins:empty.description")}</p>
+              </div>
+            )}
+          </div>
+        </ScrollArea>
+      </ToastScope>
+
+      <Dialog
+        open={confirmUninstall !== null}
+        onOpenChange={(open) => {
+          if (!open) setConfirmUninstall(null);
+        }}
+      >
+        {confirmUninstall && (
+          <DialogContent variant="compact-form">
+            <div className="flex flex-col gap-3">
+              <DialogTitle className="text-sm font-medium text-foreground">
+                {t("plugins:detail.uninstallConfirmTitle", {
+                  name: localizedPluginText(locale, confirmUninstall.name, confirmUninstall.nameZh),
+                })}
+              </DialogTitle>
+              <p className="text-xs leading-relaxed text-subtle">
+                {confirmUninstall.removablePackage
+                  ? t("plugins:detail.uninstallConfirmBodyPackage")
+                  : t("plugins:detail.uninstallConfirmBodyRuntime", {
+                      size: confirmUninstall.runtime?.estimatedSize ?? "",
+                    })}
+              </p>
+              <div className="mt-1 flex justify-end gap-2">
+                <Button
+                  variant="ghost-muted"
+                  size="compact"
+                  onClick={() => setConfirmUninstall(null)}
+                >
+                  {t("plugins:detail.cancel")}
+                </Button>
+                <Button
+                  variant="ghost-destructive"
+                  size="compact"
+                  onClick={() => {
+                    const targetId = confirmUninstall.id;
+                    setConfirmUninstall(null);
+                    void uninstallPlugin(targetId);
+                  }}
+                >
+                  {t("plugins:detail.uninstallConfirmAction")}
+                </Button>
+              </div>
+            </div>
+          </DialogContent>
+        )}
+      </Dialog>
+    </DesktopLayout>
+  );
+}

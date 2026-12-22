@@ -66,7 +66,11 @@ export function parsePiModelsList(stdout: string): HarnessModelSpec[] {
   return models;
 }
 
-export function buildPiArgs(request: HarnessRunRequest, sessionId: string | undefined): string[] {
+export function buildPiArgs(
+  request: HarnessRunRequest,
+  sessionId: string | undefined,
+  extensionPaths: readonly string[] = [],
+): string[] {
   const args = ["--mode", "json", "-p", "--model", request.modelId];
   if (request.thinkingLevel) {
     args.push("--thinking", request.thinkingLevel);
@@ -79,6 +83,9 @@ export function buildPiArgs(request: HarnessRunRequest, sessionId: string | unde
     }
     if (request.sandboxMode === "read-only") {
       args.push("--tools", "read");
+    }
+    for (const extPath of extensionPaths) {
+      if (extPath) args.push("-e", extPath);
     }
   }
   args.push("--", request.prompt);
@@ -100,6 +107,7 @@ export interface PiAdapterOptions {
   readonly binaryPath?: string;
   readonly runCmd?: typeof runCommand;
   readonly spawnStream?: typeof spawnStreamingCommand;
+  readonly getExtensionPaths?: () => readonly string[];
 }
 
 export function createPiAdapter(options: PiAdapterOptions = {}): HarnessAdapter {
@@ -125,7 +133,7 @@ export function createPiAdapter(options: PiAdapterOptions = {}): HarnessAdapter 
       if (sessionId) {
         emit({ type: "session", sessionId });
       }
-      const args = buildPiArgs(request, sessionId);
+      const args = buildPiArgs(request, sessionId, options.getExtensionPaths?.() ?? []);
       let streamedText = "";
       let fallbackText: string | undefined;
       let usage: HarnessUsage | undefined;
