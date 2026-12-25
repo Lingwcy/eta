@@ -14,6 +14,7 @@ import { clampThinkingLevel } from "@earendil-works/pi-ai";
 import { Context, DateTime, Effect, Layer, SynchronizedRef } from "effect";
 import type { OperationAdmission, SessionResponse, ThinkingLevel } from "../../agent/protocol.ts";
 import { ScheduleLifecycleService } from "../schedules/lifecycle.ts";
+import { CoreEnvironmentService } from "../environment.ts";
 import { CatalogService } from "../catalog/index.ts";
 import type { CatalogError } from "../catalog/json-store.ts";
 import { ConversationService } from "../conversations/index.ts";
@@ -121,6 +122,7 @@ export class ThreadService extends Context.Service<
     ThreadService,
     Effect.gen(function* () {
       const catalog = yield* CatalogService;
+      const environment = yield* CoreEnvironmentService;
       const paths = yield* AppPathsService;
       const ownership = yield* WorkspaceOwnershipService;
       const schedules = yield* ScheduleLifecycleService;
@@ -532,6 +534,13 @@ export class ThreadService extends Context.Service<
                     ),
                   );
                 yield* removal.commit;
+                if (environment.harnesses) {
+                  yield* Effect.promise(() =>
+                    environment
+                      .harnesses!.deleteThread(thread.sessionRef.metadata.id)
+                      .catch(() => {}),
+                  );
+                }
                 yield* ownership.coordinate(
                   Effect.gen(function* () {
                     const current = yield* catalog.read;

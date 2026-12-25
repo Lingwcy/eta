@@ -173,7 +173,7 @@ export function FileViewerPanel({
   const canViewDiff = Boolean(
     readyPreview && onOpenDiff && changedPaths?.has(readyPreview.displayPath),
   );
-  const vscodeEditor = editors.find((editor) => editor.id === "vscode");
+  const primaryEditor = editors.find((editor) => editor.id === "vscode") ?? editors[0];
   const copyTarget = readyPreview?.displayPath ?? preview?.displayPath ?? active.path;
   const isCopied = copiedPath === copyTarget;
 
@@ -332,13 +332,13 @@ export function FileViewerPanel({
               >
                 <Folder size={13} aria-hidden="true" />
               </Button>
-              {vscodeEditor && (
+              {primaryEditor && (
                 <Button
                   variant="ghost-muted"
                   size="icon-tiny"
-                  aria-label={t("chat:markdownLink.openInEditor", { name: vscodeEditor.name })}
-                  title={t("chat:markdownLink.openInEditor", { name: vscodeEditor.name })}
-                  onClick={() => openExternal({ kind: "editor", editorId: vscodeEditor.id })}
+                  aria-label={t("chat:markdownLink.openInEditor", { name: primaryEditor.name })}
+                  title={t("chat:markdownLink.openInEditor", { name: primaryEditor.name })}
+                  onClick={() => openExternal({ kind: "editor", editorId: primaryEditor.id })}
                 >
                   <Code2 size={13} aria-hidden="true" />
                 </Button>

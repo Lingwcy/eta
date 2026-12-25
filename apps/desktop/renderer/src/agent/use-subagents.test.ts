@@ -26,8 +26,10 @@ test("workspace invalidation follows tool completion, not streamed tokens, and r
   const container = document.createElement("div");
   document.body.append(container);
   root = createRoot(container);
-  function View({ threadId }: { threadId: string }) {
-    const state = useSubagents(threadId);
+  let renders = 0;
+  function View({ threadId, version = 0 }: { threadId: string; version?: number }) {
+    renders++;
+    const state = useSubagents(threadId, version);
     return createElement(
       "output",
       null,
@@ -51,6 +53,7 @@ test("workspace invalidation follows tool completion, not streamed tokens, and r
   const publish = async (listener: (event: AgentEvent) => void, value: AgentSnapshot) =>
     act(async () => listener({ type: "snapshot", value: { snapshot: value, contextTokens: 0 } }));
   await act(async () => root!.render(createElement(View, { threadId: "first" })));
+  const rendersAfterMount = renders;
   await publish(observers[0]!, snapshot);
   expect(container.textContent).toBe("0:");
   await publish(observers[0]!, {
@@ -63,12 +66,25 @@ test("workspace invalidation follows tool completion, not streamed tokens, and r
       },
     ],
   });
+  await publish(observers[0]!, {
+    ...snapshot,
+    transcript: [
+      {
+        id: "streamed-2",
+        type: "message",
+        message: { role: "user", content: "another token", timestamp: 11 },
+      },
+    ],
+  });
+  // Streamed token snapshots with unchanged subagents and tool status must not re-render root consumers.
+  expect(renders).toBe(rendersAfterMount);
   expect(container.textContent).toBe("0:");
   await publish(observers[0]!, {
     ...snapshot,
     operation: { ...snapshot.operation!, runningTools: [] },
   });
   expect(container.textContent).toBe("1:");
+  const rendersAfterRevision = renders;
   await publish(observers[0]!, {
     ...snapshot,
     operation: {
@@ -82,11 +98,15 @@ test("workspace invalidation follows tool completion, not streamed tokens, and r
     operation: { ...snapshot.operation!, runningTools: [] },
   });
   expect(container.textContent).toBe("1:");
+  expect(renders).toBe(rendersAfterRevision);
+  // Bumping version on the same thread resets the binding cleanly instead of retaining stale revision.
+  await act(async () => root!.render(createElement(View, { threadId: "first", version: 1 })));
+  expect(container.textContent).toBe("0:");
   await act(async () => root!.render(createElement(View, { threadId: "second" })));
-  expect(stops).toHaveBeenCalledOnce();
+  expect(stops).toHaveBeenCalledTimes(2);
   expect(container.textContent).toBe("0:");
   await publish(observers[0]!, snapshot);
   expect(container.textContent).toBe("0:");
-  await publish(observers[1]!, { ...snapshot, operation: null });
+  await publish(observers[2]!, { ...snapshot, operation: null });
   expect(container.textContent).toBe("0:");
 });

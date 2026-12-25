@@ -83,13 +83,16 @@ function refreshBackground() {
 }
 
 function notifyUpdate(state: UpdateState) {
-  for (const window of BrowserWindow.getAllWindows())
+  for (const window of BrowserWindow.getAllWindows()) {
+    if (window.isDestroyed() || window.webContents.isDestroyed()) continue;
     window.webContents.send("eta:update-state", state);
+  }
 }
 
 function notifyLibrary(reason?: "credentials") {
   refreshBackground();
   for (const window of BrowserWindow.getAllWindows()) {
+    if (window.isDestroyed() || window.webContents.isDestroyed()) continue;
     if (reason === "credentials") window.webContents.send("eta:library-changed", reason);
     else window.webContents.send("eta:library-changed");
   }

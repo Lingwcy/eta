@@ -94,7 +94,7 @@ export function desktopShortcut(input: {
   control?: boolean;
   shift?: boolean;
   alt?: boolean;
-  /** On macOS, Ctrl+K stays with the text system, where it deletes to the end of the line. */
+  /** On macOS, Ctrl+letter keys stay with the Cocoa text system instead of triggering Cmd shortcuts. */
   mac?: boolean;
 }): DesktopShortcut | undefined {
   const key = input.key.toLowerCase();
@@ -102,11 +102,13 @@ export function desktopShortcut(input: {
     return "toggle-inspector";
   if (input.control && key === "tab" && !input.alt)
     return input.shift ? "previous-tab" : "next-tab";
-  if (!(input.meta || input.control) || input.alt) return;
+  const primary = input.mac
+    ? Boolean(input.meta && !input.control)
+    : Boolean(input.meta || input.control);
+  if (!primary || input.alt) return;
   if (/^[1-9]$/.test(key)) return { select: Number(key) - 1 };
   if (key === "t") return input.shift ? "reopen-tab" : "new-browser";
   if (input.shift) return;
-  if (key === "k" && input.mac && !input.meta) return;
   return (
     {
       n: "new-chat",

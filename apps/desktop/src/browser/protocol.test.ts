@@ -31,6 +31,13 @@ test("browser shortcuts work with both platform modifiers and preserve ordinary 
   expect(desktopShortcut({ key: "k", meta: true, mac: true })).toBe("search");
   expect(desktopShortcut({ key: "k", control: true })).toBe("search");
   expect(desktopShortcut({ key: "k", control: true, mac: true })).toBeUndefined();
+  expect(desktopShortcut({ key: "b", control: true, mac: true })).toBeUndefined();
+  expect(desktopShortcut({ key: "n", control: true, mac: true })).toBeUndefined();
+  expect(desktopShortcut({ key: "t", control: true, mac: true })).toBeUndefined();
+  expect(desktopShortcut({ key: "w", control: true, mac: true })).toBeUndefined();
+  expect(desktopShortcut({ key: "l", control: true, mac: true })).toBeUndefined();
+  expect(desktopShortcut({ key: "b", meta: true, mac: true })).toBe("toggle-sidebar");
+  expect(desktopShortcut({ key: "Tab", control: true, mac: true })).toBe("next-tab");
   expect(desktopShortcut({ key: "t" })).toBeUndefined();
   expect(desktopShortcut({ key: "t", control: true, alt: true })).toBeUndefined();
 });
