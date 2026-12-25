@@ -8,7 +8,7 @@ import { BotConnectionSchema } from "./bot-schema.ts";
 import { BotRequestError } from "../shared/bot-request-error.ts";
 import { SubagentCommandSchema, SubagentSettingsSchema } from "@eta/core/shared/subagent-schema";
 import { builtinToolNames } from "@eta/core/tools";
-import { agentThinkingVariants, themePreferences } from "../appearance.ts";
+import { agentThinkingVariants, seasonalThemes, themePreferences } from "../appearance.ts";
 import { Schema } from "effect";
 import type { DesktopApplication } from "./bootstrap.ts";
 import type { CommandReply } from "../bridge.ts";
@@ -238,6 +238,7 @@ const Command = Schema.Union([
       computerUse: RuntimeSettingsSchema.fields.computerUse,
       theme: Schema.optionalKey(Schema.Literals(themePreferences)),
       agentThinkingVariant: Schema.optionalKey(Schema.Literals(agentThinkingVariants)),
+      seasonalTheme: Schema.optionalKey(Schema.Literals(seasonalThemes)),
       backgroundOnClose: Schema.optionalKey(Schema.Boolean),
       autoCheckUpdates: Schema.optionalKey(Schema.Boolean),
     }),

@@ -28,6 +28,7 @@ export type DesktopShortcut =
   | "close-tab"
   | "reopen-tab"
   | "settings"
+  | "search"
   | "toggle-sidebar"
   | "toggle-inspector"
   | "next-tab"
@@ -93,6 +94,8 @@ export function desktopShortcut(input: {
   control?: boolean;
   shift?: boolean;
   alt?: boolean;
+  /** On macOS, Ctrl+K stays with the text system, where it deletes to the end of the line. */
+  mac?: boolean;
 }): DesktopShortcut | undefined {
   const key = input.key.toLowerCase();
   if (input.alt && key === "arrowleft" && !input.meta && !input.control && !input.shift)
@@ -103,13 +106,15 @@ export function desktopShortcut(input: {
   if (/^[1-9]$/.test(key)) return { select: Number(key) - 1 };
   if (key === "t") return input.shift ? "reopen-tab" : "new-browser";
   if (input.shift) return;
+  if (key === "k" && input.mac && !input.meta) return;
   return (
     {
       n: "new-chat",
+      k: "search",
       w: "close-tab",
       ",": "settings",
       b: "toggle-sidebar",
       l: "focus-address",
     } as const
-  )[key as "n" | "w" | "," | "b" | "l"];
+  )[key as "n" | "k" | "w" | "," | "b" | "l"];
 }

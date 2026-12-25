@@ -79,8 +79,8 @@ test.each(["win32", "darwin", "linux"])(
         if (platform === "win32") {
           expect(options.titleBarStyle).toBe("hidden");
           expect(options.titleBarOverlay).toEqual({
-            color: "#e9e9e9",
-            symbolColor: "#262626",
+            color: "#eeeef0",
+            symbolColor: "#26282c",
             height: 42,
           });
           expect(options.autoHideMenuBar).toBe(true);
@@ -149,7 +149,7 @@ test.each(["win32", "darwin", "linux"])(
       windows.open("detached");
       const overlay = new fake.Window();
       for (const current of fake.Window.all.slice(0, 2)) {
-        expect(current.options.backgroundColor).toBe("#191a1c");
+        expect(current.options.backgroundColor).toBe("#131416");
         expect(current.options.webPreferences?.additionalArguments).toEqual([
           "--eta-appearance=dark:dark:1",
         ]);
@@ -157,7 +157,7 @@ test.each(["win32", "darwin", "linux"])(
       const light = { preference: "light" as const, resolved: "light" as const, revision: 2 };
       windows.updateAppearance(light);
       for (const current of fake.Window.all.slice(0, 2)) {
-        expect(current.setBackgroundColor).toHaveBeenLastCalledWith("#e9e9e9");
+        expect(current.setBackgroundColor).toHaveBeenLastCalledWith("#eeeef0");
         expect(current.webContents.send).toHaveBeenLastCalledWith("eta:appearance-changed", light);
         expect(current.setTitleBarOverlay).toHaveBeenCalledTimes(platform === "win32" ? 1 : 0);
       }

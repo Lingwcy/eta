@@ -45,5 +45,5 @@ test("instances keep independent languages and render actual plural counts", asy
   expect(english.t("navigation:tabPresentations.settings")).toBe("设置");
   expect(chinese.language).toBe("zh-CN");
   english.removeResourceBundle("zh-CN", "settings");
-  expect(english.t("settings:appearance.languageSection")).toBe("Language");
+  expect(english.t("settings:appearance.languageSection")).toBe("Interface");
 });

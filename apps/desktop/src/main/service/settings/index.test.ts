@@ -7,7 +7,7 @@ import { afterEach, expect, test } from "vite-plus/test";
 import { AppPathsService } from "@eta/core/platform/app-paths";
 import { DesktopSettingsService } from "./index.ts";
 import { ModelCatalogService } from "../models/index.ts";
-import { agentThinkingVariants } from "../../../appearance.ts";
+import { agentThinkingVariants, seasonalThemes } from "../../../appearance.ts";
 import { dispatchCommand } from "../../ipc.ts";
 import type { DesktopApplication } from "../../bootstrap.ts";
 import { defaultSubagentSettings } from "@eta/core/shared/subagents";
@@ -373,6 +373,23 @@ test.each(agentThinkingVariants)(
     });
   },
 );
+
+test.each(seasonalThemes)("seasonal theme %s persists and returns to automatic", async (theme) => {
+  const { runtime, settings, open } = await setup();
+  const application = {
+    updateSettings: (patch) => runtime.runPromise(settings.update(patch)),
+  } satisfies Pick<DesktopApplication, "updateSettings">;
+  await dispatchCommand(application as DesktopApplication, {
+    type: "settings",
+    patch: { seasonalTheme: theme },
+  });
+  await runtime.dispose();
+  const next = open();
+  const reopened = await next.runPromise(DesktopSettingsService);
+  expect((await next.runPromise(reopened.read)).seasonalTheme).toBe(theme);
+  await next.runPromise(reopened.update({ seasonalTheme: "auto" }));
+  expect((await next.runPromise(reopened.read)).seasonalTheme).toBe("auto");
+});
 
 test("unknown thinking styles leave persisted preferences unchanged", async () => {
   const { directory, runtime, settings } = await setup();

@@ -387,7 +387,7 @@ test("outer width and file-list width resize and persist independently, with a f
   await dispatch(inner, pointer("pointercancel", 450));
   expect(inner.getAttribute("aria-valuenow")).toBe("256");
   await key(outer, "Home");
-  expect(width()).toBe(340.5);
+  expect(width()).toBe(343);
   expect(inner.getAttribute("aria-valuenow")).toBe("256");
   await render(true);
   await key(divider(), "Home");

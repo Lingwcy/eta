@@ -5,40 +5,17 @@ import {
   scheduleToolResult,
 } from "@/components/schedules/schedule-tool-notice";
 import { useMessageExpansion } from "@/components/chat/chat-message-state";
-import {
-  Bot,
-  Clock3,
-  CircleX,
-  FileCode2,
-  FilePenLine,
-  Globe,
-  Monitor,
-  Plug,
-  Search,
-  Terminal,
-  Wrench,
-} from "lucide-react";
+import { CircleX, Clock3, FileDiff } from "lucide-react";
 import type { SnapshotTool } from "@eta/core/agent/protocol";
 import { cn } from "@/lib/utils";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { Reveal } from "@/components/ui/reveal";
+import { Spinner } from "@/components/ui/spinner";
+import { toolIcon, toolTarget } from "./tool-rows";
 import { ToolDetailsPanel } from "./tool-details-panel";
 import { computerScreenshotImages, ToolScreenshotPreview } from "./tool-screenshot-preview";
 import { useFileChangeAction } from "@/agent/file-diff-actions";
 import { Button } from "@/components/ui/button";
-import { FileDiff } from "lucide-react";
-
-const toolIcons = {
-  read: Search,
-  search: Search,
-  edit: FilePenLine,
-  write: FileCode2,
-  bash: Terminal,
-  web: Globe,
-  subagent: Bot,
-  mcp: Plug,
-  computer: Monitor,
-};
 
 /** Tool details start collapsed; result updates preserve the chosen display mode. */
 export function ToolItem({ tool }: { tool: SnapshotTool }) {
@@ -66,7 +43,7 @@ function GenericToolItem({ tool }: { tool: SnapshotTool }) {
   const running = tool.status === "running";
   const waiting = tool.status === "waiting";
   const preparing = tool.status === "generating" || tool.status === "pending";
-  const Icon = failed ? CircleX : (toolIcons[tool.toolName as keyof typeof toolIcons] ?? Wrench);
+  const Icon = failed ? CircleX : toolIcon(tool.toolName);
   const label = preparing
     ? t(tool.status === "generating" ? "chat:toolItem.generating" : "chat:toolItem.pending", {
         toolName: tool.toolName,
@@ -82,6 +59,9 @@ function GenericToolItem({ tool }: { tool: SnapshotTool }) {
             : tool.status === "stopped"
               ? t("chat:toolItem.stopped", { toolName: tool.toolName })
               : t("chat:toolItem.noResultRecorded", { toolName: tool.toolName });
+  const busy = running || preparing;
+  // Without a description, the tool and what it works on say more than its status.
+  const target = tool.description || preparing ? undefined : toolTarget(tool);
   const stateLabel = t(`chat:toolItem.state.${failed ? "failed" : tool.status}`);
   const screenshots = computerScreenshotImages(tool);
   return (
@@ -101,15 +81,36 @@ function GenericToolItem({ tool }: { tool: SnapshotTool }) {
                 },
               )}`}
             >
-              <Icon size={14} aria-hidden="true" />
+              {busy ? (
+                <span className="flex size-3.5 shrink-0 items-center justify-center">
+                  <Spinner size="xs" tone={running ? "brand" : "neutral"} />
+                </span>
+              ) : (
+                <Icon
+                  size={14}
+                  aria-hidden="true"
+                  className={cn(failed && "text-danger-text-600")}
+                />
+              )}
               <span
-                className={cn("min-w-0 flex-1 truncate", failed && "text-danger-text-600")}
+                className={cn(
+                  "min-w-0 flex-1 truncate",
+                  running && "text-strong",
+                  failed && "text-danger-text-600",
+                )}
                 title={tool.description}
               >
-                {tool.description ?? label}
+                {tool.description ??
+                  (target ? (
+                    <>
+                      {tool.toolName} <span className="ml-1 font-mono text-[11px]">{target}</span>
+                    </>
+                  ) : (
+                    label
+                  ))}
               </span>
-              {tool.description && tool.status !== "settled" && (
-                <span className="shrink-0 text-xs">{stateLabel}</span>
+              {(tool.description || target) && tool.status !== "settled" && (
+                <span className={busy ? "sr-only" : "shrink-0 text-xs"}>{stateLabel}</span>
               )}
             </CollapsibleTrigger>
           </div>

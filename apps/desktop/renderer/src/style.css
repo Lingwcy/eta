@@ -2,7 +2,7 @@
 
 @custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
 
-/* Light values preserve the existing UI; dark values describe the same visual roles. */
+/* Light and dark values describe the same visual roles. */
 @theme inline {
   --color-solid-border: var(--eta-solid-border);
   --color-task-foreground: var(--eta-task-foreground);
@@ -47,7 +47,10 @@
   --color-on-solid: var(--eta-on-solid);
   --color-panel: var(--eta-panel);
   --color-positive-fill-500: var(--eta-positive-fill-500);
+  --color-raised: var(--eta-raised);
   --color-secondary: var(--eta-secondary);
+  --shadow-raised: var(--eta-shadow-raised);
+  --shadow-popup: var(--eta-shadow-popup);
   --color-shell: var(--eta-shell);
   --color-sky-border-500: var(--eta-sky-border-500);
   --color-sky-fill-400: var(--eta-sky-fill-400);
@@ -88,13 +91,13 @@
 :root {
   color-scheme: light dark;
   --eta-accent-fill: light-dark(#0866e6, #2563eb);
-  --eta-app-foreground: light-dark(#292b2e, #eceef1);
-  --eta-border: light-dark(var(--color-neutral-200), #3b3e44);
+  --eta-app-foreground: light-dark(#26282c, #e6e8ec);
+  --eta-border: light-dark(#e2e3e6, #33363d);
   --eta-border-control: light-dark(var(--color-neutral-400), #777d88);
   --eta-border-dark: light-dark(var(--color-neutral-800), #3b3e44);
   --eta-border-emphasis: light-dark(var(--color-neutral-500), #9a9fa9);
-  --eta-border-soft: light-dark(var(--color-neutral-100), #303238);
-  --eta-border-strong: light-dark(var(--color-neutral-300), #515660);
+  --eta-border-soft: light-dark(#ededf0, #292b31);
+  --eta-border-strong: light-dark(#cfd1d6, #4d525c);
   --eta-brand: light-dark(#ed714b, #f29575);
   --eta-brand-strong: light-dark(#cf5530, #ffac8e);
   --eta-caution-text-600: light-dark(var(--color-orange-600), #fb923c);
@@ -114,8 +117,8 @@
   --eta-focus: light-dark(#0866e6, #6ca7ff);
   --eta-focus-ring-400: light-dark(var(--color-neutral-400), #6ca7ff);
   --eta-focus-ring-500: light-dark(var(--color-neutral-500), #6ca7ff);
-  --eta-foreground: light-dark(var(--color-neutral-900), #eceef1);
-  --eta-heading: light-dark(var(--color-neutral-800), #e0e3e9);
+  --eta-foreground: light-dark(#17181b, #f2f3f5);
+  --eta-heading: light-dark(#1f2125, #eef0f3);
   --eta-info-border-500: light-dark(var(--color-blue-500), #3c5a83);
   --eta-info-fill-500: light-dark(var(--color-blue-500), var(--color-blue-500));
   --eta-info-text-300: light-dark(var(--color-blue-300), #7bb2ff);
@@ -124,12 +127,18 @@
   --eta-info-tint-100: light-dark(var(--color-blue-100), #233552);
   --eta-info-tint-200: light-dark(var(--color-blue-200), #233552);
   --eta-menu-selected: light-dark(#007aff, #0866e6);
-  --eta-muted: light-dark(var(--color-neutral-400), #9a9fa9);
+  --eta-muted: light-dark(#858a94, #8b909b);
   --eta-on-solid: light-dark(#fff, #202124);
-  --eta-panel: light-dark(#f8f8f8, #2b2d31);
+  --eta-panel: light-dark(#f8f8f9, #202225);
   --eta-positive-fill-500: light-dark(var(--color-green-500), var(--color-green-500));
-  --eta-secondary: light-dark(var(--color-neutral-600), #b1b5bd);
-  --eta-shell: light-dark(#e9e9e9, #191a1c);
+  /* Depth order, back to front: shell, surface, panel, raised. Dark mode gets lighter toward the user. */
+  --eta-raised: light-dark(#fff, #25272b);
+  --eta-shadow-raised:
+    0 1px 2px light-dark(#17181b0a, #00000040), 0 6px 20px -6px light-dark(#17181b14, #00000059);
+  --eta-shadow-popup:
+    0 1px 2px light-dark(#17181b0d, #00000040), 0 12px 32px -8px light-dark(#17181b2e, #0000008c);
+  --eta-secondary: light-dark(#565a63, #adb2bb);
+  --eta-shell: light-dark(#eeeef0, #131416);
   --eta-sky-border-500: light-dark(var(--color-sky-500), #385d75);
   --eta-sky-fill-400: light-dark(var(--color-sky-400), var(--color-sky-400));
   --eta-sky-fill-500: light-dark(var(--color-sky-500), var(--color-sky-500));
@@ -141,18 +150,18 @@
   --eta-solid: light-dark(var(--color-neutral-900), #eceef1);
   --eta-solid-border: light-dark(var(--color-neutral-900), #eceef1);
   --eta-solid-hover: light-dark(var(--color-neutral-700), #c7cad1);
-  --eta-strong: light-dark(var(--color-neutral-700), #c7cad1);
-  --eta-subtle: light-dark(var(--color-neutral-500), #a5abb5);
+  --eta-strong: light-dark(#3b3e45, #cdd0d7);
+  --eta-subtle: light-dark(#6a6e78, #9ba0ab);
   --eta-success-text-400: light-dark(var(--color-emerald-400), #6ee7b7);
   --eta-success-text-500: light-dark(var(--color-emerald-500), #6ee7b7);
   --eta-success-text-600: light-dark(var(--color-emerald-600), #6ee7b7);
   --eta-success-text-700: light-dark(var(--color-emerald-700), #6ee7b7);
   --eta-success-tint-50: light-dark(var(--color-emerald-50), #213a32);
-  --eta-surface: light-dark(#fff, #222326);
-  --eta-surface-active: light-dark(var(--color-neutral-300), #454850);
-  --eta-surface-hover: light-dark(var(--color-neutral-200), #35373c);
-  --eta-surface-soft: light-dark(var(--color-neutral-50), #25272a);
-  --eta-surface-subtle: light-dark(var(--color-neutral-100), #292b2f);
+  --eta-surface: light-dark(#fff, #1b1c1f);
+  --eta-surface-active: light-dark(#cfd1d6, #484c55);
+  --eta-surface-hover: light-dark(#dfe0e4, #363940);
+  --eta-surface-soft: light-dark(#fafafb, #1f2023);
+  --eta-surface-subtle: light-dark(#f3f3f5, #26282c);
   --eta-task-foreground: light-dark(#0a0a0a, #eceef1);
   --eta-violet-text-400: light-dark(var(--color-violet-400), #c4b5fd);
   --eta-violet-text-500: light-dark(var(--color-violet-500), #c4b5fd);
@@ -186,6 +195,86 @@ body {
 :root[data-theme="dark"] ::selection {
   background: #304d76;
   color: #eceef1;
+}
+
+/* Reading typography for agent replies. Spacing belongs to the top of each block so runs stay even. */
+@layer components {
+  .eta-prose {
+    font-size: 0.875rem;
+    line-height: 1.75;
+    overflow-wrap: break-word;
+    color: var(--color-app-foreground);
+  }
+  .eta-prose > * + *,
+  .eta-prose li > * + * {
+    margin-top: 0.75rem;
+  }
+  .eta-prose :is(h1, h2, h3, h4, h5, h6) {
+    color: var(--color-heading);
+    font-weight: 600;
+    line-height: 1.4;
+    text-wrap: balance;
+  }
+  .eta-prose h1 {
+    font-size: 1.25rem;
+  }
+  .eta-prose h2 {
+    font-size: 1.0625rem;
+  }
+  .eta-prose h3 {
+    font-size: 0.9375rem;
+  }
+  .eta-prose > * + :is(h1, h2) {
+    margin-top: 1.75rem;
+  }
+  .eta-prose > * + :is(h3, h4, h5, h6) {
+    margin-top: 1.375rem;
+  }
+  .eta-prose > :is(h1, h2, h3, h4, h5, h6) + * {
+    margin-top: 0.375rem;
+  }
+  .eta-prose strong {
+    color: var(--color-heading);
+    font-weight: 600;
+  }
+  .eta-prose :is(ul, ol) {
+    padding-left: 1.375rem;
+  }
+  .eta-prose ul {
+    list-style: disc;
+  }
+  .eta-prose ol {
+    list-style: decimal;
+  }
+  .eta-prose ul.contains-task-list {
+    padding-left: 0;
+    list-style: none;
+  }
+  .eta-prose li + li {
+    margin-top: 0.25rem;
+  }
+  .eta-prose li > :is(ul, ol) {
+    margin-top: 0.25rem;
+  }
+  .eta-prose li::marker {
+    color: var(--color-muted);
+  }
+  .eta-prose blockquote {
+    border-left: 2px solid var(--color-border-strong);
+    padding-left: 0.875rem;
+    color: var(--color-secondary);
+  }
+  .eta-prose hr {
+    border-color: var(--color-border);
+    margin-block: 1.5rem;
+  }
+}
+
+@layer base {
+  /* One optical weight for icons at every size; explicit stroke utilities and attributes still win. */
+  svg.lucide[stroke-width="2"] {
+    stroke-width: 1.75;
+  }
 }
 
 @media (forced-colors: active) {
@@ -234,6 +323,20 @@ body {
   to {
     opacity: 1;
     transform: translateY(0);
+  }
+}
+
+@keyframes eta-message-send {
+  0% {
+    opacity: 0;
+    transform: translateY(52px) scale(0.9);
+  }
+  40% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
   }
 }
 

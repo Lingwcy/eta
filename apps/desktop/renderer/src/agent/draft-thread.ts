@@ -55,6 +55,7 @@ export class DraftThread {
     configuration?: CreateThreadConfiguration,
     worktree?: Omit<CreateWorktreeInput, "requestId">,
     environment?: "local" | "cloud",
+    requestId = this.messageIdentity(prompt, images),
   ) {
     if (this.pending) return this.pending;
     if (!prompt.trim() && !images?.length)
@@ -77,19 +78,26 @@ export class DraftThread {
       configuration,
       worktree,
       environment,
+      requestId,
     ).finally(() => {
       this.pending = undefined;
     });
     return this.pending;
   }
 
+  /** The identity the next submit of this message uses, so a view can show it before admission. */
+  messageIdentity(prompt: string, images?: readonly ImageAttachment[]) {
+    return submissionIdentity(this.uncertainSubmission, prompt.trim(), images);
+  }
+
   private async send(
     workspaceId: string | null,
     prompt: string,
-    images?: readonly ImageAttachment[],
-    configuration?: CreateThreadConfiguration,
-    worktree?: Omit<CreateWorktreeInput, "requestId">,
-    environment?: "local" | "cloud",
+    images: readonly ImageAttachment[] | undefined,
+    configuration: CreateThreadConfiguration | undefined,
+    worktree: Omit<CreateWorktreeInput, "requestId"> | undefined,
+    environment: "local" | "cloud" | undefined,
+    requestId: string,
   ) {
     const selection = workspaceId;
     if (worktree && !this.threadId) {
@@ -154,7 +162,6 @@ export class DraftThread {
             : {}),
       };
     }
-    const requestId = submissionIdentity(this.uncertainSubmission, prompt, images);
     try {
       await submitMessage(this.bridge, this.threadId, prompt, images, requestId);
       this.uncertainSubmission = undefined;

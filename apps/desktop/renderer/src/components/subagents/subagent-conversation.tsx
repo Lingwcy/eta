@@ -139,8 +139,8 @@ export function SubagentConversation({
           </output>
         )}
       </ChatTranscript>
-      <div className="w-full shrink-0 px-5 pb-4 min-[901px]:px-8">
-        <div className="mx-auto w-full max-w-[960px]">
+      <div className="w-full shrink-0 px-4 pb-4 min-[901px]:px-8">
+        <div className="mx-auto w-full max-w-[794px]">
           <ApprovalNotice
             requests={
               snapshot?.approvals?.filter(

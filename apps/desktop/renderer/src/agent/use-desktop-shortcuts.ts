@@ -7,6 +7,7 @@ export function useDesktopShortcuts(
   tabs: DesktopTabs,
   toggleSidebar: () => void,
   toggleInspector: () => void,
+  openSearch: () => void,
 ) {
   const run = useCallback(
     (action: DesktopShortcut) => {
@@ -31,6 +32,9 @@ export function useDesktopShortcuts(
           break;
         case "settings":
           tabs.openSettings();
+          break;
+        case "search":
+          openSearch();
           break;
         case "toggle-sidebar":
           toggleSidebar();
@@ -58,7 +62,7 @@ export function useDesktopShortcuts(
         }
       }
     },
-    [tabs, toggleSidebar, toggleInspector],
+    [tabs, toggleSidebar, toggleInspector, openSearch],
   );
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -69,6 +73,7 @@ export function useDesktopShortcuts(
         control: event.ctrlKey,
         shift: event.shiftKey,
         alt: event.altKey,
+        mac: navigator.userAgent.includes("Mac"),
       });
       if (action) {
         event.preventDefault();

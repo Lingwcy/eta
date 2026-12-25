@@ -30,6 +30,8 @@ export function CompositeInput({
   useTranslation();
   const [internalValue, setInternalValue] = useState(defaultValue);
   const [submitting, setSubmitting] = useState(false);
+  /** The message now shows in the chat; the draft is kept until admission in case it is refused. */
+  const [handedOver, setHandedOver] = useState(false);
   const [attachments, setAttachments] = useState<AttachmentItem[]>([]);
   const [attachmentError, setAttachmentError] = useState<Message>();
   const [dragging, setDragging] = useState(false);
@@ -46,7 +48,8 @@ export function CompositeInput({
   }, []);
   const pending = attachments.some((item) => !item.image && !item.error);
   const failed = attachments.some((item) => item.error);
-  const locked = disabled || submitting || (isRunning && !allowSubmitWhileRunning);
+  const blocked = disabled || (isRunning && !allowSubmitWhileRunning);
+  const locked = blocked || submitting;
   const prepare = (source: ImageSource) =>
     window.eta.prepareImage(source, cwd, toolbar.model?.provider, toolbar.model?.id);
   const addFiles = async (files: File[]) => {
@@ -151,6 +154,7 @@ export function CompositeInput({
         throw new LocalizedError("chat:compositeInput.thisModelSupportsUpToImagesPer", {
           count: maxPerMessage,
         });
+      setHandedOver(true);
       if (inputQueueSupported)
         await onSubmit(
           prompt,
@@ -169,7 +173,10 @@ export function CompositeInput({
         );
     } finally {
       sending.current = false;
-      if (mounted.current) setSubmitting(false);
+      if (mounted.current) {
+        setSubmitting(false);
+        setHandedOver(false);
+      }
     }
   };
   return (
@@ -197,7 +204,7 @@ export function CompositeInput({
         void addFiles(Array.from(event.dataTransfer.files));
       }}
       className={cn(
-        "@container/composer relative flex w-full min-w-0 flex-col gap-3 rounded-[24px] bg-surface p-4 shadow-[0_2px_6px_#00000006,0_1px_2px_#00000003] min-[701px]:px-5 min-[701px]:pt-5 min-[701px]:pb-3",
+        "@container/composer relative z-10 flex w-full min-w-0 flex-col gap-2 rounded-[18px] border border-contrast/10 bg-raised px-4 pt-3.5 pb-2.5 shadow-raised transition-[border-color] duration-(--eta-duration-fast) focus-within:border-contrast/20 motion-reduce:transition-none",
         dragging && "ring-2 ring-focus-ring-400",
         className,
       )}
@@ -213,7 +220,7 @@ export function CompositeInput({
           event.target.value = "";
         }}
       />
-      {attachments.length > 0 && (
+      {attachments.length > 0 && !handedOver && (
         <ImageAttachments
           items={attachments}
           disabled={locked}
@@ -229,14 +236,16 @@ export function CompositeInput({
         title={localizedMessage("chat:compositeInput.theAttachmentCouldNotBeAdded")}
       />
       <PromptTextarea
-        value={text}
+        value={handedOver ? "" : text}
         onChange={setText}
         onSubmit={(mode) => {
           void handleSubmit(mode);
         }}
         allowFollowUp={inputQueueSupported}
         placeholder={placeholder}
-        disabled={locked}
+        // Disabling the focused field would drop the caret on every send.
+        disabled={blocked && !submitting}
+        readOnly={submitting}
       />
       <ActionToolbar
         {...toolbar}
@@ -244,7 +253,7 @@ export function CompositeInput({
         disabled={disabled || submitting}
         isRunning={isRunning}
         allowSubmitWhileRunning={allowSubmitWhileRunning}
-        hasContent={Boolean(text.trim()) || attachments.length > 0}
+        hasContent={!handedOver && (Boolean(text.trim()) || attachments.length > 0)}
         onSubmit={() => {
           void handleSubmit();
         }}

@@ -28,6 +28,9 @@ test("browser shortcuts work with both platform modifiers and preserve ordinary 
   expect(desktopShortcut({ key: "w", control: true })).toBe("close-tab");
   expect(desktopShortcut({ key: "9", meta: true })).toEqual({ select: 8 });
   expect(desktopShortcut({ key: "l", meta: true })).toBe("focus-address");
+  expect(desktopShortcut({ key: "k", meta: true, mac: true })).toBe("search");
+  expect(desktopShortcut({ key: "k", control: true })).toBe("search");
+  expect(desktopShortcut({ key: "k", control: true, mac: true })).toBeUndefined();
   expect(desktopShortcut({ key: "t" })).toBeUndefined();
   expect(desktopShortcut({ key: "t", control: true, alt: true })).toBeUndefined();
 });

@@ -24,7 +24,7 @@ export function ComputeSidebar({
   return (
     <aside
       aria-label={t("compute:sidebar.label")}
-      className="flex w-[var(--sidebar-width)] shrink-0 flex-col rounded-l-[14px] border-r border-border-soft bg-panel py-2"
+      className="flex w-[var(--sidebar-width)] shrink-0 flex-col py-2"
     >
       <div className="px-2 py-1">
         <Button variant="ghost" size="row-sm" onClick={onAddAccount}>
@@ -57,7 +57,7 @@ export function ComputeSidebar({
                     <span className="relative flex shrink-0">
                       <PlatformIcon provider={account.provider} dimmed={!account.connected} />
                       {error && (
-                        <span className="absolute -right-0.5 -bottom-0.5 flex rounded-full bg-panel p-px">
+                        <span className="absolute -right-0.5 -bottom-0.5 flex rounded-full bg-shell p-px">
                           <StatusDot tone="danger" label={t("compute:account.statusFailed")} />
                         </span>
                       )}

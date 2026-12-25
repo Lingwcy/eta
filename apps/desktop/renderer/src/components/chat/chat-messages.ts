@@ -101,19 +101,3 @@ export function isActivityMessage(message: TranscriptMessage) {
     !hasNarrativeOrMedia(message)
   );
 }
-
-/** Matches `ChatMessage` render order (`thinking`, media/text, `tools`) at the top edge. */
-export function startsWithActivity(message: TranscriptMessage, hasTools = hasToolCalls(message)) {
-  if (message.role !== "assistant") return false;
-  if (hasThinking(message)) return true;
-  if (hasNarrativeOrMedia(message)) return false;
-  return hasToolCalls(message) && hasTools;
-}
-
-/** Matches `ChatMessage` render order (`thinking`, media/text, `tools`) at the bottom edge. */
-export function endsWithActivity(message: TranscriptMessage, hasTools = hasToolCalls(message)) {
-  if (message.role !== "assistant") return false;
-  if (hasToolCalls(message) && hasTools) return true;
-  if (hasNarrativeOrMedia(message)) return false;
-  return hasThinking(message);
-}

@@ -147,12 +147,31 @@ export function useDesktopController(
     desktop.selectMainModel,
   ]);
   const operation = snapshot?.operation;
-  const thinking = useThinkingStatus(tab.threadId ?? null, snapshot);
+  const messagesObserved = Boolean(
+    snapshot?.queuedInputs?.length ||
+    snapshot?.transcript.some(
+      (entry) => entry.message.role === "user" || entry.message.role === "assistant",
+    ),
+  );
+  const draftInput =
+    draftSubmitted && !messagesObserved && !snapshot?.lastResult && !agent.submittedInputs.length
+      ? draftSubmitted
+      : null;
+  const executable = !snapshot?.recoveryRequired && !snapshot?.faulted && !snapshot?.blockedReason;
+  // Placing the first message and starting its run can arrive separately; wait for the run.
+  const draftAnswered = Boolean(
+    operation ||
+    snapshot?.lastResult ||
+    snapshot?.transcript.some((entry) => entry.message.role === "assistant"),
+  );
+  const awaitingDraft =
+    Boolean(draftSubmitted) && !draftAnswered && executable && agent.connection !== "error";
   const running = Boolean(
     ((operation || snapshot?.compacting) && !snapshot?.recoveryRequired) ||
     agent.admission ||
     agent.submitting ||
-    pending,
+    pending ||
+    awaitingDraft,
   );
   const backgroundWork = Boolean(snapshot && !running && hasThreadActivity(snapshot));
   // Until a durable thread exists there is nothing to stop; the composer stays disabled instead.
@@ -174,38 +193,23 @@ export function useDesktopController(
   const preferredSandboxMode =
     modelLibrary?.settings.defaultSandboxMode ??
     (cloud ? defaultSandboxMode : defaultDesktopSandboxMode);
-  const snapshotHasMessages = Boolean(
-    snapshot?.queuedInputs?.length ||
-    snapshot?.transcript.some(
-      (entry) => entry.message.role === "user" || entry.message.role === "assistant",
-    ),
-  );
   useEffect(() => {
-    if (draftSubmitted && (snapshotHasMessages || snapshot?.lastResult)) {
+    if (draftSubmitted && draftAnswered && (messagesObserved || snapshot?.lastResult))
       setDraftSubmitted(null);
-    }
-  }, [draftSubmitted, snapshotHasMessages, snapshot?.lastResult]);
-  const activeDraftSubmitted =
-    draftSubmitted && !snapshotHasMessages && !snapshot?.lastResult && !agent.submittedInputs.length
-      ? draftSubmitted
-      : null;
-  const submittedInputs = activeDraftSubmitted
-    ? [activeDraftSubmitted, ...agent.submittedInputs]
+  }, [draftSubmitted, draftAnswered, messagesObserved, snapshot?.lastResult]);
+  const submittedInputs = draftInput
+    ? [draftInput, ...agent.submittedInputs]
     : agent.submittedInputs;
-  const hasMessages = Boolean(submittedInputs.length || snapshotHasMessages);
-  const optimisticThinking =
-    !thinking &&
-    running &&
-    submittedInputs.length > 0 &&
-    !snapshot?.recoveryRequired &&
-    !snapshot?.faulted &&
-    !snapshot?.blockedReason
-      ? {
-          label: t("chat:useThinkingStatus.waitingForTheFirstResponse"),
-          startedAt: submittedInputs[0]!.submittedAt,
-          waiting: true,
-        }
-      : null;
+  const hasMessages = Boolean(submittedInputs.length || messagesObserved);
+  // An admitted message leaves the submitted inputs before its run is necessarily observed.
+  const thinking = useThinkingStatus(tab.threadId ?? null, snapshot, {
+    active:
+      executable &&
+      !snapshot?.compacting &&
+      (pending || awaitingDraft || agent.submitting || Boolean(agent.admission)) &&
+      (submittedInputs.length > 0 || snapshot?.transcript.at(-1)?.message.role === "user"),
+    submittedAt: submittedInputs[0]?.submittedAt,
+  });
   useEffect(() => {
     if (threadId && snapshot && hasThreadActivity(snapshot)) navigation.activity.watch(threadId);
   }, [threadId, snapshot, navigation.activity]);
@@ -220,14 +224,18 @@ export function useDesktopController(
       navigation.tabs.updateConversation(tab.id, { workspaceId: workspace?.id ?? null });
     });
   };
+  // Binding a draft to its new thread continues the same view instead of rebuilding it.
+  const continuesDraft = Boolean(threadId) && draft.persistedId === threadId;
+  const connectingDraft = continuesDraft && agent.connection === "connecting" && !agent.observation;
   return {
+    viewKey: threadId && !continuesDraft ? threadId : tab.id,
     transcript: {
       submittedInputs,
       snapshot,
       running,
     },
     loading:
-      threadId && !snapshot && !activeDraftSubmitted
+      threadId && !snapshot && !draftInput
         ? { loading: agent.connection === "connecting", onRetry: reconnect }
         : null,
     welcome:
@@ -272,7 +280,7 @@ export function useDesktopController(
           }
         : null,
     stopped: snapshot?.lastResult?.status === "aborted" && !running,
-    thinking: thinking ?? optimisticThinking,
+    thinking,
     approval: {
       requests: snapshot?.approvals ?? [],
       // Automatic decisions stay visible while the run that produced them is still going.
@@ -413,8 +421,9 @@ export function useDesktopController(
           let id = threadId;
           if (id) await agent.submit(prompt, images, whenBusy);
           else {
+            const requestId = draft.messageIdentity(prompt, images);
             setDraftSubmitted({
-              requestId: tab.id,
+              requestId,
               prompt: prompt.trim(),
               images,
               mode: "reject",
@@ -448,6 +457,7 @@ export function useDesktopController(
                     }
                   : undefined,
                 cloud ? "cloud" : "local",
+                requestId,
               );
             } catch (submitError) {
               setDraftSubmitted(null);
@@ -496,6 +506,7 @@ export function useDesktopController(
       inputQueueSupported: snapshot?.inputQueueSupported === true,
       isStopping: agent.stopping || operation?.status === "aborting",
       submitDisabled:
+        connectingDraft ||
         snapshot?.faulted ||
         !!snapshot?.blockedReason ||
         !!snapshot?.recoveryRequired ||
@@ -510,7 +521,7 @@ export function useDesktopController(
         !desktop.library ||
         pending ||
         // Execution blockers must not lock the model picker needed to resolve them.
-        (!!threadId && agent.connection !== "connected"),
+        (!!threadId && agent.connection !== "connected" && !connectingDraft),
       onSettings: (category?: string) => navigation.tabs.openSettings(category),
       placeholder: t("chat:useDesktopController.askAnything"),
     },

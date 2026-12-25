@@ -42,7 +42,16 @@ export default {
     "Unable to read desktop permissions. Reopen this page to retry.",
   "permissionSettings.computerPermissionsFailed":
     "Unable to open System Settings. Open Privacy & Security in macOS System Settings.",
-  "appearance.languageSection": "Language",
+  "appearance.seasonalTheme": "Seasonal scene",
+  "appearance.seasonalThemeDescription":
+    "Adds a small touch of the season to chats, such as snow and a snowman in winter.",
+  "appearance.season.auto": "Automatic",
+  "appearance.season.spring": "Spring",
+  "appearance.season.summer": "Summer",
+  "appearance.season.autumn": "Autumn",
+  "appearance.season.winter": "Winter",
+  "appearance.season.off": "Off",
+  "appearance.languageSection": "Interface",
   "aboutSettings.updatesHaveNotBeenCheckedYet": "Updates have not been checked yet",
   "aboutSettings.unavailableInDevelopmentMode": "Unavailable in development mode",
   "aboutSettings.checkingForUpdates": "Checking for updates…",

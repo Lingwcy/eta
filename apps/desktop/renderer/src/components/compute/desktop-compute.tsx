@@ -178,7 +178,6 @@ export function DesktopCompute({
 
   return (
     <DesktopLayout
-      collapsed={false}
       inspectorOpen={inspectorOpen}
       sidebar={
         <>

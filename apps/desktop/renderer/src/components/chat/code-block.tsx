@@ -1,6 +1,6 @@
 import { useResolvedTheme } from "@/appearance";
 import { getSharedHighlighter, type ThemedToken } from "@pierre/diffs";
-import { Check, Code2, Copy, WrapText } from "lucide-react";
+import { Check, Copy, WrapText } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
@@ -83,12 +83,11 @@ export function CodeBlock({ code, language }: { code: string; language?: string 
       : language
     : t("chat:codeBlock.plainText");
   return (
-    <div className="my-3 max-w-full overflow-hidden rounded-xl border border-border bg-surface-subtle text-foreground">
-      <div className="flex items-center gap-2 px-4 pt-2 text-xs font-medium">
-        <Code2 size={15} aria-hidden="true" />
+    <div className="my-4 max-w-full overflow-hidden rounded-xl border border-contrast/8 bg-surface-soft text-foreground">
+      <div className="flex h-9 items-center gap-0.5 border-b border-contrast/6 pr-1.5 pl-4 text-xs text-subtle">
         <span className="min-w-0 flex-1 truncate">{label}</span>
         <Button
-          variant="ghost"
+          variant="ghost-muted"
           size="icon-xs"
           aria-label={t("chat:codeBlock.wrap")}
           aria-pressed={wrap}
@@ -97,7 +96,7 @@ export function CodeBlock({ code, language }: { code: string; language?: string 
           <WrapText size={15} />
         </Button>
         <Button
-          variant="ghost"
+          variant="ghost-muted"
           size="icon-xs"
           aria-label={t(copied ? "chat:codeBlock.copied" : "chat:codeBlock.copy")}
           onClick={() => {
@@ -113,8 +112,8 @@ export function CodeBlock({ code, language }: { code: string; language?: string 
       <pre
         className={
           wrap
-            ? "overflow-auto px-4 pb-4 pt-2 whitespace-pre-wrap break-words"
-            : "overflow-auto px-4 pb-4 pt-2 whitespace-pre"
+            ? "overflow-auto px-4 py-3 font-mono text-[12.5px]/[1.65] whitespace-pre-wrap break-words"
+            : "overflow-auto px-4 py-3 font-mono text-[12.5px]/[1.65] whitespace-pre"
         }
       >
         <code>

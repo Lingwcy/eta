@@ -150,7 +150,7 @@ export function ModelPicker({
           className={cn(
             "min-w-0 truncate",
             responsive
-              ? "hidden max-w-[100px] @min-[520px]/composer:inline @min-[760px]/composer:max-w-[150px] @min-[900px]/composer:max-w-[220px]"
+              ? "hidden max-w-[100px] @min-[520px]/composer:inline @min-[680px]/composer:max-w-[220px]"
               : "max-w-[72px] min-[701px]:max-w-[150px] min-[901px]:max-w-[220px]",
           )}
         >
@@ -183,11 +183,11 @@ export function ModelPicker({
           <Popover.Popup
             aria-label={t("chat:modelPicker.availableModels")}
             initialFocus={searchInput}
-            className="flex max-h-[min(288px,var(--available-height),calc(100dvh-32px))] w-[360px] max-w-[calc(100vw-32px)] overflow-hidden rounded-[14px] border border-border bg-surface p-1 shadow-lg outline-none"
+            className="flex max-h-[min(288px,var(--available-height),calc(100dvh-32px))] w-[360px] max-w-[calc(100vw-32px)] overflow-hidden rounded-[14px] border border-contrast/10 bg-raised p-1 shadow-lg outline-none"
           >
             <nav
               aria-label={t("chat:modelPicker.modelProviders")}
-              className="w-10 shrink-0 overflow-y-auto rounded-[10px] bg-surface-soft p-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+              className="w-10 shrink-0 overflow-y-auto rounded-[10px] bg-contrast/4 p-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
             >
               <BaseButton
                 aria-label={t("chat:modelPicker.allModels")}
@@ -273,7 +273,7 @@ export function ModelPicker({
                         }}
                         className={cn(
                           "flex min-h-8 w-full cursor-pointer items-center gap-2 rounded-[8px] py-1.5 pr-2 pl-1.5 text-left text-[13px] text-foreground outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-focus-ring-400 disabled:cursor-default",
-                          defaultOption.selected ? "bg-surface-subtle" : "hover:bg-surface-soft",
+                          defaultOption.selected ? "bg-contrast/7" : "hover:bg-contrast/5",
                         )}
                       >
                         <Grid2X2 size={18} aria-hidden="true" className="shrink-0 opacity-50" />
@@ -344,7 +344,7 @@ export function ModelPicker({
                               }}
                               className={cn(
                                 "flex w-full min-w-0 cursor-pointer items-center gap-2 rounded-[8px] py-1.5 pr-2 pl-1.5 text-left outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-focus-ring-400 disabled:cursor-default",
-                                selected ? "hover:bg-surface-subtle" : "hover:bg-surface-soft",
+                                selected ? "hover:bg-contrast/5" : "hover:bg-contrast/5",
                               )}
                             >
                               <span aria-hidden="true" className="size-[18px] shrink-0">

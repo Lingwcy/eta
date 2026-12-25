@@ -22,13 +22,13 @@ export function SegmentedControl<Value extends string>({
       value={value}
       disabled={disabled}
       onValueChange={onValueChange}
-      className="relative inline-grid shrink-0 rounded-lg bg-surface-subtle p-1 data-[disabled]:opacity-40"
+      className="relative inline-grid shrink-0 rounded-lg bg-contrast/6 p-1 data-[disabled]:opacity-40"
       style={{ gridTemplateColumns: `repeat(${options.length}, minmax(0, 1fr))` }}
     >
       {selectedIndex >= 0 && (
         <span
           aria-hidden="true"
-          className="pointer-events-none absolute inset-y-1 left-1 rounded-md bg-surface shadow-xs transition-transform duration-150 motion-reduce:transition-none"
+          className="pointer-events-none absolute inset-y-1 left-1 rounded-md bg-surface shadow-xs dark:bg-contrast/12 transition-transform duration-150 motion-reduce:transition-none"
           style={{
             width: `calc((100% - 0.5rem) / ${options.length})`,
             transform: `translateX(${selectedIndex * 100}%)`,

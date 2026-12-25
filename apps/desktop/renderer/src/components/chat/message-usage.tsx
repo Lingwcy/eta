@@ -29,7 +29,7 @@ export function MessageUsage({ usage }: { usage: Usage }) {
   return (
     <dl
       aria-label={t("chat:messageUsage.usageForThisResponse")}
-      className="flex select-none flex-wrap items-center gap-x-4 gap-y-1 text-[11px]/4 text-subtle tabular-nums"
+      className="flex select-none flex-wrap items-center gap-x-3.5 gap-y-1 text-[11px]/4 text-muted tabular-nums"
     >
       <UsageItem
         icon={ArrowUpFromLine}
@@ -90,10 +90,10 @@ function UsageItem({
     <Tooltip content={<span className="block max-w-xs select-none leading-5">{description}</span>}>
       <div
         tabIndex={0}
-        className="flex cursor-default items-center gap-1.5 rounded-sm outline-none hover:text-secondary focus-visible:ring-2 focus-visible:ring-border-strong"
+        className="flex cursor-default items-center gap-1 rounded-sm outline-none hover:text-secondary focus-visible:ring-2 focus-visible:ring-border-strong"
       >
         <dt>
-          <Icon size={14} strokeWidth={1.75} aria-hidden="true" />
+          <Icon size={12} aria-hidden="true" />
           <span className="sr-only">{label}</span>
         </dt>
         <dd>{value}</dd>

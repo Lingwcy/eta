@@ -54,7 +54,7 @@ export function DesktopInspector({
     defaultWidth,
     storageKey: `eta.inspector-width.${content}.v1`,
     // Include the inspector’s border and outer margin, not just its content slot.
-    minimumWidth: constraint?.content === content ? constraint.width + 4.5 : 0,
+    minimumWidth: constraint?.content === content ? constraint.width + 7 : 0,
   });
   useEffect(() => {
     if (resize.dragging) setAnimatingOpen(false);
@@ -119,7 +119,7 @@ export function DesktopInspector({
       )}
       <div
         className={cn(
-          "mr-[3.5px] mb-[3.5px] flex min-h-0 min-w-0 flex-1 flex-col rounded-r-[14px] border-l border-border/70 bg-panel transition-[opacity,translate] duration-(--eta-duration-panel) ease-(--eta-ease-out) motion-reduce:duration-(--eta-duration-fast)",
+          "mr-1.5 mb-1.5 flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-r-xl border border-l-0 border-contrast/6 bg-surface-soft transition-[opacity,translate] duration-(--eta-duration-panel) ease-(--eta-ease-out) motion-reduce:duration-(--eta-duration-fast)",
           open ? "translate-x-0 opacity-100" : "motion-safe:translate-x-2 opacity-0",
         )}
       >

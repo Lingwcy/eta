@@ -5,6 +5,7 @@ const spinnerVariants = cva(
   "inline-block shrink-0 rounded-full border-border-strong border-t-subtle forced-colors:border-t-transparent",
   {
     variants: {
+      tone: { neutral: "", brand: "border-brand/25 border-t-brand" },
       size: {
         xs: "size-3 border-[1.5px]",
         sm: "size-3.5 border-2",
@@ -15,7 +16,7 @@ const spinnerVariants = cva(
         false: "",
       },
     },
-    defaultVariants: { size: "sm", active: true },
+    defaultVariants: { size: "sm", active: true, tone: "neutral" },
   },
 );
 
@@ -23,7 +24,10 @@ const spinnerVariants = cva(
 export function Spinner({
   size,
   active = true,
+  tone,
   className,
 }: VariantProps<typeof spinnerVariants> & { className?: string }) {
-  return <span aria-hidden="true" className={cn(spinnerVariants({ size, active }), className)} />;
+  return (
+    <span aria-hidden="true" className={cn(spinnerVariants({ size, active, tone }), className)} />
+  );
 }
