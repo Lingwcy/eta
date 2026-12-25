@@ -6,7 +6,8 @@ import { fileURLToPath } from "node:url";
 import { setTimeout as delay } from "node:timers/promises";
 
 const root = fileURLToPath(new URL("../../../", import.meta.url));
-const renderer = resolve(root, "apps/desktop/renderer");
+const desktop = resolve(root, "apps/desktop");
+const renderer = resolve(desktop, "renderer");
 const environment = { ...process.env };
 const children: ChildProcess[] = [];
 let stopping = false;
@@ -49,6 +50,54 @@ function start(command: string, args: readonly string[], cwd: string, env = envi
     if (!stopping) stop(code ?? 1);
   });
   return child;
+}
+
+function runStep(command: string, args: readonly string[], cwd: string, env = environment) {
+  return new Promise<void>((resolveStep, rejectStep) => {
+    if (stopping) {
+      rejectStep(new Error("开发启动已取消"));
+      return;
+    }
+    const child = spawn(command, args, {
+      cwd,
+      env,
+      stdio: "inherit",
+      detached: process.platform !== "win32",
+    });
+    children.push(child);
+    const cleanup = () => {
+      const index = children.indexOf(child);
+      if (index >= 0) children.splice(index, 1);
+    };
+    child.once("error", (error) => {
+      cleanup();
+      rejectStep(error);
+    });
+    child.once("exit", (code, signal) => {
+      cleanup();
+      if (code === 0) resolveStep();
+      else
+        rejectStep(
+          new Error(
+            `${command} ${args.join(" ")} 退出失败 (${signal ? `signal ${signal}` : `code ${code}`})`,
+          ),
+        );
+    });
+  });
+}
+
+async function buildElectronDev() {
+  if (process.env.ETA_SKIP_ELECTRON_BUILD === "1") return;
+  await runStep("vp", ["pack"], desktop);
+  await Promise.all([
+    runStep(
+      process.execPath,
+      ["../../scripts/build-sandbox.mjs", "dist/electron", "--dev"],
+      desktop,
+    ),
+    runStep(process.execPath, ["../../scripts/build-codemode.mjs", "dist/electron"], desktop),
+    runStep(process.execPath, ["scripts/build-computer.mjs", "dist/electron", "--dev"], desktop),
+  ]);
 }
 
 async function waitFor(url: string, server: ChildProcess) {
@@ -103,11 +152,14 @@ try {
   const port = await findAvailablePort();
   const url = `http://127.0.0.1:${port}`;
   const vite = start("vp", ["dev"], renderer, { ...environment, ETA_WEB_PORT: String(port) });
-  await waitFor(url, vite);
-  start(process.execPath, ["scripts/start.mjs"], resolve(root, "apps/desktop"), {
-    ...environment,
-    ETA_WEB_URL: url,
-  });
+  // Run Electron main/native dev build alongside Vite dev server startup.
+  await Promise.all([waitFor(url, vite), buildElectronDev()]);
+  if (!stopping) {
+    start(process.execPath, ["scripts/start.mjs"], desktop, {
+      ...environment,
+      ETA_WEB_URL: url,
+    });
+  }
 } catch (error) {
   console.error(error instanceof Error ? error.message : String(error));
   stop(1);
