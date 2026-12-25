@@ -1,5 +1,8 @@
 import { isCloudId } from "../../../src/shared/bot.ts";
 import type { WorkspaceMetadata } from "@eta/core/shared/workspaces";
+import { sshBindingEquals, type SshBinding } from "@eta/core/shared/ssh";
+
+export type ComposerEnvironment = "local" | "cloud" | "ssh";
 
 export interface ConversationTab {
   sandboxMode?: import("@eta/core/shared/sandbox").SandboxMode;
@@ -8,7 +11,8 @@ export interface ConversationTab {
   threadId?: string;
   workspaceId: string | null;
   draft: string;
-  environment?: "local" | "cloud";
+  environment?: ComposerEnvironment;
+  ssh?: SshBinding;
   projectless?: boolean;
 }
 
@@ -111,7 +115,7 @@ export class DesktopTabs {
           ? null
           : (context?.workspaceId ?? null)
         : workspaceId;
-    const environment = selected
+    const environment: ComposerEnvironment = selected
       ? isCloudId(selected)
         ? "cloud"
         : "local"
@@ -119,20 +123,29 @@ export class DesktopTabs {
         ? context &&
           (isCloudId(context.threadId ?? context.workspaceId) || context.environment === "cloud")
           ? "cloud"
-          : "local"
+          : context?.environment === "ssh"
+            ? "ssh"
+            : "local"
         : "local";
+    const inheritedSsh =
+      environment === "ssh" && workspaceId === undefined ? context?.ssh : undefined;
     const matches = (tab: DesktopTab) =>
       tab.kind === "conversation" &&
       !tab.threadId &&
       tab.workspaceId === selected &&
-      (isCloudId(tab.workspaceId) ? "cloud" : (tab.environment ?? "local")) === environment;
+      (isCloudId(tab.workspaceId) ? "cloud" : (tab.environment ?? "local")) === environment &&
+      sshBindingEquals(tab.ssh, inheritedSsh);
     const active = this.activeTab;
     const existing = matches(active) ? active : this.state.tabs.find(matches);
     if (existing) {
       this.select(existing.id);
       return existing.id;
     }
-    return this.add({ ...this.conversation(selected), environment });
+    return this.add({
+      ...this.conversation(selected),
+      environment,
+      ...(inheritedSsh ? { ssh: inheritedSsh } : {}),
+    });
   }
 
   openThread(threadId: string, workspaceId: string) {
@@ -193,6 +206,7 @@ export class DesktopTabs {
       return next.threadId === tab.threadId &&
         next.workspaceId === tab.workspaceId &&
         next.environment === tab.environment &&
+        sshBindingEquals(next.ssh, tab.ssh) &&
         next.projectless === tab.projectless &&
         next.sandboxMode === tab.sandboxMode &&
         next.draft === tab.draft

@@ -80,9 +80,11 @@ export function RecentThreads({
                         >
                           {threadTitle(thread)}
                         </span>
-                        <span className="max-w-14 truncate text-xs text-secondary">
-                          {projects.get(threadProjectId(thread, library!) ?? "") ??
-                            t("navigation:recentThreads.ungrouped")}
+                        <span className="max-w-20 truncate text-xs text-secondary">
+                          {thread.ssh
+                            ? `SSH · ${thread.ssh.label ?? thread.ssh.target}`
+                            : (projects.get(threadProjectId(thread, library!) ?? "") ??
+                              t("navigation:recentThreads.ungrouped"))}
                         </span>
                         <ThreadItemStatus
                           running={running.has(thread.id)}

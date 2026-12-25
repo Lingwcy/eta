@@ -11,6 +11,12 @@ import {
   type UpdateComputeAccountInput,
 } from "@eta/compute";
 import { ExternalHarnessRegistry } from "@eta/harness";
+import {
+  probeSshTarget,
+  scanLocalSshEnvironments,
+  type SshBinding,
+  type SshDiscoverySnapshot,
+} from "@eta/ssh";
 import { DesktopPluginManager } from "./plugins/index.ts";
 import { LocalizedError } from "../shared/i18n/messages.ts";
 import type { CreateThreadConfiguration } from "@eta/core/agent/protocol";
@@ -184,6 +190,29 @@ async function createLocalDesktopApplication(
     const workspaceCwdFor = async (workspaceId?: string) =>
       workspaceId ? (await run(workspaces.get(workspaceId))).cwd : undefined;
     let closing: Promise<void> | undefined;
+    let cachedSshSnapshot: SshDiscoverySnapshot | undefined;
+    let pendingSshScan: Promise<SshDiscoverySnapshot> | undefined;
+    const SSH_CACHE_TTL_MS = 15_000;
+    const sshSnapshot = async (refresh = false): Promise<SshDiscoverySnapshot> => {
+      if (
+        !refresh &&
+        cachedSshSnapshot &&
+        Date.now() - cachedSshSnapshot.scannedAt < SSH_CACHE_TTL_MS
+      ) {
+        return cachedSshSnapshot;
+      }
+      if (!pendingSshScan) {
+        pendingSshScan = scanLocalSshEnvironments()
+          .then((snapshot) => {
+            cachedSshSnapshot = snapshot;
+            return snapshot;
+          })
+          .finally(() => {
+            pendingSshScan = undefined;
+          });
+      }
+      return pendingSshScan;
+    };
     const selectThread = async (action: ReturnType<typeof threads.open>) => {
       const opened = await run(action);
       await run(settings.update({ activeThreadId: opened.id }));
@@ -241,6 +270,8 @@ async function createLocalDesktopApplication(
       computeRunPlugin: (input: RunComputePluginInput) => compute.runPlugin(input),
       computeSaveCustomPlugin: (input: SaveCustomPluginInput) => compute.saveCustomPlugin(input),
       computeRemoveCustomPlugin: (pluginId: string) => compute.removeCustomPlugin(pluginId),
+      sshSnapshot,
+      sshProbe: (binding: SshBinding) => probeSshTarget(binding),
       subscribePlugins: (listener: () => void) => plugins.subscribe(listener),
       pluginsSnapshot: () => plugins.snapshot(),
       pluginsRefresh: () => plugins.refresh(),

@@ -75,6 +75,12 @@ jobs:
           vp run @eta/harness#typecheck
           vp run @eta/harness#test
 
+      - name: Verify ssh package
+        run: |
+          vp run --no-cache @eta/ssh#build
+          vp run @eta/ssh#typecheck
+          vp run @eta/ssh#test
+
       - name: Verify shared Core
         run: |
           vp run --no-cache @eta/core#typecheck

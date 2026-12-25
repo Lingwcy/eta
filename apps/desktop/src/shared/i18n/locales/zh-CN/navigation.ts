@@ -18,6 +18,7 @@ export default {
   "tabPresentations.cloud": "云端 · ",
   "tabPresentations.chat": "聊天",
   "tabPresentations.cloudDraft": "云端草稿",
+  "tabPresentations.sshDraft": "SSH 草稿",
   "tabPresentations.draft": "草稿",
   "tabPresentations.chooseAProjectToStartANew": "选择项目，开始新的聊天。",
   "tabStorage.newTab": "新标签页",

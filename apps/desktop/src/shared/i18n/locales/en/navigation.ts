@@ -19,6 +19,7 @@ export default {
   "tabPresentations.cloud": "Cloud · ",
   "tabPresentations.chat": "Chat",
   "tabPresentations.cloudDraft": "Cloud draft",
+  "tabPresentations.sshDraft": "SSH draft",
   "tabPresentations.draft": "Draft",
   "tabPresentations.chooseAProjectToStartANew": "Choose a project to start a new chat.",
   "tabStorage.newTab": "New tab",

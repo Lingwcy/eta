@@ -10,7 +10,8 @@ import { useThinkingStatus } from "./use-thinking-status";
 import { useThreadAgent } from "./use-thread-agent";
 import { DraftThread } from "./draft-thread";
 import type { SubmittedInput } from "./submitted-inputs";
-import type { ConversationTab } from "./desktop-tabs";
+import type { ComposerEnvironment, ConversationTab } from "./desktop-tabs";
+import type { SshBinding } from "@eta/core/shared/ssh";
 import type { DesktopLibraryController } from "./use-desktop-library";
 import type { DesktopTabController } from "./use-desktop-tabs";
 import type { InputModel } from "@/components/input/types";
@@ -50,6 +51,7 @@ export function useDesktopController(
       ),
   );
   const [worktreeDraft, setWorktreeDraft] = useState<WorktreeDraft>({ enabled: false });
+  const thread = desktop.library?.threads.find((entry) => entry.id === tab.threadId);
   const workspace = desktop.library?.workspaces.find(
     (workspace) => workspace.id === tab.workspaceId,
   );
@@ -58,6 +60,14 @@ export function useDesktopController(
     tab.threadId || tab.workspaceId
       ? isCloudId(tab.threadId ?? tab.workspaceId)
       : tab.environment === "cloud";
+  const sshBinding =
+    thread?.ssh ?? (!tab.threadId && tab.environment === "ssh" ? tab.ssh : undefined);
+  const environment: ComposerEnvironment = cloud
+    ? "cloud"
+    : thread?.ssh || (!tab.threadId && tab.environment === "ssh")
+      ? "ssh"
+      : "local";
+  const isSsh = environment === "ssh";
   useEffect(
     () => () => {
       modelChangeGeneration.current++;
@@ -176,8 +186,9 @@ export function useDesktopController(
   const backgroundWork = Boolean(snapshot && !running && hasThreadActivity(snapshot));
   // Until a durable thread exists there is nothing to stop; the composer stays disabled instead.
   const creating = pending && !tab.threadId;
-  const sandboxDisabledReason =
-    cloud && remote?.status !== "connected"
+  const sandboxDisabledReason = isSsh
+    ? t("chat:useDesktopController.sshRunsOnRemoteHost")
+    : cloud && remote?.status !== "connected"
       ? t("chat:useDesktopController.botIsDisconnectedReconnectInSettingsBefore")
       : cloud && !remote?.library?.allowedSandboxModes?.length
         ? t("chat:useDesktopController.thisBotDoesNotSupportSandboxingUpdate")
@@ -297,16 +308,27 @@ export function useDesktopController(
       threadId || pending || !active
         ? null
         : {
-            cloud,
-            onEnvironment: (next: boolean) => {
+            environment,
+            onEnvironment: (next: ComposerEnvironment) => {
               desktop.clearError();
               setError(undefined);
               setCloudSelection(undefined);
               setWorktreeDraft({ enabled: false });
               navigation.tabs.updateConversation(tab.id, {
-                environment: next ? "cloud" : "local",
+                environment: next,
                 workspaceId: null,
                 sandboxMode: undefined,
+                ...(next === "ssh" ? {} : { ssh: undefined }),
+              });
+            },
+            sshTarget: tab.ssh,
+            onSshTarget: (binding: SshBinding | undefined) => {
+              desktop.clearError();
+              setError(undefined);
+              navigation.tabs.updateConversation(tab.id, {
+                environment: "ssh",
+                workspaceId: null,
+                ssh: binding,
               });
             },
             onSettings: () => navigation.tabs.openSettings("bot"),
@@ -431,8 +453,11 @@ export function useDesktopController(
               status: "sending",
             });
             try {
+              if (isSsh && !sshBinding) {
+                throw new Error(t("chat:useDesktopController.selectAnSshInstanceFirst"));
+              }
               id = await draft.submit(
-                tab.workspaceId,
+                isSsh ? null : tab.workspaceId,
                 prompt,
                 images,
                 mainModel
@@ -447,16 +472,17 @@ export function useDesktopController(
                           "off",
                       ),
                       sandboxMode: tab.sandboxMode ?? preferredSandboxMode,
+                      ...(isSsh && sshBinding ? { ssh: sshBinding } : {}),
                     }
                   : undefined,
-                worktreeDraft.enabled && worktreeDraft.branch && workspace?.projectId
+                !isSsh && worktreeDraft.enabled && worktreeDraft.branch && workspace?.projectId
                   ? {
                       projectId: workspace.projectId,
                       baseWorkspaceId: workspace.id,
                       branch: worktreeDraft.branch,
                     }
                   : undefined,
-                cloud ? "cloud" : "local",
+                environment,
                 requestId,
               );
             } catch (submitError) {
@@ -511,6 +537,7 @@ export function useDesktopController(
         !!snapshot?.blockedReason ||
         !!snapshot?.recoveryRequired ||
         (directoryUnavailable && !liveObservation) ||
+        (!threadId && isSsh && !sshBinding) ||
         (!threadId &&
           !tab.workspaceId &&
           cloud &&

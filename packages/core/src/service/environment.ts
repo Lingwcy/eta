@@ -10,6 +10,7 @@ import type { GitHubAdapter } from "../platform/github.ts";
 import type { ComputerService } from "@eta/computer-use/service";
 import type { ComputeManager } from "@eta/compute";
 import type { ExternalHarnessRegistry } from "@eta/harness";
+import { SshExecutionEnv, type SshBinding } from "@eta/ssh";
 
 export interface CoreEnvironment {
   readonly computer?: {
@@ -31,6 +32,10 @@ export interface CoreEnvironment {
   readonly executionEnvironment: (
     cwd: string,
     policy: SandboxPolicy,
+  ) => ExecutionEnv | Promise<ExecutionEnv>;
+  readonly sshExecutionEnvironment: (
+    binding: SshBinding,
+    cwd?: string,
   ) => ExecutionEnv | Promise<ExecutionEnv>;
   readonly allowedSandboxModes: readonly SandboxMode[];
   readonly sandboxWorkerPath?: string;
@@ -71,6 +76,9 @@ export class CoreEnvironmentService extends Context.Service<
         options.executionEnvironment ??
         ((_cwd, policy) =>
           SandboxedExecutionEnv.open(policy, { workerPath: options.sandboxWorkerPath })),
+      sshExecutionEnvironment:
+        options.sshExecutionEnvironment ??
+        ((binding, cwd) => new SshExecutionEnv({ binding, ...(cwd ? { cwd } : {}) })),
       extensions: options.extensions ?? (() => []),
     });
 }

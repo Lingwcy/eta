@@ -11,11 +11,13 @@ import type { ImageAttachment } from "../images/types.ts";
 import type { ActiveSkill } from "../skills/types.ts";
 import type { SandboxApproval, SandboxMode, SandboxStatus } from "../shared/sandbox.ts";
 import type { AgentMode } from "../shared/runtime-settings.ts";
+import type { SshBinding } from "../shared/ssh.ts";
 
 export type ThinkingLevel = ModelThinkingLevel | "off";
 
 export interface CreateThreadConfiguration {
   sandboxMode?: SandboxMode;
+  ssh?: SshBinding;
   provider: string;
   modelId: string;
   thinkingLevel: ThinkingLevel;

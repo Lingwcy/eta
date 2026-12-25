@@ -113,6 +113,12 @@ const bridge: DesktopBridge = {
       ...(configuration ? { configuration } : {}),
       ...(environment ? { environment } : {}),
     }),
+  sshSnapshot: (refresh) =>
+    invoke("eta:command", {
+      type: "ssh-snapshot",
+      ...(refresh === undefined ? {} : { refresh }),
+    }),
+  sshProbe: (binding) => invoke("eta:command", { type: "ssh-probe", binding }),
   openThread: (id) => invoke("eta:command", { type: "open", id }),
   openThreadReply: (id) => ipcRenderer.invoke("eta:command", { type: "open", id }),
   operation: (id, operationId) => invoke("eta:command", { type: "operation", id, operationId }),

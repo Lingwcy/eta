@@ -32,12 +32,26 @@ export default defineConfig({
         find: /^@eta\/harness\/(.+)$/,
         replacement: `${fileURLToPath(new URL("../harness/src/", import.meta.url))}$1.ts`,
       },
+      {
+        find: /^@eta\/ssh$/,
+        replacement: fileURLToPath(new URL("../ssh/src/index.ts", import.meta.url)),
+      },
+      {
+        find: /^@eta\/ssh\/(.+)$/,
+        replacement: `${fileURLToPath(new URL("../ssh/src/", import.meta.url))}$1.ts`,
+      },
       ...Object.entries(publishedPiAliases).map(([find, replacement]) => ({ find, replacement })),
     ],
   },
   ssr: {
     resolve: { conditions: [] },
-    noExternal: ["@eta/agent", "@eta/compute", "@eta/harness", /^@earendil-works\/chord/],
+    noExternal: [
+      "@eta/agent",
+      "@eta/compute",
+      "@eta/harness",
+      "@eta/ssh",
+      /^@earendil-works\/chord/,
+    ],
   },
   test: { environment: "node", include: ["test/**/*.test.ts"] },
   pack: [

@@ -31,6 +31,14 @@ export default defineConfig({
         find: /^@eta\/harness\/(.+)$/,
         replacement: `${fileURLToPath(new URL("../../packages/harness/src/", import.meta.url))}$1.ts`,
       },
+      {
+        find: /^@eta\/ssh$/,
+        replacement: fileURLToPath(new URL("../../packages/ssh/src/index.ts", import.meta.url)),
+      },
+      {
+        find: /^@eta\/ssh\/(.+)$/,
+        replacement: `${fileURLToPath(new URL("../../packages/ssh/src/", import.meta.url))}$1.ts`,
+      },
       ...Object.entries({
         ...publishedPiAliases,
         "@": fileURLToPath(new URL("./renderer/src", import.meta.url)),
@@ -75,6 +83,7 @@ export default defineConfig({
       "@eta/compute",
       "@eta/computer-use",
       "@eta/harness",
+      "@eta/ssh",
       /^@earendil-works\/chord/,
     ],
   },
@@ -121,6 +130,17 @@ export default defineConfig({
           "@eta/harness$": fileURLToPath(
             new URL("../../packages/harness/src/index.ts", import.meta.url),
           ),
+          ...Object.fromEntries(
+            globSync("packages/ssh/src/**/*.ts", {
+              cwd: fileURLToPath(new URL("../../", import.meta.url)),
+            })
+              .map((path) => path.replaceAll("\\", "/"))
+              .map((path) => [
+                `@eta/ssh/${path.replace("packages/ssh/src/", "").replace(/\.ts$/, "")}$`,
+                fileURLToPath(new URL(`../../${path}`, import.meta.url)),
+              ]),
+          ),
+          "@eta/ssh$": fileURLToPath(new URL("../../packages/ssh/src/index.ts", import.meta.url)),
           ...Object.fromEntries(
             globSync("packages/computer-use/src/**/*.ts", {
               cwd: fileURLToPath(new URL("../../", import.meta.url)),
@@ -191,6 +211,8 @@ export default defineConfig({
         "@eta/computer-use/**",
         "@eta/harness",
         "@eta/harness/**",
+        "@eta/ssh",
+        "@eta/ssh/**",
         "@earendil-works/chord",
         "@earendil-works/chord/**",
         "electron-updater",

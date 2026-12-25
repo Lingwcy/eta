@@ -1,4 +1,6 @@
 import type { DesktopTab, DesktopTabState, DesktopTabs } from "./desktop-tabs";
+import { validateSshBinding } from "@eta/ssh/parse";
+import { sshSourceKinds, type SshBinding, type SshSourceKind } from "@eta/core/shared/ssh";
 
 const STORAGE_KEY = "eta.desktop-tabs.v1";
 type SavedTabs = Pick<DesktopTabState, "tabs" | "activeId">;
@@ -7,18 +9,48 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null;
 }
 
+function readSshBinding(value: unknown): SshBinding | undefined {
+  if (!isRecord(value) || typeof value.target !== "string") return undefined;
+  const source =
+    typeof value.source === "string" && (sshSourceKinds as readonly string[]).includes(value.source)
+      ? (value.source as SshSourceKind)
+      : undefined;
+  try {
+    return validateSshBinding({
+      target: value.target,
+      ...(typeof value.label === "string" ? { label: value.label } : {}),
+      ...(typeof value.host === "string" ? { host: value.host } : {}),
+      ...(typeof value.user === "string" ? { user: value.user } : {}),
+      ...(typeof value.port === "number" ? { port: value.port } : {}),
+      ...(typeof value.identityFile === "string" ? { identityFile: value.identityFile } : {}),
+      ...(typeof value.proxyJump === "string" ? { proxyJump: value.proxyJump } : {}),
+      ...(typeof value.configFile === "string" ? { configFile: value.configFile } : {}),
+      ...(typeof value.remoteCwd === "string" ? { remoteCwd: value.remoteCwd } : {}),
+      ...(source ? { source } : {}),
+    });
+  } catch {
+    return undefined;
+  }
+}
+
 function readTab(value: unknown): DesktopTab | undefined {
   if (!isRecord(value) || typeof value.id !== "string" || !value.id) return;
   switch (value.kind) {
     case "conversation": {
       if (value.workspaceId !== null && typeof value.workspaceId !== "string") return;
+      const ssh = readSshBinding(value.ssh);
       return {
         id: value.id,
         kind: value.kind,
         workspaceId: value.workspaceId,
         ...(value.projectless === true ? { projectless: true } : {}),
         threadId: typeof value.threadId === "string" ? value.threadId : undefined,
-        ...(value.environment === "cloud" ? { environment: "cloud" as const } : {}),
+        ...(value.environment === "cloud"
+          ? { environment: "cloud" as const }
+          : value.environment === "ssh"
+            ? { environment: "ssh" as const }
+            : {}),
+        ...(ssh ? { ssh } : {}),
         draft: typeof value.draft === "string" ? value.draft : "",
         ...(value.sandboxMode === "read-only" ||
         value.sandboxMode === "workspace-write" ||

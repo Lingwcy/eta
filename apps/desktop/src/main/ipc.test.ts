@@ -101,6 +101,22 @@ test.each([
   { type: "read-workspace-file", input: { path: "" } },
   { type: "read-workspace-file", input: { path: "src/main.ts", workspaceId: "" } },
   { type: "read-workspace-file", input: { path: "src/main.ts", extra: true } },
+  { type: "ssh-snapshot", refresh: "yes" },
+  { type: "ssh-probe", binding: { target: "-oProxyCommand=evil" } },
+  { type: "ssh-probe", binding: { target: "prod", port: 0 } },
+  { type: "ssh-probe", binding: { target: "prod", unexpected: true } },
+  {
+    type: "create",
+    workspaceId: null,
+    requestId: "request",
+    environment: "ssh",
+    configuration: {
+      provider: "test",
+      modelId: "model",
+      thinkingLevel: "off",
+      ssh: { target: "-oProxyCommand=evil" },
+    },
+  },
 ])(
   "untrusted command payloads fail before reaching application services: $type",
   async (command) => {
@@ -365,4 +381,61 @@ test("IPC dispatches compute commands and rejects invalid compute payloads", asy
       input: { provider: "unknown-cloud", label: "Bad" },
     }),
   ).rejects.toThrow();
+});
+
+test("SSH commands validate bindings and forward snapshot, probe, and create requests", async () => {
+  const calls: Array<{ kind: string; payload: unknown }> = [];
+  const application = {
+    sshSnapshot: async (refresh?: boolean) => {
+      calls.push({ kind: "snapshot", payload: refresh });
+      return {
+        targets: [],
+        keys: [],
+        agentKeys: [],
+        agentAvailable: true,
+        sshAvailable: true,
+        scannedAt: 1,
+        scannedSources: [],
+      };
+    },
+    sshProbe: async (binding: unknown) => {
+      calls.push({ kind: "probe", payload: binding });
+      return { ok: true, target: "prod-api", latencyMs: 12, homeDir: "/home/deploy" };
+    },
+    createThread: async (...args: Parameters<DesktopApplication["createThread"]>) => {
+      calls.push({ kind: "create", payload: args });
+      throw new CoreError({ code: "ModelUnavailable", message: "模型尚未配置" });
+    },
+  } as unknown as DesktopApplication;
+
+  await expect(
+    dispatchCommand(application, { type: "ssh-snapshot", refresh: true }),
+  ).resolves.toMatchObject({ sshAvailable: true });
+
+  await expect(
+    dispatchCommand(application, {
+      type: "ssh-probe",
+      binding: { target: "prod-api", port: 2222, user: "deploy", remoteCwd: "/srv/app" },
+    }),
+  ).resolves.toMatchObject({ ok: true, target: "prod-api" });
+
+  const createReply = await commandReply(() =>
+    dispatchCommand(application, {
+      type: "create",
+      workspaceId: null,
+      requestId: "req-ssh",
+      environment: "ssh",
+      configuration: {
+        provider: "openai",
+        modelId: "gpt-5",
+        thinkingLevel: "off",
+        ssh: { target: "prod-api", host: "10.0.0.5", user: "deploy", port: 2222 },
+      },
+    }),
+  );
+  expect(createReply).toEqual({
+    ok: false,
+    error: { code: "ModelUnavailable", message: "模型尚未配置", retryable: true },
+  });
+  expect(calls.map((c) => c.kind)).toEqual(["snapshot", "probe", "create"]);
 });

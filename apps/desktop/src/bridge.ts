@@ -52,6 +52,7 @@ import type { BrowserCommand, BrowserEvent, BrowserState } from "./browser/proto
 import type { StorageReport, StorageTarget } from "./shared/storage.ts";
 import type { SkillCatalog } from "@eta/core/skills/types";
 import type { SandboxMode } from "@eta/core/shared/sandbox";
+import type { SshBinding, SshDiscoverySnapshot, SshProbeResult } from "@eta/core/shared/ssh";
 import type { MessageReference } from "./shared/i18n/messages.ts";
 import type { AppLocale } from "./shared/i18n/locales.ts";
 import type { DesktopPluginHealthResult, DesktopPluginsSnapshot } from "./shared/plugins.ts";
@@ -211,8 +212,10 @@ export interface DesktopBridge extends AgentBridge {
     workspaceId: string | null,
     requestId: string,
     configuration?: CreateThreadConfiguration,
-    environment?: "local" | "cloud",
+    environment?: "local" | "cloud" | "ssh",
   ): Promise<SessionResponse>;
+  sshSnapshot(refresh?: boolean): Promise<SshDiscoverySnapshot>;
+  sshProbe(binding: SshBinding): Promise<SshProbeResult>;
   renameThread(id: string, title: string): Promise<ThreadMetadata>;
   archiveThread(id: string, archived: boolean): Promise<ThreadMetadata>;
   resume(id: string): Promise<void>;
