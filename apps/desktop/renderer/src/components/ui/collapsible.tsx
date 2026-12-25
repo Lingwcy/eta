@@ -30,7 +30,7 @@ export function CollapsibleContent({
   return (
     <BaseCollapsible.Panel
       className={cn(
-        "h-(--collapsible-panel-height) overflow-hidden opacity-100 transition-[height,opacity] duration-200 ease-out data-starting-style:h-0 data-starting-style:opacity-0 data-ending-style:h-0 data-ending-style:opacity-0 motion-reduce:transition-none",
+        "h-(--collapsible-panel-height) overflow-hidden opacity-100 transition-[height,opacity] duration-(--eta-duration-panel) ease-(--eta-ease-out) data-starting-style:h-0 data-starting-style:opacity-0 data-ending-style:h-0 data-ending-style:opacity-0 motion-reduce:transition-none",
         className,
       )}
       {...props}

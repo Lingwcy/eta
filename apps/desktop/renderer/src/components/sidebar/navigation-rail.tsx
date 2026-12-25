@@ -4,6 +4,7 @@ import { Blocks, Clock, Cpu, MessagesSquare, Settings, type LucideIcon } from "l
 import { Button } from "@/components/ui/button";
 import { Tooltip } from "@/components/ui/tooltip";
 import { NavigationQuota } from "./navigation-quota";
+import { warmComputeSnapshot, warmPluginsSnapshot } from "../tabs/panel-snapshots";
 import type { ConversationTab } from "@/agent/desktop-tabs";
 import type { DesktopLibraryController } from "@/agent/use-desktop-library";
 import { useUpdateState } from "@/agent/use-update-state";
@@ -62,12 +63,14 @@ export function NavigationRail({
         label={t("navigation:navigationRail.compute")}
         icon={Cpu}
         active={computeActive}
+        onIntent={warmComputeSnapshot}
         onClick={onCompute}
       />
       <RailButton
         label={t("navigation:navigationRail.plugins")}
         icon={Blocks}
         active={pluginsActive}
+        onIntent={warmPluginsSnapshot}
         onClick={onPlugins}
       />
       <div className="flex-1" />
@@ -99,11 +102,13 @@ function RailButton({
   label,
   icon: Icon,
   active,
+  onIntent,
   onClick,
 }: {
   label: string;
   icon: LucideIcon;
   active: boolean;
+  onIntent?: () => void;
   onClick?: () => void;
 }) {
   return (
@@ -115,6 +120,8 @@ function RailButton({
         selected={active}
         aria-pressed={active}
         disabled={!onClick && !active}
+        onPointerEnter={onIntent}
+        onFocus={onIntent}
         onClick={onClick}
       >
         <Icon size={19} aria-hidden="true" />

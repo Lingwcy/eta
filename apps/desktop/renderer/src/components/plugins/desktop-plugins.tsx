@@ -35,6 +35,7 @@ import { Input } from "@/components/ui/input";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Spinner } from "@/components/ui/spinner";
 import { ToastNotice, ToastScope } from "@/components/ui/toast";
+import { readCachedPluginsSnapshot, writeCachedPluginsSnapshot } from "../tabs/panel-snapshots";
 import { PluginIcon } from "./plugin-icon";
 
 type DetailTab = "details" | "features" | "runtime";
@@ -235,13 +236,16 @@ export function DesktopPlugins({
 }: Props) {
   const { i18n } = useTranslation();
   const locale = i18n.language || "en";
-  const [snapshot, setSnapshot] = useState<DesktopPluginsSnapshot | null>(null);
-  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const initialSnapshot = readCachedPluginsSnapshot();
+  const [snapshot, setSnapshot] = useState<DesktopPluginsSnapshot | null>(initialSnapshot);
+  const [selectedId, setSelectedId] = useState<string | null>(
+    () => initialSnapshot?.plugins[0]?.id ?? null,
+  );
   const [query, setQuery] = useState("");
   const [installedOpen, setInstalledOpen] = useState(true);
   const [availableOpen, setAvailableOpen] = useState(true);
   const [activeTab, setActiveTab] = useState<DetailTab>("details");
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(() => !initialSnapshot);
   const [busy, setBusy] = useState(false);
   const [checkingId, setCheckingId] = useState<string | null>(null);
   const [cancellingId, setCancellingId] = useState<string | null>(null);
@@ -249,7 +253,8 @@ export function DesktopPlugins({
   const [healthById, setHealthById] = useState<Record<string, DesktopPluginHealthResult>>({});
   const [error, setError] = useState<Message | null>(null);
 
-  const applySnapshot = useCallback((next: DesktopPluginsSnapshot) => {
+  const applySnapshot = useCallback((bridge: Window["eta"], next: DesktopPluginsSnapshot) => {
+    writeCachedPluginsSnapshot(bridge, next);
     setSnapshot(next);
     setSelectedId((prev) =>
       prev && next.plugins.some((p) => p.id === prev) ? prev : (next.plugins[0]?.id ?? null),
@@ -258,11 +263,12 @@ export function DesktopPlugins({
 
   const load = useCallback(
     async (isCancelled: () => boolean) => {
-      setLoading(true);
+      const bridge = window.eta;
+      if (!readCachedPluginsSnapshot()) setLoading(true);
       try {
-        const next = await window.eta.pluginsSnapshot();
+        const next = await bridge.pluginsSnapshot();
         if (!isCancelled()) {
-          applySnapshot(next);
+          applySnapshot(bridge, next);
         }
       } catch (cause) {
         if (!isCancelled()) setError(cause instanceof Error ? cause.message : String(cause));
@@ -275,13 +281,14 @@ export function DesktopPlugins({
 
   useEffect(() => {
     let cancelled = false;
+    const bridge = window.eta;
     void load(() => cancelled);
-    const unsubscribe = window.eta.subscribePlugins(() => {
-      void window.eta
+    const unsubscribe = bridge.subscribePlugins(() => {
+      void bridge
         .pluginsSnapshot()
         .then((next) => {
           if (!cancelled) {
-            applySnapshot(next);
+            applySnapshot(bridge, next);
           }
         })
         .catch(() => {});
@@ -315,20 +322,23 @@ export function DesktopPlugins({
   };
 
   const togglePlugin = async (pluginId: string, enabled: boolean) => {
-    const next = await runAction(() => window.eta.pluginsSetEnabled(pluginId, enabled));
-    if (next) applySnapshot(next);
+    const bridge = window.eta;
+    const next = await runAction(() => bridge.pluginsSetEnabled(pluginId, enabled));
+    if (next) applySnapshot(bridge, next);
   };
 
   const refreshPlugins = async () => {
-    const next = await runAction(() => window.eta.pluginsRefresh());
-    if (next) applySnapshot(next);
+    const bridge = window.eta;
+    const next = await runAction(() => bridge.pluginsRefresh());
+    if (next) applySnapshot(bridge, next);
   };
 
   const installRuntime = async (pluginId: string) => {
+    const bridge = window.eta;
     setError(null);
     try {
-      const next = await window.eta.pluginsSetupRuntime(pluginId);
-      applySnapshot(next);
+      const next = await bridge.pluginsSetupRuntime(pluginId);
+      applySnapshot(bridge, next);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : String(cause));
     }
@@ -346,6 +356,7 @@ export function DesktopPlugins({
   };
 
   const uninstallPlugin = async (pluginId: string) => {
+    const bridge = window.eta;
     setError(null);
     setHealthById((prev) => {
       const next = { ...prev };
@@ -353,8 +364,8 @@ export function DesktopPlugins({
       return next;
     });
     try {
-      const next = await window.eta.pluginsUninstall(pluginId);
-      applySnapshot(next);
+      const next = await bridge.pluginsUninstall(pluginId);
+      applySnapshot(bridge, next);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : String(cause));
     }
@@ -1091,7 +1102,7 @@ export function DesktopPlugins({
                 </div>
               </div>
             ) : loading ? (
-              <div className="flex items-center justify-center py-20">
+              <div className="flex items-center justify-center py-20 motion-safe:animate-[eta-delayed-fade-in_380ms_ease-out_both]">
                 <Spinner />
               </div>
             ) : (

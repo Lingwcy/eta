@@ -92,8 +92,6 @@ export default {
   "conversationPanel.generationStopped": "已停止生成",
   "desktopPanels.settingsAreNotLoadedYet": "设置尚未载入",
   "desktopPanels.openingSettings": "正在打开设置…",
-  "desktopPanels.openingCompute": "正在打开计算…",
-  "desktopPanels.openingPlugins": "正在打开插件…",
   "desktopTabBar.goToThePreviousTab": "返回上一个标签",
   "desktopTabBar.back": "后退",
   "desktopTabBar.goToTheNextTab": "前进到下一个标签",

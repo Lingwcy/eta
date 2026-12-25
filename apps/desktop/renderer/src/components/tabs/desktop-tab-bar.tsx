@@ -5,6 +5,7 @@ import { lazy, Suspense, useEffect, useId, useState } from "react";
 import { PreviewCard } from "@base-ui/react/preview-card";
 import { ArrowLeft, ArrowRight, ChevronDown, PanelLeft, PanelRight, Plus, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { withRippleHandlers } from "@/components/ui/ripple";
 import { cn } from "@/lib/utils";
 import type { DesktopTabState, DesktopTabs } from "@/agent/desktop-tabs";
 import type { TabPresentation } from "@/agent/tab-presentations";
@@ -43,6 +44,7 @@ export function DesktopTabBar({
   const [previewOpen, setPreviewOpen] = useState(false);
   const [listOpen, setListOpen] = useState(false);
   const menuTriggerId = useId();
+  const tabRipple = withRippleHandlers("subtle", {});
   const browsing = tabs.activeTab.kind === "browser";
   const single = state.tabs.length === 1;
   const sidebar =
@@ -218,7 +220,8 @@ export function DesktopTabBar({
                         aria-controls={`panel-${item.id}`}
                         tabIndex={active ? 0 : -1}
                         onClick={() => select(item.id)}
-                        className="flex h-full min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-lg pr-8 pl-3 text-left text-[13px] outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-focus-ring-400"
+                        className="relative flex h-full min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-lg pr-8 pl-3 text-left text-[13px] outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-focus-ring-400"
+                        {...tabRipple}
                       />
                     }
                   >
@@ -241,7 +244,8 @@ export function DesktopTabBar({
                         setPreviewOpen(false);
                         tabs.close(item.id);
                       }}
-                      className="flex size-6 cursor-pointer items-center justify-center rounded-md text-muted transition-[color,background-color,scale] duration-(--eta-duration-fast) ease-(--eta-ease-out) hover:bg-surface-active/50 hover:text-strong motion-safe:active:scale-[0.92] motion-reduce:transition-[color,background-color]"
+                      className="eta-press-motion relative flex size-6 cursor-pointer items-center justify-center rounded-md text-muted hover:bg-contrast/[0.08] hover:text-strong motion-safe:active:scale-[0.965]"
+                      {...tabRipple}
                     >
                       <X size={14} />
                     </button>
@@ -326,7 +330,7 @@ export function DesktopTabBar({
             payload && (
               <PreviewCard.Portal>
                 <PreviewCard.Positioner side="bottom" align="start" sideOffset={4} className="z-50">
-                  <PreviewCard.Popup className="w-64 max-w-[calc(100vw-32px)] origin-(--transform-origin) overflow-hidden rounded-[10px] border border-contrast/12 bg-raised/95 p-2 text-xs text-heading shadow-popup outline-none backdrop-blur-xl transition-[opacity,translate,scale] duration-(--eta-duration-fast) ease-(--eta-ease-out) motion-safe:data-starting-style:translate-y-1 motion-safe:data-starting-style:scale-95 data-starting-style:opacity-0 motion-safe:data-ending-style:translate-y-1 motion-safe:data-ending-style:scale-95 data-ending-style:opacity-0 [-webkit-app-region:no-drag]">
+                  <PreviewCard.Popup className="w-64 max-w-[calc(100vw-32px)] origin-(--transform-origin) overflow-hidden rounded-[10px] border border-contrast/12 bg-raised/95 p-2 text-xs text-heading shadow-popup outline-none backdrop-blur-xl transition-[opacity,translate,scale] duration-(--eta-duration-normal) ease-(--eta-ease-out) motion-safe:data-starting-style:translate-y-1 motion-safe:data-starting-style:scale-[0.96] data-starting-style:opacity-0 data-ending-style:duration-(--eta-duration-exit) data-ending-style:ease-(--eta-ease-in) motion-safe:data-ending-style:scale-[0.97] data-ending-style:opacity-0 motion-reduce:duration-(--eta-duration-fast) [-webkit-app-region:no-drag]">
                     <p className="truncate font-medium">{payload.title}</p>
                     <p className="mt-0.5 truncate text-[11px] text-muted">
                       {payload.running ? t("navigation:desktopTabBar.running") : ""}

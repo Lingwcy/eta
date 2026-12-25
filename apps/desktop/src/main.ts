@@ -137,9 +137,15 @@ if (process.argv.includes("--eta-computer-overlay")) {
     .then(async () => {
       // 1. 修复 GUI 启动时的 PATH 环境变量：
       // macOS 从 Dock/Finder 启动时不会加载用户的 Shell 配置文件（.zshrc/.bash_profile），
-      // 导致缺少 node/git/brew 等路径。这里动态解析并补全系统 PATH，保证 Agent 工具能正常运行。
-      const shellPath = await resolveShellPath();
-      if (shellPath) process.env.PATH = shellPath;
+      // 导致缺少 node/git/brew 等路径。开发模式下从终端启动已继承完整 PATH，改为后台补全不阻塞窗口弹出。
+      if (!app.isPackaged && process.env.ETA_WEB_URL) {
+        void resolveShellPath().then((shellPath) => {
+          if (shellPath && !quitting) process.env.PATH = shellPath;
+        });
+      } else {
+        const shellPath = await resolveShellPath();
+        if (shellPath) process.env.PATH = shellPath;
+      }
 
       // 2. 设置应用图标（macOS Dock 栏）
       app.dock?.setIcon(applicationIconPath());
