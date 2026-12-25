@@ -332,6 +332,7 @@ export function useDesktopController(
               });
             },
             onSettings: () => navigation.tabs.openSettings("bot"),
+            onSshSettings: () => navigation.tabs.openSettings("ssh"),
             projectName: project?.name,
             cwd: workspace?.cwd,
             worktree: workspace?.kind === "worktree",

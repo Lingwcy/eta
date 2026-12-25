@@ -10,6 +10,7 @@ import {
   Plus,
   RefreshCw,
   Server,
+  Settings2,
   Terminal,
   X,
 } from "lucide-react";
@@ -64,10 +65,12 @@ export function SshPicker({
   selected,
   disabled,
   onSelect,
+  onSettings,
 }: {
   selected?: SshBinding;
   disabled: boolean;
   onSelect: (binding: SshBinding | undefined) => void;
+  onSettings?: () => void;
 }) {
   useTranslation();
   const [open, setOpen] = useState(false);
@@ -489,6 +492,20 @@ export function SshPicker({
                   <Plus size={15} aria-hidden="true" />
                   {t("chat:sshPicker.customHost")}
                 </Button>
+                {onSettings && (
+                  <Button
+                    variant="menu"
+                    size="menu-item"
+                    disabled={disabled}
+                    onClick={() => {
+                      setOpen(false);
+                      onSettings();
+                    }}
+                  >
+                    <Settings2 size={14} aria-hidden="true" />
+                    {t("chat:sshPicker.manageSsh")}
+                  </Button>
+                )}
               </div>
             </>
           )}

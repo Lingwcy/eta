@@ -30,6 +30,7 @@ export function ComposerContext({
   sshTarget,
   onSshTarget,
   onSettings,
+  onSshSettings,
   worktreeDraft,
   worktreeUnsupported,
   onWorktreeDraft,
@@ -42,6 +43,7 @@ export function ComposerContext({
   sshTarget?: SshBinding;
   onSshTarget: (binding: SshBinding | undefined) => void;
   onSettings: () => void;
+  onSshSettings?: () => void;
   projectName?: string;
   cwd?: string;
   worktree: boolean;
@@ -57,7 +59,12 @@ export function ComposerContext({
   return (
     <div className="mx-3 -mb-4 flex min-h-9 flex-wrap items-center gap-x-1 gap-y-1 rounded-t-2xl border border-contrast/6 bg-surface-subtle px-1.5 pt-0.5 pb-4.5 text-[13px] text-subtle">
       {ssh ? (
-        <SshPicker selected={sshTarget} disabled={busy} onSelect={onSshTarget} />
+        <SshPicker
+          selected={sshTarget}
+          disabled={busy}
+          onSelect={onSshTarget}
+          onSettings={onSshSettings}
+        />
       ) : (
         <Suspense
           fallback={

@@ -150,6 +150,7 @@ export default {
   "sshPicker.noHostsFound": "未扫描到本机 SSH 主机",
   "sshPicker.sshUnavailable": "本机未找到 OpenSSH 客户端",
   "sshPicker.customHost": "手动输入主机…",
+  "sshPicker.manageSsh": "SSH 设置…",
   "sshPicker.customHostPlaceholder": "user@host 或 ssh -p 2222 user@host",
   "sshPicker.useCustomHost": "使用此主机",
   "sshPicker.invalidHost": "请输入有效主机（如 user@host:22）",

@@ -16,6 +16,7 @@ import {
   scanLocalSshEnvironments,
   type SshBinding,
   type SshDiscoverySnapshot,
+  type SshTarget,
 } from "@eta/ssh";
 import { DesktopPluginManager } from "./plugins/index.ts";
 import { LocalizedError } from "../shared/i18n/messages.ts";
@@ -105,6 +106,7 @@ async function createLocalDesktopApplication(
     dataRoot,
     piExtensionPaths: () => plugins.enabledPiExtensionPaths(),
   });
+  let sshMultiplexEnabled = true;
   // 创建并持有 desktop 后台服务的 Effect 运行时
   const runtime = ManagedRuntime.make(
     // undefined 为使用 默认的 layer 服务
@@ -120,6 +122,7 @@ async function createLocalDesktopApplication(
         extensions: () => plugins.activeExtensions(),
         subscribe: (listener) => plugins.subscribe(listener),
       },
+      () => sshMultiplexEnabled,
     ),
   );
   try {
@@ -191,8 +194,65 @@ async function createLocalDesktopApplication(
       workspaceId ? (await run(workspaces.get(workspaceId))).cwd : undefined;
     let closing: Promise<void> | undefined;
     let cachedSshSnapshot: SshDiscoverySnapshot | undefined;
-    let pendingSshScan: Promise<SshDiscoverySnapshot> | undefined;
+    let pendingSshScan: { generation: number; promise: Promise<SshDiscoverySnapshot> } | undefined;
+    let sshScanGeneration = 0;
     const SSH_CACHE_TTL_MS = 15_000;
+    const currentInitialSettings = await run(settings.read);
+    sshMultiplexEnabled = currentInitialSettings.sshMultiplex !== false;
+    const stopSshSettingsSync = settings.subscribe((next) => {
+      sshMultiplexEnabled = next.sshMultiplex !== false;
+      sshScanGeneration++;
+      cachedSshSnapshot = undefined;
+      pendingSshScan = undefined;
+    });
+    const mergeSavedHosts = (
+      snapshot: SshDiscoverySnapshot,
+      savedHosts: readonly SshBinding[] | undefined,
+    ): SshDiscoverySnapshot => {
+      if (!savedHosts?.length) return snapshot;
+      const existingTargets = [...snapshot.targets];
+      const byTarget = new Map(
+        existingTargets.map((item) => [`${item.target}:${item.port ?? 22}`, item]),
+      );
+      const extra: SshTarget[] = [];
+      for (const saved of savedHosts) {
+        const key = `${saved.target}:${saved.port ?? 22}`;
+        const existing = byTarget.get(key);
+        if (existing) {
+          if (saved.remoteCwd && !existing.remotePaths.includes(saved.remoteCwd)) {
+            const index = existingTargets.indexOf(existing);
+            existingTargets[index] = {
+              ...existing,
+              remotePaths: [saved.remoteCwd, ...existing.remotePaths],
+            };
+          }
+          continue;
+        }
+        const entry: SshTarget = {
+          id: `saved:${saved.target}:${saved.port ?? 22}`,
+          label: saved.label ?? saved.target,
+          target: saved.target,
+          host: saved.host ?? saved.target,
+          ...(saved.user ? { user: saved.user } : {}),
+          ...(saved.port !== undefined ? { port: saved.port } : {}),
+          identityFiles: saved.identityFile ? [saved.identityFile] : [],
+          ...(saved.proxyJump ? { proxyJump: saved.proxyJump } : {}),
+          ...(saved.configFile ? { configFile: saved.configFile } : {}),
+          sources: [saved.source ?? "manual"],
+          remotePaths: saved.remoteCwd ? [saved.remoteCwd] : [],
+          authKind: saved.identityFile
+            ? "identity-file"
+            : snapshot.agentAvailable && snapshot.agentKeys.length > 0
+              ? "agent"
+              : "unknown",
+        };
+        extra.push(entry);
+        byTarget.set(key, entry);
+      }
+      return extra.length > 0 || existingTargets !== snapshot.targets
+        ? { ...snapshot, targets: [...extra, ...existingTargets] }
+        : snapshot;
+    };
     const sshSnapshot = async (refresh = false): Promise<SshDiscoverySnapshot> => {
       if (
         !refresh &&
@@ -201,17 +261,29 @@ async function createLocalDesktopApplication(
       ) {
         return cachedSshSnapshot;
       }
-      if (!pendingSshScan) {
-        pendingSshScan = scanLocalSshEnvironments()
-          .then((snapshot) => {
-            cachedSshSnapshot = snapshot;
-            return snapshot;
-          })
-          .finally(() => {
-            pendingSshScan = undefined;
+      if (!pendingSshScan || pendingSshScan.generation !== sshScanGeneration) {
+        const generation = sshScanGeneration;
+        const promise = (async () => {
+          const current = await run(settings.read);
+          const scanned = await scanLocalSshEnvironments({
+            includeKnownHosts: current.sshIncludeKnownHosts !== false,
+            ...(current.sshExtraConfigPaths?.length
+              ? { extraConfigPaths: current.sshExtraConfigPaths }
+              : {}),
           });
+          const merged = mergeSavedHosts(scanned, current.sshSavedHosts);
+          if (generation === sshScanGeneration) {
+            cachedSshSnapshot = merged;
+          }
+          return merged;
+        })().finally(() => {
+          if (pendingSshScan?.promise === promise) {
+            pendingSshScan = undefined;
+          }
+        });
+        pendingSshScan = { generation, promise };
       }
-      return pendingSshScan;
+      return pendingSshScan.promise;
     };
     const selectThread = async (action: ReturnType<typeof threads.open>) => {
       const opened = await run(action);
@@ -271,7 +343,10 @@ async function createLocalDesktopApplication(
       computeSaveCustomPlugin: (input: SaveCustomPluginInput) => compute.saveCustomPlugin(input),
       computeRemoveCustomPlugin: (pluginId: string) => compute.removeCustomPlugin(pluginId),
       sshSnapshot,
-      sshProbe: (binding: SshBinding) => probeSshTarget(binding),
+      sshProbe: async (binding: SshBinding) => {
+        const current = await run(settings.read);
+        return probeSshTarget(binding, { multiplex: current.sshMultiplex !== false });
+      },
       subscribePlugins: (listener: () => void) => plugins.subscribe(listener),
       pluginsSnapshot: () => plugins.snapshot(),
       pluginsRefresh: () => plugins.refresh(),
@@ -429,6 +504,7 @@ async function createLocalDesktopApplication(
       ) => run(threads.subscribe(id, onSnapshot, onError, path)),
       close: () =>
         (closing ??= (async () => {
+          stopSshSettingsSync();
           compute.dispose();
           stopQuotaInvalidation();
           quotas.close();

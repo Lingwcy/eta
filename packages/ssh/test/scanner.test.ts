@@ -209,4 +209,31 @@ describe("scanLocalSshEnvironments", () => {
     expect(snapshot.targets).toEqual([]);
     expect(snapshot.keys).toEqual([]);
   });
+
+  it("scans extraConfigPaths and tags discovered hosts with configFile", async () => {
+    const home = await makeTempHome();
+    const extraPath = join(home, "custom-ssh.conf");
+    await writeFile(
+      extraPath,
+      `Host corp-bastion\n  HostName bastion.corp.internal\n  User alice\n  Port 2222\n`,
+    );
+
+    const snapshot = await scanLocalSshEnvironments({
+      homeDir: home,
+      platform: "linux",
+      env: {},
+      checkAgent: false,
+      checkSshBinary: false,
+      extraConfigPaths: ["~/custom-ssh.conf"],
+    });
+
+    const bastion = snapshot.targets.find((target) => target.alias === "corp-bastion");
+    expect(bastion).toMatchObject({
+      alias: "corp-bastion",
+      host: "bastion.corp.internal",
+      user: "alice",
+      port: 2222,
+      configFile: extraPath,
+    });
+  });
 });

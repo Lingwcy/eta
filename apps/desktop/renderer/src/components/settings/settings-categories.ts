@@ -10,6 +10,7 @@ import {
   BookOpen,
   Info,
   Bot,
+  Terminal,
 } from "lucide-react";
 export const settingsGroups = () => [
   {
@@ -35,6 +36,7 @@ export const settingsGroups = () => [
     label: t("settings:settingsCategories.application"),
     items: [
       { id: "bot" as const, label: "Bot", title: "Bot", icon: Bot },
+      { id: "ssh" as const, label: "SSH", title: "SSH", icon: Terminal },
       {
         id: "appearance" as const,
         label: t("settings:settingsCategories.appearance"),

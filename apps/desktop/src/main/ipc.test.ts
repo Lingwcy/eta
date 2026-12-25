@@ -105,6 +105,10 @@ test.each([
   { type: "ssh-probe", binding: { target: "-oProxyCommand=evil" } },
   { type: "ssh-probe", binding: { target: "prod", port: 0 } },
   { type: "ssh-probe", binding: { target: "prod", unexpected: true } },
+  { type: "settings", patch: { sshMultiplex: "yes" } },
+  { type: "settings", patch: { sshIncludeKnownHosts: 1 } },
+  { type: "settings", patch: { sshExtraConfigPaths: [""] } },
+  { type: "settings", patch: { sshSavedHosts: [{ target: "-oProxyCommand=evil" }] } },
   {
     type: "create",
     workspaceId: null,

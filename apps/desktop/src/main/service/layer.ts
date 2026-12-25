@@ -11,6 +11,7 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 import type { CoreEnvironment } from "@eta/core/service/environment";
 import { ExternalHarnessRegistry } from "@eta/harness";
+import { SshExecutionEnv } from "@eta/ssh";
 
 /** Desktop supplies its environment and preferences to the shared runtime graph. */
 export function desktopServices(
@@ -22,6 +23,7 @@ export function desktopServices(
   compute?: CoreEnvironment["compute"],
   harnesses: ExternalHarnessRegistry = new ExternalHarnessRegistry({ dataRoot }),
   plugins?: CoreEnvironment["plugins"],
+  sshMultiplex: () => boolean = () => true,
 ) {
   const worker =
     typeof __dirname === "string"
@@ -35,6 +37,12 @@ export function desktopServices(
         compute,
         plugins,
         harnesses,
+        sshExecutionEnvironment: (binding, cwd) =>
+          new SshExecutionEnv({
+            binding,
+            ...(cwd ? { cwd } : {}),
+            multiplex: sshMultiplex(),
+          }),
         shutdown: "abortForeground",
         sandboxWorkerPath: worker && existsSync(worker) ? worker : undefined,
         codemodeAssets:

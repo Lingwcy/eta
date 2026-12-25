@@ -251,6 +251,10 @@ const Command = Schema.Union([
       seasonalTheme: Schema.optionalKey(Schema.Literals(seasonalThemes)),
       backgroundOnClose: Schema.optionalKey(Schema.Boolean),
       autoCheckUpdates: Schema.optionalKey(Schema.Boolean),
+      sshMultiplex: Schema.optionalKey(Schema.Boolean),
+      sshIncludeKnownHosts: Schema.optionalKey(Schema.Boolean),
+      sshExtraConfigPaths: Schema.optionalKey(Schema.Array(Id)),
+      sshSavedHosts: Schema.optionalKey(Schema.Array(SshBindingSchema)),
     }),
   }),
   Schema.Struct({

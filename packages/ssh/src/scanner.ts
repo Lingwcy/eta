@@ -23,6 +23,7 @@ export interface SshScannerOptions {
   readonly checkAgent?: boolean;
   readonly checkSshBinary?: boolean;
   readonly includeKnownHosts?: boolean;
+  readonly extraConfigPaths?: readonly string[];
 }
 
 interface RawDiscoveredTarget {
@@ -1176,11 +1177,21 @@ export async function scanLocalSshEnvironments(
   const sshAddBinary = options?.sshAddBinary ?? "ssh-add";
   const baseAppDir = appSupportDir(platform, homeDir, env);
 
+  const extraConfigPaths = [
+    ...new Set(
+      (options?.extraConfigPaths ?? [])
+        .map((p) => p.trim())
+        .filter((p) => p.length > 0 && !/[\0\r\n]/.test(p))
+        .map((p) => expandTilde(p, homeDir)),
+    ),
+  ];
+
   const [
     sshAvailable,
     agentInfo,
     keys,
     defaultConfigHosts,
+    extraConfigResults,
     vscode,
     cursor,
     windsurf,
@@ -1200,6 +1211,12 @@ export async function scanLocalSshEnvironments(
       : scanSshAgent(sshAddBinary, env),
     scanLocalKeyFiles(homeDir),
     parseSshConfigFile(join(homeDir, ".ssh", "config"), { homeDir }),
+    Promise.all(
+      extraConfigPaths.map(async (configFile) => ({
+        configFile,
+        hosts: await parseSshConfigFile(configFile, { homeDir }),
+      })),
+    ),
     scanVsCodeFork("vscode", "Code", baseAppDir, homeDir),
     scanVsCodeFork("cursor", "Cursor", baseAppDir, homeDir),
     scanVsCodeFork("windsurf", "Windsurf", baseAppDir, homeDir),
@@ -1219,7 +1236,7 @@ export async function scanLocalSshEnvironments(
   const scannedSources: SshSourceKind[] = [];
   const rawTargets: RawDiscoveredTarget[] = [];
 
-  if (defaultConfigHosts.length > 0) {
+  if (defaultConfigHosts.length > 0 || extraConfigResults.some((item) => item.hosts.length > 0)) {
     scannedSources.push("ssh-config");
     for (const host of defaultConfigHosts) {
       rawTargets.push({
@@ -1234,6 +1251,23 @@ export async function scanLocalSshEnvironments(
         source: "ssh-config",
         sourceDetail: host.sourceFile,
       });
+    }
+    for (const { configFile, hosts } of extraConfigResults) {
+      for (const host of hosts) {
+        rawTargets.push({
+          alias: host.alias,
+          label: host.alias,
+          target: host.alias,
+          host: host.hostName ?? host.alias,
+          ...(host.user ? { user: host.user } : {}),
+          ...(host.port !== undefined ? { port: host.port } : {}),
+          identityFiles: host.identityFiles,
+          ...(host.proxyJump ? { proxyJump: host.proxyJump } : {}),
+          configFile,
+          source: "ssh-config",
+          sourceDetail: host.sourceFile,
+        });
+      }
     }
   }
 

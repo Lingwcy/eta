@@ -166,6 +166,7 @@ export default {
   "sshPicker.noHostsFound": "No local SSH hosts found",
   "sshPicker.sshUnavailable": "OpenSSH client not found on this machine",
   "sshPicker.customHost": "Custom host…",
+  "sshPicker.manageSsh": "SSH settings…",
   "sshPicker.customHostPlaceholder": "user@host or ssh -p 2222 user@host",
   "sshPicker.useCustomHost": "Use this host",
   "sshPicker.invalidHost": "Enter a valid host (e.g. user@host:22)",
