@@ -1,5 +1,6 @@
 import { Schema } from "effect";
 import { RuntimeSettingsSchema } from "@eta/core/shared/runtime-settings";
+import { SshBindingSchema } from "@eta/core/shared/ssh";
 import { agentThinkingVariants, seasonalThemes, themePreferences } from "../appearance.ts";
 import { localeValues } from "./i18n/locales.ts";
 
@@ -14,4 +15,8 @@ export const SettingsSchema = Schema.Struct({
   activeThreadId: Schema.optionalKey(Schema.NonEmptyString),
   backgroundOnClose: Schema.optionalKey(Schema.Boolean),
   autoCheckUpdates: Schema.optionalKey(Schema.Boolean),
+  sshMultiplex: Schema.optionalKey(Schema.Boolean),
+  sshIncludeKnownHosts: Schema.optionalKey(Schema.Boolean),
+  sshExtraConfigPaths: Schema.optionalKey(Schema.Array(Schema.NonEmptyString)),
+  sshSavedHosts: Schema.optionalKey(Schema.Array(SshBindingSchema)),
 });

@@ -365,4 +365,62 @@ export default {
   "storageSettings.revealSession": "{{action}}: {{title}}",
   "toolSettings.toolLabel": "{{name}} ({{id}})",
   "bot.notConnected": "Not connected yet",
+  "sshSettings.scanFailed": "Unable to scan local SSH configurations",
+  "sshSettings.saveFailed": "Unable to save SSH settings",
+  "sshSettings.invalidRemoteFolder": "Enter a valid remote folder path",
+  "sshSettings.hostSaved": "SSH host saved",
+  "sshSettings.enterConfigPath": "Enter a valid SSH config file path",
+  "sshSettings.configPathAdded": "SSH config file added",
+  "sshSettings.openSshNotFound":
+    "OpenSSH client (`ssh`) was not found in PATH. Install OpenSSH to connect to remote hosts.",
+  "sshSettings.environmentSummary":
+    "OpenSSH ready · {{agent}} · {{keys}} local keys · {{hosts}} discovered hosts",
+  "sshSettings.agentActive": "ssh-agent active ({{count}})",
+  "sshSettings.agentUnavailable": "ssh-agent unavailable",
+  "sshSettings.scanLocalHint":
+    "Reads host metadata from ~/.ssh/config, IDEs, and terminal clients without touching password vaults.",
+  "sshSettings.environmentSection": "SSH environment",
+  "sshSettings.openSshClient": "OpenSSH & SSH agent",
+  "sshSettings.scanning": "Scanning…",
+  "sshSettings.rescan": "Rescan",
+  "sshSettings.connectionMultiplexing": "Reuse SSH connections",
+  "sshSettings.connectionMultiplexingDescription":
+    "Reuse OpenSSH ControlMaster sockets on macOS and Linux to speed up file reads and commands.",
+  "sshSettings.includeKnownHosts": "Include known_hosts entries",
+  "sshSettings.includeKnownHostsDescription":
+    "Show unhashed hosts from ~/.ssh/known_hosts as fallback choices when no SSH config entry matches.",
+  "sshSettings.savedHostsSection": "Saved SSH hosts",
+  "sshSettings.hostAddress": "Host or SSH command",
+  "sshSettings.hostAddressDescription":
+    "Enter user@host[:port], an alias from ~/.ssh/config, or paste an ssh command. Authentication uses OpenSSH.",
+  "sshSettings.defaultRemoteFolder": "Default remote folder",
+  "sshSettings.defaultRemoteFolderDescription":
+    "Optional initial working directory on the remote host (defaults to ~).",
+  "sshSettings.addSavedHost": "Save host",
+  "sshSettings.addSavedHostDescription":
+    "Saved hosts appear at the top of the SSH picker when starting a new chat.",
+  "sshSettings.addHost": "Add host",
+  "sshSettings.test": "Test",
+  "sshSettings.extraConfigSection": "Additional SSH config files",
+  "sshSettings.extraConfigFile": "Custom OpenSSH config file",
+  "sshSettings.addExtraConfigFile": "Add config file",
+  "sshSettings.addExtraConfigFileDescription":
+    "Scan extra OpenSSH config files in addition to ~/.ssh/config (supports ~ expansion).",
+  "sshSettings.addFile": "Add file",
+  "sshSettings.discoveredHostsSection": "Discovered SSH hosts",
+  "sshSettings.discoveredHostsEmptyDescription":
+    "Configure hosts in ~/.ssh/config or add a saved host above to start SSH chats.",
+  "sshSettings.searchDiscoveredHosts": "Search SSH hosts, IP, or source",
+  "sshSettings.noMatchingDiscoveredHosts": "No matching SSH hosts",
+  "sshSettings.testAll": "Test all",
+  "sshSettings.stopTesting": "Stop",
+  "sshSettings.batchTestingProgress": "Testing {{done}}/{{total}}…",
+  "sshSettings.batchTestSummary": "{{ok}} reachable · {{failed}} unreachable",
+  "sshSettings.discoveredCount": "{{shown}}/{{total}}",
+  "sshSettings.localKeysSection": "Local keys & ssh-agent",
+  "sshSettings.keyPassphraseProtected": "Passphrase protected",
+  "sshSettings.keyUnencrypted": "Unencrypted",
+  "sshSettings.noKeysFound": "No local SSH keys or agent identities found",
+  "sshSettings.noKeysFoundDescription":
+    "Private key contents are never read; add keys to ~/.ssh or load them with ssh-add.",
 } as const;

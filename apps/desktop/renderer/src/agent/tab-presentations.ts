@@ -72,10 +72,16 @@ export function presentTab(
         ...identity,
         title: threadTitle(thread),
         subtitle: tab.threadId
-          ? `${isCloudId(tab.threadId) ? t("navigation:tabPresentations.cloud") : ""}${project?.name ?? t("navigation:tabPresentations.chat")}`
-          : tab.environment === "cloud" || isCloudId(tab.workspaceId)
-            ? t("navigation:tabPresentations.cloudDraft")
-            : t("navigation:tabPresentations.draft"),
+          ? thread?.ssh
+            ? `SSH · ${thread.ssh.label ?? thread.ssh.target}`
+            : `${isCloudId(tab.threadId) ? t("navigation:tabPresentations.cloud") : ""}${project?.name ?? t("navigation:tabPresentations.chat")}`
+          : tab.environment === "ssh"
+            ? tab.ssh
+              ? `SSH · ${tab.ssh.label ?? tab.ssh.target}`
+              : t("navigation:tabPresentations.sshDraft")
+            : tab.environment === "cloud" || isCloudId(tab.workspaceId)
+              ? t("navigation:tabPresentations.cloudDraft")
+              : t("navigation:tabPresentations.draft"),
         text:
           tab.draft ||
           preview ||

@@ -1232,11 +1232,13 @@ export function withBot(local: LocalDesktopApplication, bot: DesktopBot) {
       id: string | null,
       requestId?: string,
       configuration?: CreateThreadConfiguration,
-      environment?: "local" | "cloud",
+      environment?: "local" | "cloud" | "ssh",
     ) =>
-      isCloudId(id) || (id === null && environment === "cloud")
-        ? choose(bot.create(id, requestId ?? crypto.randomUUID(), configuration))
-        : local.createThread(id, requestId, configuration),
+      environment === "ssh"
+        ? local.createThread(null, requestId, configuration)
+        : isCloudId(id) || (id === null && environment === "cloud")
+          ? choose(bot.create(id, requestId ?? crypto.randomUUID(), configuration))
+          : local.createThread(id, requestId, configuration),
     openThread: (id: string) => (isCloudId(id) ? choose(bot.open(id)) : local.openThread(id)),
     operation: (id: string, operationId: string) =>
       isCloudId(id) ? bot.operation(id, operationId) : local.operation(id, operationId),

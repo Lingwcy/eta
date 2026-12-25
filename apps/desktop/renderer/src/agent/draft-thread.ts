@@ -17,7 +17,7 @@ type DraftBridge = Pick<DesktopBridge, "submit" | "submitReply"> &
       workspaceId: string | null,
       requestId: string,
       configuration?: CreateThreadConfiguration,
-      environment?: "local" | "cloud",
+      environment?: "local" | "cloud" | "ssh",
     ): Promise<{ id: string; workspaceId?: string }>;
   };
 
@@ -54,7 +54,7 @@ export class DraftThread {
     images?: readonly ImageAttachment[],
     configuration?: CreateThreadConfiguration,
     worktree?: Omit<CreateWorktreeInput, "requestId">,
-    environment?: "local" | "cloud",
+    environment?: "local" | "cloud" | "ssh",
     requestId = this.messageIdentity(prompt, images),
   ) {
     if (this.pending) return this.pending;
@@ -96,7 +96,7 @@ export class DraftThread {
     images: readonly ImageAttachment[] | undefined,
     configuration: CreateThreadConfiguration | undefined,
     worktree: Omit<CreateWorktreeInput, "requestId"> | undefined,
-    environment: "local" | "cloud" | undefined,
+    environment: "local" | "cloud" | "ssh" | undefined,
     requestId: string,
   ) {
     const selection = workspaceId;
@@ -120,8 +120,13 @@ export class DraftThread {
     if (this.threadId && this.workspaceId) workspaceId = this.workspaceId;
     if (!this.threadId) {
       const created =
-        environment === "cloud" && workspaceId === null
-          ? await this.bridge.createThread(workspaceId, this.requestId, configuration, environment)
+        (environment === "cloud" && workspaceId === null) || environment === "ssh"
+          ? await this.bridge.createThread(
+              environment === "ssh" ? null : workspaceId,
+              this.requestId,
+              configuration,
+              environment,
+            )
           : await this.bridge.createThread(
               workspaceId,
               this.requestId,

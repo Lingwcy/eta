@@ -13,6 +13,18 @@ export { RuntimeSettingsSchema, runtimeSettings } from "./shared/runtime-setting
 export type { RuntimeSettings } from "./shared/runtime-settings.ts";
 export type { CoreEnvironment } from "./service/environment.ts";
 export type { ThreadMetadata } from "./shared/threads.ts";
+export type {
+  SshAgentKey,
+  SshAuthKind,
+  SshBinding,
+  SshDiscoverySnapshot,
+  SshKeyFile,
+  SshProbeErrorCode,
+  SshProbeResult,
+  SshSourceKind,
+  SshTarget,
+} from "./shared/ssh.ts";
+export { SshBindingSchema, SshSourceKindSchema, sshSourceKinds } from "./shared/ssh.ts";
 export type { ProjectMetadata } from "./shared/projects.ts";
 export type { WorkspaceMetadata } from "./shared/workspaces.ts";
 export type { ImageAttachment, ImageProcessor } from "./images/types.ts";

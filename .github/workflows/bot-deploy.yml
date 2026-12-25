@@ -59,6 +59,7 @@ jobs:
           vp run --no-cache @eta/computer-use#build
           vp run --no-cache @eta/compute#build
           vp run --no-cache @eta/harness#build
+          vp run --no-cache @eta/ssh#build
           vp run --no-cache @eta/core#build
           vp run --no-cache @eta/bot#build
           vp run @eta/bot#test

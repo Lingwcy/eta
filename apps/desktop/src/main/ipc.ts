@@ -18,6 +18,7 @@ import { CatalogStorageError } from "@eta/core/service/catalog/json-store";
 import { CatalogValidationError } from "@eta/core/service/catalog/schema";
 import { RuntimeSettingsSchema, TitleModelSchema } from "@eta/core/shared/runtime-settings";
 import { SandboxModeSchema } from "@eta/core/shared/sandbox";
+import { SshBindingSchema } from "@eta/core/shared/ssh";
 import { SettingsSchema } from "../shared/settings-schema.ts";
 import { LocalizedError } from "../shared/i18n/messages.ts";
 
@@ -86,6 +87,14 @@ const Command = Schema.Union([
       Schema.Struct({ kind: Schema.Literals(["configuration", "session"]), id: Id }),
     ]),
   }),
+  Schema.Struct({
+    type: Schema.Literal("ssh-snapshot"),
+    refresh: Schema.optionalKey(Schema.Boolean),
+  }),
+  Schema.Struct({
+    type: Schema.Literal("ssh-probe"),
+    binding: SshBindingSchema,
+  }),
   Schema.Struct({ type: Schema.Literal("library") }),
   Schema.Struct({ type: Schema.Literal("create-cloud-project"), name: Id, requestId: Id }),
   Schema.Struct({ type: Schema.Literal("register-project"), rootPath: Id, name: Id }),
@@ -93,12 +102,13 @@ const Command = Schema.Union([
     type: Schema.Literal("create"),
     workspaceId: Schema.NullOr(Id),
     requestId: Id,
-    environment: Schema.optionalKey(Schema.Literals(["local", "cloud"])),
+    environment: Schema.optionalKey(Schema.Literals(["local", "cloud", "ssh"])),
     configuration: Schema.optional(
       Schema.Struct({
         provider: Id,
         modelId: Id,
         sandboxMode: Schema.optionalKey(SandboxModeSchema),
+        ssh: Schema.optionalKey(SshBindingSchema),
         thinkingLevel: Schema.Literals(["off", "minimal", "low", "medium", "high", "xhigh", "max"]),
       }),
     ),
@@ -241,6 +251,10 @@ const Command = Schema.Union([
       seasonalTheme: Schema.optionalKey(Schema.Literals(seasonalThemes)),
       backgroundOnClose: Schema.optionalKey(Schema.Boolean),
       autoCheckUpdates: Schema.optionalKey(Schema.Boolean),
+      sshMultiplex: Schema.optionalKey(Schema.Boolean),
+      sshIncludeKnownHosts: Schema.optionalKey(Schema.Boolean),
+      sshExtraConfigPaths: Schema.optionalKey(Schema.Array(Id)),
+      sshSavedHosts: Schema.optionalKey(Schema.Array(SshBindingSchema)),
     }),
   }),
   Schema.Struct({
@@ -334,6 +348,10 @@ export async function dispatchCommand(application: DesktopApplication, raw: unkn
         command.provider,
         command.modelId,
       );
+    case "ssh-snapshot":
+      return application.sshSnapshot(command.refresh);
+    case "ssh-probe":
+      return application.sshProbe(command.binding);
     case "library":
       return application.library();
     case "create-cloud-project":

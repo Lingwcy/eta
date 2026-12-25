@@ -1,4 +1,5 @@
 import { BotSettings } from "./bot-settings";
+import { SshSettings } from "./ssh-settings";
 import type { ReactNode } from "react";
 import type { DesktopLibrary } from "../../../../src/bridge.ts";
 import {
@@ -47,6 +48,14 @@ const authentication = (props: SettingsPanelProps, method: "oauth" | "api_key") 
 
 export const settingsPanels = {
   bot: (props) => <BotSettings bot={props.library.bot} refresh={props.refreshAuthentication} />,
+  ssh: (props) => (
+    <SshSettings
+      library={props.library}
+      active={props.active}
+      busy={props.busy}
+      onChange={(patch) => props.updateSettings(patch)}
+    />
+  ),
   accounts: (props) => authentication(props, "oauth"),
   "api-keys": (props) => authentication(props, "api_key"),
   appearance: (props) => (

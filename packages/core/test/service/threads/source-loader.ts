@@ -8,7 +8,9 @@ registerHooks({
       specifier === "@eta/agent" ||
         specifier.startsWith("@eta/agent/") ||
         specifier === "@eta/core" ||
-        specifier.startsWith("@eta/core/")
+        specifier.startsWith("@eta/core/") ||
+        specifier === "@eta/ssh" ||
+        specifier.startsWith("@eta/ssh/")
         ? { ...context, conditions: [...context.conditions, "source"] }
         : context,
     );

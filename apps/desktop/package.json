@@ -26,6 +26,7 @@
     "@eta/computer-use": "workspace:*",
     "@eta/core": "workspace:*",
     "@eta/harness": "workspace:*",
+    "@eta/ssh": "workspace:*",
     "@pierre/diffs": "catalog:",
     "@tanstack/react-virtual": "catalog:",
     "class-variance-authority": "^0.7.1",

@@ -2,6 +2,7 @@ import { isAbsolute } from "node:path";
 import { Effect, Schema } from "effect";
 import { validateCatalog } from "./invariants.ts";
 import type { CatalogState } from "../../shared/catalog.ts";
+import { SshBindingSchema } from "../../shared/ssh.ts";
 
 export const CATALOG_VERSION = 1;
 
@@ -40,6 +41,7 @@ const WorkspaceSchema = Schema.Union([
 const ThreadSchema = Schema.Struct({
   projectId: Schema.optionalKey(Schema.NullOr(Schema.NonEmptyString)),
   requestId: Schema.optionalKey(Schema.NonEmptyString),
+  ssh: Schema.optionalKey(SshBindingSchema),
   id: Schema.NonEmptyString,
   workspaceId: Schema.NonEmptyString,
   sessionRef: Schema.Struct({

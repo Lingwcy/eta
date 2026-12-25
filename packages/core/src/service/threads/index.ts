@@ -36,6 +36,7 @@ import type { JsonValue } from "@earendil-works/chord/json";
 import { enqueueTask, readTask } from "./tasks.ts";
 import { SandboxModeSchema } from "../../shared/sandbox.ts";
 import type { SandboxMode } from "../../shared/sandbox.ts";
+import { SshBindingSchema, sshBindingEquals, type SshBinding } from "../../shared/ssh.ts";
 import { Schema } from "effect";
 
 export type ThreadError = CoreError | CatalogError;
@@ -153,7 +154,7 @@ export class ThreadService extends Context.Service<
             message: "归档会话需要先恢复，才能继续执行",
           });
         if (execution) yield* workspaces.validate(thread.workspaceId);
-        return yield* registry.acquire(thread.sessionRef);
+        return yield* registry.acquire(thread.sessionRef, undefined, undefined, thread.ssh);
       });
       const childRuntime = async (runtime: ThreadRuntime, path: string): Promise<ThreadRuntime> => {
         const child = (await runtime.subagents.list()).find((child) => child.path === path);
@@ -182,7 +183,12 @@ export class ThreadService extends Context.Service<
       };
       const open = Effect.fn("ThreadService.open")(function* (id: string) {
         const thread = yield* get(id);
-        const runtime = yield* registry.acquire(thread.sessionRef);
+        const runtime = yield* registry.acquire(
+          thread.sessionRef,
+          undefined,
+          undefined,
+          thread.ssh,
+        );
         const blocked = yield* runs.blockedReason(runtime);
         runtime.blockedReason =
           thread.archivedAt !== undefined ? "此会话已归档，请先恢复" : blocked;
@@ -212,7 +218,12 @@ export class ThreadService extends Context.Service<
         const admitted = yield* schedules.admitted(id);
         if (admitted.length === 0) return;
         const thread = yield* get(id);
-        const runtime = yield* registry.acquire(thread.sessionRef);
+        const runtime = yield* registry.acquire(
+          thread.sessionRef,
+          undefined,
+          undefined,
+          thread.ssh,
+        );
         if (
           runtime.running ||
           runtime.recoveryRequired ||
@@ -381,6 +392,15 @@ export class ThreadService extends Context.Service<
         create: (workspaceId, requestId, configuration) =>
           locked(
             Effect.gen(function* () {
+              const ssh: SshBinding | undefined =
+                configuration?.ssh !== undefined
+                  ? yield* adapter(
+                      "无效的 SSH 连接配置",
+                      async () => Schema.decodeUnknownSync(SshBindingSchema)(configuration.ssh),
+                      "InvalidInput",
+                    )
+                  : undefined;
+              const effectiveWorkspaceId = ssh ? null : workspaceId;
               if (requestId) {
                 const existing = (yield* catalog.read).threads.find(
                   (thread) => thread.requestId === requestId,
@@ -390,9 +410,10 @@ export class ThreadService extends Context.Service<
                     (value) => value.id === existing.workspaceId,
                   );
                   if (
-                    workspaceId === null
+                    (effectiveWorkspaceId === null
                       ? bound?.kind !== "temporary"
-                      : existing.workspaceId !== workspaceId
+                      : existing.workspaceId !== effectiveWorkspaceId) ||
+                    !sshBindingEquals(existing.ssh, ssh)
                   )
                     return yield* new CoreError({
                       code: "InvalidInput",
@@ -402,7 +423,9 @@ export class ThreadService extends Context.Service<
                 }
               }
               const selectedWorkspace =
-                workspaceId === null ? undefined : yield* workspaces.validate(workspaceId);
+                effectiveWorkspaceId === null
+                  ? undefined
+                  : yield* workspaces.validate(effectiveWorkspaceId);
               const defaults = yield* settings.read;
               const model = yield* models.select(
                 configuration
@@ -436,6 +459,7 @@ export class ThreadService extends Context.Service<
                 titleSource: "temporary",
                 createdAt: DateTime.toEpochMillis(yield* DateTime.now),
                 ...(requestId ? { requestId } : {}),
+                ...(ssh ? { ssh } : {}),
               };
               yield* Effect.gen(function* () {
                 yield* registry.acquire(
@@ -447,6 +471,7 @@ export class ThreadService extends Context.Service<
                     instructions,
                   },
                   configuration?.sandboxMode,
+                  ssh,
                 );
                 yield* catalog.update((state) => ({
                   ...state,
@@ -487,7 +512,9 @@ export class ThreadService extends Context.Service<
               Effect.gen(function* () {
                 const thread = yield* get(id);
                 if (yield* registry.busy(thread.sessionRef))
-                  yield* runs.stop(yield* registry.acquire(thread.sessionRef));
+                  yield* runs.stop(
+                    yield* registry.acquire(thread.sessionRef, undefined, undefined, thread.ssh),
+                  );
                 yield* captureScheduledResults(id);
                 yield* registry.close(thread.sessionRef);
                 const removal = yield* repository.stageRemoval(thread.sessionRef);

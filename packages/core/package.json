@@ -30,6 +30,7 @@
     "@eta/compute": "workspace:*",
     "@eta/computer-use": "workspace:*",
     "@eta/harness": "workspace:*",
+    "@eta/ssh": "workspace:*",
     "effect": "catalog:",
     "quickjs-wasi": "3.6.2",
     "typebox": "1.3.27",
