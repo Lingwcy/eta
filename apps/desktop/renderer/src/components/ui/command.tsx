@@ -8,6 +8,7 @@ import {
   ScrollAreaContent,
   ScrollAreaScrollbar,
 } from "./scroll-area";
+import { withRippleHandlers } from "./ripple";
 
 export const Command = Autocomplete.Root;
 export const CommandGroup = Autocomplete.Group;
@@ -77,14 +78,30 @@ export function CommandGroupLabel(
 }
 export function CommandItem({
   variant = "default",
+  onPointerDown,
+  onPointerUp,
+  onPointerLeave,
+  onPointerCancel,
+  onKeyDown,
+  onKeyUp,
+  onBlur,
   ...props
 }: Omit<ComponentProps<typeof Autocomplete.Item>, "className"> & {
   variant?: "default" | "menu" | "menu-detail" | "row";
 }) {
+  const rippleHandlers = withRippleHandlers("subtle", {
+    onPointerDown,
+    onPointerUp,
+    onPointerLeave,
+    onPointerCancel,
+    onKeyDown,
+    onKeyUp,
+    onBlur,
+  });
   return (
     <Autocomplete.Item
       className={cn(
-        "flex items-center outline-none data-disabled:cursor-not-allowed [&_svg]:shrink-0",
+        "relative flex items-center outline-none transition-colors duration-(--eta-duration-fast) ease-(--eta-ease-in-out) data-disabled:cursor-not-allowed [&_svg]:shrink-0",
         variant === "menu" || variant === "menu-detail"
           ? "cursor-default gap-1.5 rounded-[5px] px-2 text-xs text-heading data-highlighted:bg-menu-selected data-highlighted:text-white data-disabled:opacity-35 [&_svg]:size-3.5 [&_svg]:stroke-[1.7]"
           : variant === "row"
@@ -94,6 +111,7 @@ export function CommandItem({
         variant === "menu-detail" && "min-h-[26px] py-1",
       )}
       {...props}
+      {...rippleHandlers}
     />
   );
 }

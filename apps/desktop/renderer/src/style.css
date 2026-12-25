@@ -174,17 +174,88 @@
   --eta-warning-text-900: light-dark(var(--color-amber-900), #fbbf24);
   --eta-warning-tint-50: light-dark(var(--color-amber-50), #3c3220);
 
-  --eta-duration-fast: 110ms;
-  --eta-duration-normal: 160ms;
-  --eta-duration-panel: 200ms;
-  --eta-ease-out: cubic-bezier(0.22, 1, 0.36, 1);
-  --eta-ease-in-out: cubic-bezier(0.4, 0, 0.2, 1);
+  /* Material Design 3 motion tokens: responsive micro-interactions, emphasized deceleration, crisp exits. */
+  --eta-duration-fast: 150ms;
+  --eta-duration-normal: 220ms;
+  --eta-duration-panel: 280ms;
+  --eta-duration-exit: 140ms;
+  --eta-ease-out: cubic-bezier(0.05, 0.7, 0.1, 1);
+  --eta-ease-in: cubic-bezier(0.3, 0, 0.8, 0.15);
+  --eta-ease-in-out: cubic-bezier(0.2, 0, 0, 1);
+  --eta-ease-spring-fast: cubic-bezier(0.2, 1.12, 0.36, 1);
+  --eta-ease-spring: cubic-bezier(0.05, 0.7, 0.1, 1);
+
+  /* Material 3 ink-ripple & state-layer intensities. */
+  --eta-ripple-opacity: 0.11;
+  --eta-ripple-opacity-solid: 0.22;
+  --eta-ripple-opacity-subtle: 0.075;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --eta-ripple-opacity: 0.16;
+    --eta-ripple-opacity-solid: 0.2;
+    --eta-ripple-opacity-subtle: 0.11;
+  }
+}
+@supports (animation-timing-function: linear(0, 1)) {
+  :root {
+    --eta-ease-spring-fast: linear(
+      0,
+      0.0063 1.5%,
+      0.0237 3%,
+      0.0609 5%,
+      0.1106 7%,
+      0.2171 10.5%,
+      0.4562 17.5%,
+      0.5701 21%,
+      0.6731 24.5%,
+      0.7506 27.5%,
+      0.8174 30.5%,
+      0.8819 34%,
+      0.9263 37%,
+      0.9665 40.5%,
+      0.9958 44%,
+      1.0182 48%,
+      1.0312 52%,
+      1.0379 57%,
+      1.0357 64.5%,
+      1.0111 85%,
+      1
+    );
+    --eta-ease-spring: linear(
+      0,
+      0.0051 1.5%,
+      0.0256 3.5%,
+      0.0588 5.5%,
+      0.1014 7.5%,
+      0.2051 11.5%,
+      0.422 19%,
+      0.5188 22.5%,
+      0.6197 26.5%,
+      0.6976 30%,
+      0.7561 33%,
+      0.8147 36.5%,
+      0.8635 40%,
+      0.9032 43.5%,
+      0.9425 48%,
+      0.9708 52.5%,
+      0.9919 57.5%,
+      1.0066 63.5%,
+      1.0139 70.5%,
+      1.0148 79%,
+      1.0068 99.5%,
+      1
+    );
+  }
 }
 :root[data-theme="light"] {
   color-scheme: light;
 }
 :root[data-theme="dark"] {
   color-scheme: dark;
+  --eta-ripple-opacity: 0.16;
+  --eta-ripple-opacity-solid: 0.2;
+  --eta-ripple-opacity-subtle: 0.11;
 }
 
 html,
@@ -268,6 +339,93 @@ body {
     border-color: var(--color-border);
     margin-block: 1.5rem;
   }
+
+  /* Material 3 tactile press response: light immediate yield, spring rebound on release; effects never overshoot. */
+  .eta-press-motion {
+    transition-property: color, background-color, border-color, box-shadow, opacity, scale;
+    transition-duration:
+      var(--eta-duration-fast), var(--eta-duration-fast), var(--eta-duration-fast),
+      var(--eta-duration-fast), var(--eta-duration-fast), 280ms;
+    transition-timing-function:
+      var(--eta-ease-in-out), var(--eta-ease-in-out), var(--eta-ease-in-out),
+      var(--eta-ease-in-out), var(--eta-ease-in-out), var(--eta-ease-spring-fast);
+  }
+  .eta-press-motion:active:not(:disabled):not([data-disabled]) {
+    transition-duration: 75ms, 75ms, 75ms, 75ms, 75ms, 90ms;
+    transition-timing-function: var(--eta-ease-in-out);
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .eta-press-motion {
+      transition-property: color, background-color, border-color, box-shadow, opacity;
+      transition-duration: var(--eta-duration-fast);
+      transition-timing-function: var(--eta-ease-in-out);
+    }
+  }
+
+  /* Material 3 spring slide for spatial indicators (Tabs, Switch) without applying spring easing to colors. */
+  .eta-spring-slide {
+    transition-property: translate, width, height;
+    transition-duration: 280ms;
+    transition-timing-function: var(--eta-ease-spring-fast);
+  }
+  .eta-switch-thumb {
+    transition-property: translate, scale, transform, background-color, box-shadow;
+    transition-duration: 280ms, 280ms, 280ms, var(--eta-duration-fast), var(--eta-duration-fast);
+    transition-timing-function:
+      var(--eta-ease-spring-fast), var(--eta-ease-spring-fast), var(--eta-ease-spring-fast),
+      var(--eta-ease-in-out), var(--eta-ease-in-out);
+  }
+  .eta-toast-motion {
+    transition-property: opacity, translate, scale;
+    transition-duration:
+      var(--eta-duration-normal), var(--eta-duration-panel), var(--eta-duration-panel);
+    transition-timing-function:
+      var(--eta-ease-in-out), var(--eta-ease-spring), var(--eta-ease-spring);
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .eta-spring-slide {
+      transition: none;
+    }
+    .eta-switch-thumb {
+      transition-property: background-color, box-shadow;
+      transition-duration: var(--eta-duration-fast);
+      transition-timing-function: var(--eta-ease-in-out);
+    }
+    .eta-toast-motion {
+      transition-property: opacity;
+      transition-duration: var(--eta-duration-fast);
+      transition-timing-function: var(--eta-ease-in-out);
+    }
+  }
+
+  /* Transient Material 3 feathered ink-ripple surface; removed from the DOM once waves settle. */
+  .eta-ripple-layer {
+    position: absolute;
+    inset: 0;
+    overflow: hidden;
+    border-radius: inherit;
+    pointer-events: none;
+    contain: layout style paint;
+  }
+  .eta-ripple-wave {
+    position: absolute;
+    top: 0;
+    left: 0;
+    border-radius: 9999px;
+    pointer-events: none;
+    will-change: transform, opacity;
+    background: radial-gradient(
+      closest-side,
+      currentColor max(calc(100% - 48px), 58%),
+      color-mix(in srgb, currentColor 36%, transparent) 82%,
+      transparent 100%
+    );
+  }
+  .eta-ripple-wave[data-reduced-motion="true"] {
+    inset: 0;
+    border-radius: inherit;
+    background: currentColor;
+  }
 }
 
 @layer base {
@@ -318,7 +476,7 @@ body {
 @keyframes eta-tab-enter {
   from {
     opacity: 0;
-    transform: translateY(3px);
+    transform: translateY(4px);
   }
   to {
     opacity: 1;
@@ -329,9 +487,9 @@ body {
 @keyframes eta-message-send {
   0% {
     opacity: 0;
-    transform: translateY(52px) scale(0.9);
+    transform: translateY(40px) scale(0.94);
   }
-  40% {
+  35% {
     opacity: 1;
   }
   100% {
@@ -344,8 +502,8 @@ body {
   0% {
     transform: translateY(0) scale(1);
   }
-  45% {
-    transform: translateY(-2px) scale(1.08);
+  40% {
+    transform: translateY(-2.5px) scale(1.06);
   }
   100% {
     transform: translateY(0) scale(1);

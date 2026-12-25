@@ -50,7 +50,7 @@ function ToastViewport() {
               key={toast.id}
               toast={toast}
               swipeDirection="right"
-              className="pointer-events-auto rounded-xl border border-border/80 bg-surface p-3 text-heading shadow-lg shadow-black/8 transition-[opacity,translate] duration-200 ease-out data-starting-style:translate-x-4 data-starting-style:opacity-0 data-ending-style:translate-x-4 data-ending-style:opacity-0 data-limited:hidden motion-reduce:transition-none motion-reduce:data-starting-style:translate-x-0 motion-reduce:data-ending-style:translate-x-0"
+              className="eta-toast-motion pointer-events-auto rounded-xl border border-border/80 bg-surface p-3 text-heading shadow-lg shadow-black/8 motion-safe:data-starting-style:translate-x-4 motion-safe:data-starting-style:scale-[0.97] data-starting-style:opacity-0 data-ending-style:duration-(--eta-duration-exit) data-ending-style:ease-(--eta-ease-in) motion-safe:data-ending-style:translate-x-4 data-ending-style:opacity-0 data-limited:hidden"
             >
               <Toast.Content className="flex items-start gap-2.5">
                 <Icon size={16} className="mt-0.5 shrink-0 text-subtle" aria-hidden="true" />

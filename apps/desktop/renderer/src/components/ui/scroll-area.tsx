@@ -48,9 +48,9 @@ export function ScrollAreaScrollbar() {
   return (
     <BaseScrollArea.Scrollbar
       orientation="vertical"
-      className="absolute inset-y-1 right-0 flex w-2 touch-none justify-center px-0.5 opacity-0 transition-opacity duration-150 select-none data-scrolling:opacity-100 motion-reduce:transition-none"
+      className="absolute inset-y-1 right-0 flex w-2 touch-none justify-center px-0.5 opacity-0 transition-opacity duration-(--eta-duration-fast) ease-(--eta-ease-in-out) select-none data-scrolling:opacity-100 motion-reduce:transition-none"
     >
-      <BaseScrollArea.Thumb className="w-full rounded-full bg-control-muted/50 hover:bg-control-muted/80" />
+      <BaseScrollArea.Thumb className="w-full rounded-full bg-control-muted/50 transition-colors duration-(--eta-duration-fast) ease-(--eta-ease-in-out) hover:bg-control-muted/80" />
     </BaseScrollArea.Scrollbar>
   );
 }

@@ -1,6 +1,7 @@
 import { Radio } from "@base-ui/react/radio";
 import { RadioGroup } from "@base-ui/react/radio-group";
 import type { ReactNode } from "react";
+import { withRippleHandlers } from "./ripple";
 
 export function SegmentedControl<Value extends string>({
   value,
@@ -16,6 +17,7 @@ export function SegmentedControl<Value extends string>({
   "aria-label": string;
 }) {
   const selectedIndex = options.findIndex((option) => option.value === value);
+  const rippleHandlers = withRippleHandlers("subtle", {});
   return (
     <RadioGroup
       aria-label={label}
@@ -28,7 +30,7 @@ export function SegmentedControl<Value extends string>({
       {selectedIndex >= 0 && (
         <span
           aria-hidden="true"
-          className="pointer-events-none absolute inset-y-1 left-1 rounded-md bg-surface shadow-xs dark:bg-contrast/12 transition-transform duration-150 motion-reduce:transition-none"
+          className="pointer-events-none absolute inset-y-1 left-1 rounded-md bg-surface shadow-xs transition-transform duration-[280ms] ease-(--eta-ease-spring-fast) dark:bg-contrast/12 motion-reduce:transition-none"
           style={{
             width: `calc((100% - 0.5rem) / ${options.length})`,
             transform: `translateX(${selectedIndex * 100}%)`,
@@ -39,7 +41,8 @@ export function SegmentedControl<Value extends string>({
         <Radio.Root
           key={option.value}
           value={option.value}
-          className="relative flex h-7 cursor-pointer items-center justify-center rounded-md px-2.5 text-xs font-medium whitespace-nowrap text-subtle outline-none transition-colors focus-visible:ring-2 focus-visible:ring-focus-ring-400 data-[checked]:text-foreground data-[disabled]:cursor-not-allowed motion-reduce:transition-none"
+          className="relative flex h-7 cursor-pointer items-center justify-center rounded-md px-2.5 text-xs font-medium whitespace-nowrap text-subtle outline-none transition-colors duration-(--eta-duration-fast) ease-(--eta-ease-in-out) hover:text-heading focus-visible:ring-2 focus-visible:ring-focus-ring-400 data-[checked]:text-foreground data-[disabled]:cursor-not-allowed"
+          {...rippleHandlers}
         >
           {option.label}
         </Radio.Root>
