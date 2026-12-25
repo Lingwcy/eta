@@ -258,3 +258,79 @@ test("FileViewerPanel ignores stale reads across tab switches and renders unavai
   );
   expect(container.textContent).not.toContain("stale a");
 });
+
+test("FileViewerPanel falls back to the first detected external editor when VS Code is absent", async () => {
+  const readWorkspaceFile = vi.fn().mockResolvedValue({
+    status: "ready",
+    absolutePath: "/repo/src/app.ts",
+    displayPath: "src/app.ts",
+    rootName: "eta",
+    name: "app.ts",
+    language: "typescript",
+    content: "export const ok = true;",
+    truncated: false,
+    totalLines: 1,
+    size: 23,
+  } satisfies WorkspaceFilePreviewResult);
+  const openFileTarget = vi.fn().mockResolvedValue(undefined);
+  vi.stubGlobal("eta", { readWorkspaceFile, openFileTarget });
+
+  const container = document.createElement("div");
+  document.body.append(container);
+  root = createRoot(container);
+
+  function Harness() {
+    const viewer = useFileViewer({
+      workspaceId: "ws-1",
+      connectionKey: "local:tab1",
+      onOpen: () => {},
+    });
+    return createElement(
+      ToastProvider,
+      null,
+      createElement(
+        "button",
+        {
+          type: "button",
+          "data-open": "app",
+          onClick: () => viewer.open({ path: "src/app.ts", line: 1 }),
+        },
+        "Open",
+      ),
+      viewer.active &&
+        createElement(InspectorTabs, {
+          value: "files",
+          onChange: () => {},
+          files: createElement(FileViewerPanel, {
+            tabs: viewer.tabs,
+            active: viewer.active,
+            refreshRevision: viewer.refreshRevision,
+            onSelect: viewer.select,
+            onClose: viewer.close,
+            onRefresh: viewer.refresh,
+            editors: [{ id: "cursor", name: "Cursor" }],
+            cloud: false,
+          }),
+        }),
+    );
+  }
+
+  await act(async () => root!.render(createElement(Harness)));
+  await act(async () => {
+    container.querySelector<HTMLButtonElement>('[data-open="app"]')?.click();
+  });
+
+  const openEditorButton = container.querySelector<HTMLButtonElement>(
+    'button[aria-label="Open in Cursor"]',
+  );
+  expect(openEditorButton).not.toBeNull();
+  await act(async () => {
+    openEditorButton!.click();
+  });
+  expect(openFileTarget).toHaveBeenCalledWith({
+    workspaceId: "ws-1",
+    path: "src/app.ts",
+    line: 1,
+    mode: { kind: "editor", editorId: "cursor" },
+  });
+});

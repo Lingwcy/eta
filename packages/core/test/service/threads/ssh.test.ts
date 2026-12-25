@@ -242,4 +242,53 @@ describe("ThreadService SSH environments", () => {
     const listed = await runtime.runPromise(threads.list());
     expect(listed).toEqual([]);
   });
+
+  it("does not trigger local sandbox approvals or path rejections for absolute remote paths on SSH threads", async () => {
+    const { remoteDir, provider, openRuntime } = await setupSshCore();
+    const runtime = openRuntime();
+    const threads = await runtime.runPromise(ThreadService);
+
+    const created = await runtime.runPromise(
+      threads.create(null, "req-ssh-abs-path", {
+        provider: "eta-ssh-test",
+        modelId: "model-1",
+        thinkingLevel: "off",
+        sandboxMode: "workspace-write",
+        ssh: {
+          target: "prod-box",
+          remoteCwd: "/srv/app",
+          source: "ssh-config",
+        },
+      }),
+    );
+
+    const absoluteRemotePath = join(remoteDir, "remote-marker.txt");
+    provider.setResponses([
+      fauxAssistantMessage(fauxToolCall("read", { path: absoluteRemotePath }, { id: "read-abs" }), {
+        stopReason: "toolUse",
+      }),
+      fauxAssistantMessage("Absolute remote read succeeded."),
+    ]);
+
+    const admission = await runtime.runPromise(
+      threads.submit(created.id, "Read absolute remote path"),
+    );
+    let operation = await runtime.runPromise(threads.operation(created.id, admission.operationId));
+    const deadline = Date.now() + 10_000;
+    while (
+      (operation.status === "queued" || operation.status === "running") &&
+      Date.now() < deadline
+    ) {
+      await new Promise((resolve) => setTimeout(resolve, 25));
+      operation = await runtime.runPromise(threads.operation(created.id, admission.operationId));
+    }
+
+    expect(operation.status).toBe("completed");
+    const after = await runtime.runPromise(threads.open(created.id));
+    expect(after.snapshot.approvals?.filter((item) => item.status === "pending") ?? []).toEqual([]);
+    const toolMessage = after.snapshot.transcript.find(
+      (entry) => entry.message.role === "toolResult",
+    );
+    expect(JSON.stringify(toolMessage)).toContain("hello-from-ssh-host");
+  });
 });

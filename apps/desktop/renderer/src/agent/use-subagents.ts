@@ -1,10 +1,16 @@
 import { useEffect, useState } from "react";
 import type { SubagentSummary } from "@eta/core/shared/subagents";
 
+const EMPTY_SUBAGENTS: { agents: readonly SubagentSummary[]; revision: number } = {
+  agents: [],
+  revision: 0,
+};
+
 /** Share the inspector observation; streamed tokens never invalidate workspace diffs. */
 export function useSubagents(threadId?: string, version = 0) {
   const [binding, setBinding] = useState<{
     threadId: string;
+    version: number;
     agents: readonly SubagentSummary[];
     revision: number;
   }>();
@@ -12,6 +18,7 @@ export function useSubagents(threadId?: string, version = 0) {
     if (!threadId) return;
     let disposed = false;
     let stamp: string | undefined;
+    let agentsStamp: string | undefined;
     let revision = 0;
     const unsubscribe = window.eta.subscribe(threadId, (event) => {
       if (!disposed && event.type === "snapshot") {
@@ -28,9 +35,18 @@ export function useSubagents(threadId?: string, version = 0) {
             .map((tool) => [tool.taskId ?? tool.toolCallId, tool.status]),
           agents.map((agent) => [agent.path, agent.status]),
         ]);
-        if (stamp !== undefined && stamp !== nextStamp) revision++;
+        const revisionChanged = stamp !== undefined && stamp !== nextStamp;
+        if (revisionChanged) revision++;
         stamp = nextStamp;
-        setBinding({ threadId, agents, revision });
+        const nextAgentsStamp = JSON.stringify(agents);
+        if (!revisionChanged && agentsStamp === nextAgentsStamp) return;
+        // Skip the initial empty no-op commit when EMPTY_SUBAGENTS already represents it.
+        if (agentsStamp === undefined && agents.length === 0 && revision === 0) {
+          agentsStamp = nextAgentsStamp;
+          return;
+        }
+        agentsStamp = nextAgentsStamp;
+        setBinding({ threadId, version, agents, revision });
       }
     });
     return () => {
@@ -38,5 +54,7 @@ export function useSubagents(threadId?: string, version = 0) {
       unsubscribe();
     };
   }, [threadId, version]);
-  return binding && binding.threadId === threadId ? binding : { agents: [], revision: 0 };
+  return binding && binding.threadId === threadId && binding.version === version
+    ? binding
+    : EMPTY_SUBAGENTS;
 }

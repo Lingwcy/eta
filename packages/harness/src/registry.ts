@@ -50,6 +50,10 @@ const MAX_TOOL_OUTPUT_CHARS = 32_768;
 export interface HarnessThreadContext {
   readonly cwd: string;
   readonly getSandboxMode: () => Promise<HarnessSandboxMode>;
+  /** Returns the root conversation's provider sessionId so subagents never share the root native session. */
+  readonly getRootSessionId?: () => Promise<string | undefined>;
+  /** Set when the thread targets a remote SSH host; local CLI harnesses cannot execute remotely. */
+  readonly sshTarget?: string;
 }
 
 export interface ExternalHarnessRegistryOptions {
@@ -262,6 +266,11 @@ export class ExternalHarnessRegistry {
     };
   }
 
+  /** Delete persisted external harness session bindings for a removed Eta thread. */
+  async deleteThread(threadId: string): Promise<void> {
+    await this.sessions.deleteThread(threadId);
+  }
+
   /** Create `pi-ai` `Provider` registrations for every currently detected local harness. */
   createProviders(): Provider[] {
     const providers: Provider[] = [];
@@ -461,11 +470,31 @@ export class ExternalHarnessRegistry {
             (typeof rawSessionId === "string" && rawSessionId.endsWith(":title"));
 
           const cwd = threadContext?.cwd ?? process.cwd();
+          if (!ephemeral && threadContext?.sshTarget) {
+            throw new Error(
+              `Local external harness (${adapter.name}) does not support remote SSH threads (${threadContext.sshTarget}). Switch to a direct API model.`,
+            );
+          }
           const sandboxMode: HarnessSandboxMode = ephemeral
             ? "read-only"
             : await threadContext.getSandboxMode().catch(() => "workspace-write" as const);
+          let sessionKey = threadId;
+          if (
+            !ephemeral &&
+            threadId &&
+            typeof rawSessionId === "string" &&
+            rawSessionId.length > 0 &&
+            rawSessionId !== threadId
+          ) {
+            const rootSessionId = threadContext?.getRootSessionId
+              ? await threadContext.getRootSessionId().catch(() => undefined)
+              : undefined;
+            if (rootSessionId && rawSessionId !== rootSessionId) {
+              sessionKey = `${threadId}\0${rawSessionId}`;
+            }
+          }
           const nativeSessionId =
-            !ephemeral && threadId ? await this.sessions.get(threadId, adapter.id) : undefined;
+            !ephemeral && sessionKey ? await this.sessions.get(sessionKey, adapter.id) : undefined;
 
           const prompt = buildHarnessPrompt(context, {
             hasNativeSession: Boolean(nativeSessionId),
@@ -495,8 +524,8 @@ export class ExternalHarnessRegistry {
               switch (event.type) {
                 case "session":
                   latestSessionId = event.sessionId;
-                  if (!ephemeral && threadId && event.sessionId) {
-                    void this.sessions.set(threadId, adapter.id, event.sessionId).catch(() => {});
+                  if (!ephemeral && sessionKey && event.sessionId) {
+                    void this.sessions.set(sessionKey, adapter.id, event.sessionId).catch(() => {});
                   }
                   break;
                 case "thinking_delta":
@@ -521,8 +550,8 @@ export class ExternalHarnessRegistry {
           if (result.nativeSessionId && result.nativeSessionId !== latestSessionId) {
             latestSessionId = result.nativeSessionId;
           }
-          if (!ephemeral && threadId && latestSessionId) {
-            await this.sessions.set(threadId, adapter.id, latestSessionId).catch(() => {});
+          if (!ephemeral && sessionKey && latestSessionId) {
+            await this.sessions.set(sessionKey, adapter.id, latestSessionId).catch(() => {});
           }
           if (result.usage) applyUsage(partial.usage, result.usage);
           if (!emittedText && result.finalText) {

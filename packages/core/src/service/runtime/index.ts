@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { createSubagentsExtension, SubagentsDoc } from "../../agent/extension/subagent/index.ts";
 import { RuntimeSettingsService } from "../settings/index.ts";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
-import { defineExtension, Harness, ROOT_CONVERSATION_ID, section } from "@eta/agent";
+import { defineExtension, Harness, ProviderDoc, ROOT_CONVERSATION_ID, section } from "@eta/agent";
 import { validateSshBinding } from "@eta/ssh";
 import { sshBindingEquals, type SshBinding } from "../../shared/ssh.ts";
 import type {
@@ -215,7 +215,9 @@ export class RuntimeRegistryService extends Context.Service<
               },
             },
           );
-          registry.install(approvals.extension);
+          // SSH threads execute remotely with no local sandbox root; local path approvals would
+          // mis-resolve remote POSIX paths against the empty temporary workspace and local $HOME.
+          if (!validatedSsh) registry.install(approvals.extension);
           const initialSandboxMode = initial
             ? (requestedSandboxMode ??
               (await Effect.runPromise(preferences.read)).defaultSandboxMode ??
@@ -410,6 +412,15 @@ export class RuntimeRegistryService extends Context.Service<
                 const state = await activeHarness.snapshot(SandboxDoc, BACKGROUND_CONTEXT);
                 return state?.mode ?? defaultSandboxMode;
               },
+              getRootSessionId: async () => {
+                const provider = await activeHarness.snapshot(
+                  ProviderDoc,
+                  ROOT_CONVERSATION_ID,
+                  BACKGROUND_CONTEXT,
+                );
+                return provider?.sessionId;
+              },
+              ...(validatedSsh ? { sshTarget: validatedSsh.target } : {}),
             });
           }
           if (environment.computer) {

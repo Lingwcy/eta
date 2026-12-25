@@ -3,6 +3,13 @@ import type { DesktopTabs } from "./desktop-tabs";
 import { desktopShortcut } from "../../../src/browser/protocol.ts";
 import type { DesktopShortcut } from "../../../src/browser/protocol.ts";
 
+function isEditableTarget(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) return false;
+  if (target.isContentEditable) return true;
+  const tag = target.tagName;
+  return tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT";
+}
+
 export function useDesktopShortcuts(
   tabs: DesktopTabs,
   toggleSidebar: () => void,
@@ -76,6 +83,7 @@ export function useDesktopShortcuts(
         mac: navigator.userAgent.includes("Mac"),
       });
       if (action) {
+        if (action === "toggle-inspector" && isEditableTarget(event.target)) return;
         event.preventDefault();
         run(action);
       }
