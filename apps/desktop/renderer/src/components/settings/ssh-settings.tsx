@@ -631,8 +631,12 @@ export function SshSettings({
         )}
         {discoveredTargets.length > 0 ? (
           <div className="-mx-4">
-            <ScrollAreaRoot className="max-h-[min(380px,48vh)]">
-              <ScrollAreaViewport ref={discoveredViewportRef}>
+            <ScrollAreaRoot>
+              <ScrollAreaViewport
+                ref={discoveredViewportRef}
+                overscroll="auto"
+                className="h-auto max-h-[min(380px,48vh)]"
+              >
                 <ScrollAreaContent className="px-4 [&>*+*]:border-t [&>*+*]:border-border-soft">
                   {filteredDiscoveredTargets.map((target) => {
                     const probe = probes[target.id];
@@ -694,8 +698,8 @@ export function SshSettings({
       <SettingsSection title={t("settings:sshSettings.localKeysSection")}>
         {(snapshot?.keys.length ?? 0) + (snapshot?.agentKeys.length ?? 0) > 0 ? (
           <div className="-mx-4">
-            <ScrollAreaRoot className="max-h-[min(280px,36vh)]">
-              <ScrollAreaViewport>
+            <ScrollAreaRoot>
+              <ScrollAreaViewport overscroll="auto" className="h-auto max-h-[min(280px,36vh)]">
                 <ScrollAreaContent className="px-4 [&>*+*]:border-t [&>*+*]:border-border-soft">
                   {snapshot?.keys.map((keyFile) => (
                     <SettingsRow
