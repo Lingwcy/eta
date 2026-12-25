@@ -95,8 +95,6 @@ export default {
   "conversationPanel.generationStopped": "Generation stopped",
   "desktopPanels.settingsAreNotLoadedYet": "Settings are not loaded yet",
   "desktopPanels.openingSettings": "Opening Settings…",
-  "desktopPanels.openingCompute": "Opening Compute…",
-  "desktopPanels.openingPlugins": "Opening Plugins…",
   "desktopTabBar.goToThePreviousTab": "Go to the previous tab",
   "desktopTabBar.back": "Back",
   "desktopTabBar.goToTheNextTab": "Go to the next tab",
