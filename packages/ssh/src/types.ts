@@ -1,59 +1,28 @@
-export type SshSourceKind =
-  | "ssh-config"
-  | "vscode"
-  | "cursor"
-  | "windsurf"
-  | "trae"
-  | "jetbrains"
-  | "tabby"
-  | "windterm"
-  | "iterm2"
-  | "finalshell"
-  | "xshell"
-  | "mobaxterm"
-  | "known-hosts"
-  | "manual";
-
-export type SshAuthKind = "agent" | "identity-file" | "ssh-config" | "unknown";
-
-export interface SshKeyFile {
-  readonly path: string;
-  readonly name: string;
-  readonly encrypted: boolean;
-  readonly type?: string;
-}
-
-export interface SshAgentKey {
-  readonly fingerprint: string;
-  readonly type: string;
-  readonly comment?: string;
-}
+export type SshSourceKind = "ssh-config" | "manual";
 
 export interface SshTarget {
   readonly id: string;
   readonly label: string;
   readonly target: string;
-  readonly alias?: string;
+  readonly alias: string;
   readonly host: string;
   readonly user?: string;
   readonly port?: number;
   readonly identityFiles: readonly string[];
   readonly proxyJump?: string;
+  /** Set only when loaded from a non-default SSH config file (passed via `ssh -F`). */
   readonly configFile?: string;
-  readonly sources: readonly SshSourceKind[];
-  readonly sourceDetail?: string;
-  readonly remotePaths: readonly string[];
-  readonly authKind: SshAuthKind;
+  readonly sourceFile: string;
 }
 
 export interface SshDiscoverySnapshot {
+  readonly configPath: string;
+  readonly defaultConfigPath: string;
+  readonly isDefaultConfig: boolean;
   readonly targets: readonly SshTarget[];
-  readonly keys: readonly SshKeyFile[];
-  readonly agentKeys: readonly SshAgentKey[];
-  readonly agentAvailable: boolean;
   readonly sshAvailable: boolean;
   readonly scannedAt: number;
-  readonly scannedSources: readonly SshSourceKind[];
+  readonly error?: string;
 }
 
 export interface SshBinding {
@@ -66,7 +35,8 @@ export interface SshBinding {
   readonly proxyJump?: string;
   readonly configFile?: string;
   readonly remoteCwd?: string;
-  readonly source?: SshSourceKind;
+  /** Accepts legacy persisted source tokens from older catalogs alongside `"ssh-config" | "manual"`. */
+  readonly source?: SshSourceKind | (string & {});
 }
 
 export type SshProbeErrorCode =
@@ -88,4 +58,47 @@ export interface SshProbeResult {
   readonly cwd?: string;
   readonly error?: string;
   readonly errorCode?: SshProbeErrorCode;
+}
+
+export interface SshAuthPrompt {
+  readonly id: string;
+  readonly message: string;
+  /** True for passwords/passphrases/OTPs; false for yes/no host-key confirmations. */
+  readonly secret: boolean;
+}
+
+export type SshConnectState =
+  | { readonly id: string; readonly status: "connecting"; readonly target: string }
+  | {
+      readonly id: string;
+      readonly status: "prompt";
+      readonly target: string;
+      readonly prompt: SshAuthPrompt;
+    }
+  | {
+      readonly id: string;
+      readonly status: "connected";
+      readonly target: string;
+      readonly result: SshProbeResult;
+    }
+  | {
+      readonly id: string;
+      readonly status: "failed";
+      readonly target: string;
+      readonly error: string;
+      readonly errorCode?: SshProbeErrorCode;
+    }
+  | { readonly id: string; readonly status: "cancelled"; readonly target: string };
+
+export interface SshRemoteDirEntry {
+  readonly name: string;
+  readonly path: string;
+  readonly kind: "dir" | "file";
+  readonly hidden: boolean;
+}
+
+export interface SshRemoteDirListing {
+  readonly path: string;
+  readonly parent?: string;
+  readonly entries: readonly SshRemoteDirEntry[];
 }

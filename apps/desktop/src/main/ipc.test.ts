@@ -101,14 +101,18 @@ test.each([
   { type: "read-workspace-file", input: { path: "" } },
   { type: "read-workspace-file", input: { path: "src/main.ts", workspaceId: "" } },
   { type: "read-workspace-file", input: { path: "src/main.ts", extra: true } },
-  { type: "ssh-snapshot", refresh: "yes" },
+  { type: "ssh-snapshot", configPath: "" },
+  { type: "ssh-snapshot", configPath: 42 },
   { type: "ssh-probe", binding: { target: "-oProxyCommand=evil" } },
   { type: "ssh-probe", binding: { target: "prod", port: 0 } },
   { type: "ssh-probe", binding: { target: "prod", unexpected: true } },
-  { type: "settings", patch: { sshMultiplex: "yes" } },
-  { type: "settings", patch: { sshIncludeKnownHosts: 1 } },
-  { type: "settings", patch: { sshExtraConfigPaths: [""] } },
-  { type: "settings", patch: { sshSavedHosts: [{ target: "-oProxyCommand=evil" }] } },
+  { type: "ssh-connect-start", binding: { target: "-oProxyCommand=evil" } },
+  { type: "ssh-connect-state", id: "" },
+  { type: "ssh-connect-answer", id: "s1", promptId: "", value: "pw" },
+  { type: "ssh-connect-cancel", id: "" },
+  { type: "ssh-list-dirs", binding: { target: "prod" }, path: "" },
+  { type: "settings", patch: { sshConfigPath: "" } },
+  { type: "settings", patch: { sshConfigPath: 123 } },
   {
     type: "create",
     workspaceId: null,
@@ -390,21 +394,49 @@ test("IPC dispatches compute commands and rejects invalid compute payloads", asy
 test("SSH commands validate bindings and forward snapshot, probe, and create requests", async () => {
   const calls: Array<{ kind: string; payload: unknown }> = [];
   const application = {
-    sshSnapshot: async (refresh?: boolean) => {
-      calls.push({ kind: "snapshot", payload: refresh });
+    sshSnapshot: async (configPath?: string) => {
+      calls.push({ kind: "snapshot", payload: configPath });
       return {
+        configPath: configPath ?? "/home/user/.ssh/config",
+        defaultConfigPath: "/home/user/.ssh/config",
+        isDefaultConfig: !configPath,
         targets: [],
-        keys: [],
-        agentKeys: [],
-        agentAvailable: true,
         sshAvailable: true,
         scannedAt: 1,
-        scannedSources: [],
       };
     },
     sshProbe: async (binding: unknown) => {
       calls.push({ kind: "probe", payload: binding });
       return { ok: true, target: "prod-api", latencyMs: 12, homeDir: "/home/deploy" };
+    },
+    sshConnectStart: async (binding: unknown) => {
+      calls.push({ kind: "connect-start", payload: binding });
+      return { id: "conn-1", status: "connecting", target: "prod-api" };
+    },
+    sshConnectState: async (id: string) => {
+      calls.push({ kind: "connect-state", payload: id });
+      return {
+        id,
+        status: "prompt",
+        target: "prod-api",
+        prompt: { id: "p-1", message: "Enter passphrase:", secret: true },
+      };
+    },
+    sshConnectAnswer: async (id: string, promptId: string, value: string) => {
+      calls.push({ kind: "connect-answer", payload: [id, promptId, value] });
+      return { id, status: "connecting", target: "prod-api" };
+    },
+    sshConnectCancel: async (id: string) => {
+      calls.push({ kind: "connect-cancel", payload: id });
+      return { id, status: "cancelled", target: "prod-api" };
+    },
+    sshListDirs: async (binding: unknown, path?: string) => {
+      calls.push({ kind: "list-dirs", payload: [binding, path] });
+      return {
+        path: "/srv/app",
+        parent: "/srv",
+        entries: [{ name: "web", path: "/srv/app/web", kind: "dir" as const, hidden: false }],
+      };
     },
     createThread: async (...args: Parameters<DesktopApplication["createThread"]>) => {
       calls.push({ kind: "create", payload: args });
@@ -413,8 +445,8 @@ test("SSH commands validate bindings and forward snapshot, probe, and create req
   } as unknown as DesktopApplication;
 
   await expect(
-    dispatchCommand(application, { type: "ssh-snapshot", refresh: true }),
-  ).resolves.toMatchObject({ sshAvailable: true });
+    dispatchCommand(application, { type: "ssh-snapshot", configPath: "/home/user/.ssh/work" }),
+  ).resolves.toMatchObject({ sshAvailable: true, isDefaultConfig: false });
 
   await expect(
     dispatchCommand(application, {
@@ -422,6 +454,38 @@ test("SSH commands validate bindings and forward snapshot, probe, and create req
       binding: { target: "prod-api", port: 2222, user: "deploy", remoteCwd: "/srv/app" },
     }),
   ).resolves.toMatchObject({ ok: true, target: "prod-api" });
+
+  await expect(
+    dispatchCommand(application, {
+      type: "ssh-connect-start",
+      binding: { target: "prod-api", port: 2222 },
+    }),
+  ).resolves.toMatchObject({ id: "conn-1", status: "connecting" });
+
+  await expect(
+    dispatchCommand(application, { type: "ssh-connect-state", id: "conn-1" }),
+  ).resolves.toMatchObject({ status: "prompt" });
+
+  await expect(
+    dispatchCommand(application, {
+      type: "ssh-connect-answer",
+      id: "conn-1",
+      promptId: "p-1",
+      value: "secret",
+    }),
+  ).resolves.toMatchObject({ status: "connecting" });
+
+  await expect(
+    dispatchCommand(application, { type: "ssh-connect-cancel", id: "conn-1" }),
+  ).resolves.toMatchObject({ status: "cancelled" });
+
+  await expect(
+    dispatchCommand(application, {
+      type: "ssh-list-dirs",
+      binding: { target: "prod-api" },
+      path: "/srv/app",
+    }),
+  ).resolves.toMatchObject({ path: "/srv/app" });
 
   const createReply = await commandReply(() =>
     dispatchCommand(application, {
@@ -441,5 +505,14 @@ test("SSH commands validate bindings and forward snapshot, probe, and create req
     ok: false,
     error: { code: "ModelUnavailable", message: "模型尚未配置", retryable: true },
   });
-  expect(calls.map((c) => c.kind)).toEqual(["snapshot", "probe", "create"]);
+  expect(calls.map((c) => c.kind)).toEqual([
+    "snapshot",
+    "probe",
+    "connect-start",
+    "connect-state",
+    "connect-answer",
+    "connect-cancel",
+    "list-dirs",
+    "create",
+  ]);
 });

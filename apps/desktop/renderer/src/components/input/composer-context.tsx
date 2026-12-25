@@ -3,7 +3,8 @@ import { t } from "@/i18n";
 import { EnvironmentPicker } from "./environment-picker";
 import { WorktreePicker } from "./worktree-picker";
 import type { WorktreeDraft } from "./worktree-picker";
-import { SshPicker } from "./ssh-picker";
+import { SshFolderPicker } from "./ssh-folder-picker";
+import { useSshConnection } from "./use-ssh-connection";
 import { lazy, Suspense } from "react";
 import type { DesktopLibrary } from "../../../../src/bridge.ts";
 import type { ComposerEnvironment } from "@/agent/desktop-tabs";
@@ -29,8 +30,8 @@ export function ComposerContext({
   onEnvironment,
   sshTarget,
   onSshTarget,
+  onSshConfigPathChange,
   onSettings,
-  onSshSettings,
   worktreeDraft,
   worktreeUnsupported,
   onWorktreeDraft,
@@ -41,9 +42,9 @@ export function ComposerContext({
   environment: ComposerEnvironment;
   onEnvironment: (next: ComposerEnvironment) => void;
   sshTarget?: SshBinding;
-  onSshTarget: (binding: SshBinding | undefined) => void;
+  onSshTarget: (binding: SshBinding) => void;
+  onSshConfigPathChange?: (configPath: string | null) => Promise<void> | void;
   onSettings: () => void;
-  onSshSettings?: () => void;
   projectName?: string;
   cwd?: string;
   worktree: boolean;
@@ -56,16 +57,37 @@ export function ComposerContext({
   useTranslation();
   const cloud = environment === "cloud";
   const ssh = environment === "ssh";
+  const sshConnection = useSshConnection(ssh, sshTarget);
+
   return (
     <div className="mx-3 -mb-4 flex min-h-9 flex-wrap items-center gap-x-1 gap-y-1 rounded-t-2xl border border-contrast/6 bg-surface-subtle px-1.5 pt-0.5 pb-4.5 text-[13px] text-subtle">
-      {ssh ? (
-        <SshPicker
-          selected={sshTarget}
+      <EnvironmentPicker
+        environment={environment}
+        sshTarget={sshTarget}
+        sshConfigPath={library?.settings.sshConfigPath ?? undefined}
+        sshConnection={sshConnection.view}
+        onRetrySsh={sshConnection.retry}
+        onAnswerSshAuth={(value) => void sshConnection.answerPrompt(value)}
+        onCancelSshAuth={sshConnection.cancelPrompt}
+        connected={library?.bot?.status === "connected"}
+        disabled={busy}
+        onChange={onEnvironment}
+        onSelectSsh={onSshTarget}
+        onConfigPathChange={onSshConfigPathChange}
+        onSettings={onSettings}
+      />
+      {ssh && sshTarget && sshConnection.view.status === "connected" && (
+        <SshFolderPicker
+          binding={sshTarget}
+          homeDir={sshConnection.view.homeDir}
           disabled={busy}
-          onSelect={onSshTarget}
-          onSettings={onSshSettings}
+          onSelectFolder={(remoteCwd) => {
+            const { remoteCwd: _old, ...rest } = sshTarget;
+            onSshTarget(remoteCwd ? { ...rest, remoteCwd } : rest);
+          }}
         />
-      ) : (
+      )}
+      {!ssh && (
         <Suspense
           fallback={
             <Button variant="ghost" size="pill" disabled>
@@ -85,13 +107,6 @@ export function ComposerContext({
           />
         </Suspense>
       )}
-      <EnvironmentPicker
-        environment={environment}
-        connected={library?.bot?.status === "connected"}
-        disabled={busy}
-        onChange={onEnvironment}
-        onSettings={onSettings}
-      />
       {!ssh && (
         <span className="ml-auto flex min-w-0 items-center">
           <WorktreePicker

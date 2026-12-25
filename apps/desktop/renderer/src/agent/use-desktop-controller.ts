@@ -322,17 +322,23 @@ export function useDesktopController(
               });
             },
             sshTarget: tab.ssh,
-            onSshTarget: (binding: SshBinding | undefined) => {
+            onSshTarget: (binding: SshBinding) => {
               desktop.clearError();
               setError(undefined);
+              setCloudSelection(undefined);
+              setWorktreeDraft({ enabled: false });
               navigation.tabs.updateConversation(tab.id, {
                 environment: "ssh",
                 workspaceId: null,
+                sandboxMode: undefined,
                 ssh: binding,
               });
             },
+            onSshConfigPathChange: async (configPath: string | null) => {
+              await window.eta.updateSettings({ sshConfigPath: configPath });
+              await desktop.refresh();
+            },
             onSettings: () => navigation.tabs.openSettings("bot"),
-            onSshSettings: () => navigation.tabs.openSettings("ssh"),
             projectName: project?.name,
             cwd: workspace?.cwd,
             worktree: workspace?.kind === "worktree",

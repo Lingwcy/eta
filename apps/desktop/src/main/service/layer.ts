@@ -23,7 +23,6 @@ export function desktopServices(
   compute?: CoreEnvironment["compute"],
   harnesses: ExternalHarnessRegistry = new ExternalHarnessRegistry({ dataRoot }),
   plugins?: CoreEnvironment["plugins"],
-  sshMultiplex: () => boolean = () => true,
 ) {
   const worker =
     typeof __dirname === "string"
@@ -41,7 +40,6 @@ export function desktopServices(
           new SshExecutionEnv({
             binding,
             ...(cwd ? { cwd } : {}),
-            multiplex: sshMultiplex(),
           }),
         shutdown: "abortForeground",
         sandboxWorkerPath: worker && existsSync(worker) ? worker : undefined,

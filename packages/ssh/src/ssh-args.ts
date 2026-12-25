@@ -45,6 +45,9 @@ export function computeControlPath(
 
 export interface BuildSshArgsOptions {
   readonly connectTimeoutSeconds?: number;
+  readonly batchMode?: boolean;
+  readonly addKeysToAgent?: boolean;
+  readonly numberOfPasswordPrompts?: number;
   readonly multiplex?: boolean;
   readonly controlPersistSeconds?: number;
   readonly controlPath?: string;
@@ -81,9 +84,10 @@ export function buildSshBaseArgs(binding: SshBinding, options?: BuildSshArgsOpti
   }
 
   const connectTimeout = Math.max(1, Math.floor(options?.connectTimeoutSeconds ?? 10));
+  const batchMode = options?.batchMode ?? true;
   args.push(
     "-o",
-    "BatchMode=yes",
+    `BatchMode=${batchMode ? "yes" : "no"}`,
     "-o",
     `ConnectTimeout=${connectTimeout}`,
     "-o",
@@ -93,6 +97,15 @@ export function buildSshBaseArgs(binding: SshBinding, options?: BuildSshArgsOpti
     "-o",
     "StrictHostKeyChecking=accept-new",
   );
+  if (!batchMode) {
+    if (options?.addKeysToAgent) {
+      args.push("-o", "AddKeysToAgent=yes");
+    }
+    if (options?.numberOfPasswordPrompts !== undefined) {
+      const prompts = Math.max(1, Math.floor(options.numberOfPasswordPrompts));
+      args.push("-o", `NumberOfPasswordPrompts=${prompts}`);
+    }
+  }
 
   const shouldMultiplex = options?.multiplex ?? true;
   if (shouldMultiplex) {

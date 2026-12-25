@@ -89,11 +89,34 @@ const Command = Schema.Union([
   }),
   Schema.Struct({
     type: Schema.Literal("ssh-snapshot"),
-    refresh: Schema.optionalKey(Schema.Boolean),
+    configPath: Schema.optionalKey(Id),
   }),
   Schema.Struct({
     type: Schema.Literal("ssh-probe"),
     binding: SshBindingSchema,
+  }),
+  Schema.Struct({
+    type: Schema.Literal("ssh-connect-start"),
+    binding: SshBindingSchema,
+  }),
+  Schema.Struct({
+    type: Schema.Literal("ssh-connect-state"),
+    id: Id,
+  }),
+  Schema.Struct({
+    type: Schema.Literal("ssh-connect-answer"),
+    id: Id,
+    promptId: Id,
+    value: Schema.String,
+  }),
+  Schema.Struct({
+    type: Schema.Literal("ssh-connect-cancel"),
+    id: Id,
+  }),
+  Schema.Struct({
+    type: Schema.Literal("ssh-list-dirs"),
+    binding: SshBindingSchema,
+    path: Schema.optionalKey(Id),
   }),
   Schema.Struct({ type: Schema.Literal("library") }),
   Schema.Struct({ type: Schema.Literal("create-cloud-project"), name: Id, requestId: Id }),
@@ -251,10 +274,7 @@ const Command = Schema.Union([
       seasonalTheme: Schema.optionalKey(Schema.Literals(seasonalThemes)),
       backgroundOnClose: Schema.optionalKey(Schema.Boolean),
       autoCheckUpdates: Schema.optionalKey(Schema.Boolean),
-      sshMultiplex: Schema.optionalKey(Schema.Boolean),
-      sshIncludeKnownHosts: Schema.optionalKey(Schema.Boolean),
-      sshExtraConfigPaths: Schema.optionalKey(Schema.Array(Id)),
-      sshSavedHosts: Schema.optionalKey(Schema.Array(SshBindingSchema)),
+      sshConfigPath: Schema.optionalKey(Schema.NullOr(Id)),
     }),
   }),
   Schema.Struct({
@@ -349,9 +369,19 @@ export async function dispatchCommand(application: DesktopApplication, raw: unkn
         command.modelId,
       );
     case "ssh-snapshot":
-      return application.sshSnapshot(command.refresh);
+      return application.sshSnapshot(command.configPath);
     case "ssh-probe":
       return application.sshProbe(command.binding);
+    case "ssh-connect-start":
+      return application.sshConnectStart(command.binding);
+    case "ssh-connect-state":
+      return application.sshConnectState(command.id);
+    case "ssh-connect-answer":
+      return application.sshConnectAnswer(command.id, command.promptId, command.value);
+    case "ssh-connect-cancel":
+      return application.sshConnectCancel(command.id);
+    case "ssh-list-dirs":
+      return application.sshListDirs(command.binding, command.path);
     case "library":
       return application.library();
     case "create-cloud-project":
