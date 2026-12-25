@@ -6,7 +6,7 @@ import { adapter, CoreError } from "../errors.ts";
 import type { RuntimeSettings } from "../../shared/runtime-settings.ts";
 import { createBuiltinModels } from "./builtin.ts";
 
-export { createBuiltinModels, supplementBuiltinModels } from "./builtin.ts";
+export { createBuiltinModels } from "./builtin.ts";
 
 export class ModelCatalogService extends Context.Service<
   ModelCatalogService,

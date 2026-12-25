@@ -20,7 +20,7 @@
     "@base-ui/react": "catalog:",
     "@cf-wasm/photon": "catalog:",
     "@earendil-works/chord": "1.5.2",
-    "@earendil-works/pi-ai": "1.5.2",
+    "@earendil-works/pi-ai": "1.11.0",
     "@eta/agent": "workspace:*",
     "@eta/compute": "workspace:*",
     "@eta/computer-use": "workspace:*",
