@@ -12,4 +12,5 @@ export default {
   "window.loadFailed": "Eta 页面加载失败",
   "dialog.chooseApplication": "选择打开会话记录的应用",
   "dialog.application": "应用",
+  "dialog.chooseSshConfig": "选择 SSH 配置文件",
 } as const;

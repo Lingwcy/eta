@@ -101,6 +101,7 @@ const bridge: DesktopBridge = {
   library: () => invoke("eta:command", { type: "library" }),
   chooseProject: () => invoke("eta:choose-project"),
   chooseDirectory: () => invoke("eta:choose-directory"),
+  chooseSshConfigFile: () => invoke("eta:choose-ssh-config"),
   createCloudProject: (name, requestId) =>
     invoke("eta:command", { type: "create-cloud-project", name, requestId }),
   registerProject: (rootPath, name) =>
@@ -113,12 +114,23 @@ const bridge: DesktopBridge = {
       ...(configuration ? { configuration } : {}),
       ...(environment ? { environment } : {}),
     }),
-  sshSnapshot: (refresh) =>
+  sshSnapshot: (configPath) =>
     invoke("eta:command", {
       type: "ssh-snapshot",
-      ...(refresh === undefined ? {} : { refresh }),
+      ...(configPath ? { configPath } : {}),
     }),
   sshProbe: (binding) => invoke("eta:command", { type: "ssh-probe", binding }),
+  sshConnectStart: (binding) => invoke("eta:command", { type: "ssh-connect-start", binding }),
+  sshConnectState: (id) => invoke("eta:command", { type: "ssh-connect-state", id }),
+  sshConnectAnswer: (id, promptId, value) =>
+    invoke("eta:command", { type: "ssh-connect-answer", id, promptId, value }),
+  sshConnectCancel: (id) => invoke("eta:command", { type: "ssh-connect-cancel", id }),
+  sshListDirs: (binding, path) =>
+    invoke("eta:command", {
+      type: "ssh-list-dirs",
+      binding,
+      ...(path ? { path } : {}),
+    }),
   openThread: (id) => invoke("eta:command", { type: "open", id }),
   openThreadReply: (id) => ipcRenderer.invoke("eta:command", { type: "open", id }),
   operation: (id, operationId) => invoke("eta:command", { type: "operation", id, operationId }),

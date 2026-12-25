@@ -1,4 +1,6 @@
 import { stat } from "node:fs/promises";
+import { homedir } from "node:os";
+import { join } from "node:path";
 import { Schema } from "effect";
 import { CoreError } from "@eta/core/service/errors";
 import type { createAppearanceController } from "../platform/appearance.ts";
@@ -203,6 +205,18 @@ export function registerDesktopIpc({
   ipcMain.handle("eta:choose-directory", () =>
     commandReply(async () => {
       const result = await dialog.showOpenDialog({ properties: ["openDirectory"] });
+      return result.canceled ? null : (result.filePaths[0] ?? null);
+    }),
+  );
+
+  // 弹出文件选择框选择一个 OpenSSH 配置文件（允许显示隐藏目录 ~/.ssh）
+  ipcMain.handle("eta:choose-ssh-config", () =>
+    commandReply(async () => {
+      const result = await dialog.showOpenDialog({
+        title: t("native:dialog.chooseSshConfig"),
+        defaultPath: join(homedir(), ".ssh"),
+        properties: ["openFile", "showHiddenFiles"],
+      });
       return result.canceled ? null : (result.filePaths[0] ?? null);
     }),
   );

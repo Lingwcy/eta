@@ -314,7 +314,7 @@ export function parseSshTargetInput(raw: string): SshBinding | null {
 }
 
 export function bindingFromSshTarget(target: SshTarget, remoteCwd?: string): SshBinding {
-  const effectiveRemoteCwd = remoteCwd?.trim() || target.remotePaths[0];
+  const effectiveRemoteCwd = remoteCwd?.trim();
   return validateSshBinding({
     target: target.target,
     label: target.label,
@@ -325,6 +325,6 @@ export function bindingFromSshTarget(target: SshTarget, remoteCwd?: string): Ssh
     ...(target.proxyJump ? { proxyJump: target.proxyJump } : {}),
     ...(target.configFile ? { configFile: target.configFile } : {}),
     ...(effectiveRemoteCwd ? { remoteCwd: effectiveRemoteCwd } : {}),
-    ...(target.sources[0] ? { source: target.sources[0] } : {}),
+    source: "ssh-config",
   });
 }

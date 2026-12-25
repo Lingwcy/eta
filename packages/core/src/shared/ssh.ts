@@ -1,47 +1,32 @@
 import { Schema } from "effect";
 import { isValidSshToken } from "@eta/ssh/parse";
 import type {
-  SshAgentKey,
-  SshAuthKind,
+  SshAuthPrompt,
   SshBinding,
+  SshConnectState,
   SshDiscoverySnapshot,
-  SshKeyFile,
   SshProbeErrorCode,
   SshProbeResult,
+  SshRemoteDirEntry,
+  SshRemoteDirListing,
   SshSourceKind,
   SshTarget,
 } from "@eta/ssh/types";
 
 export type {
-  SshAgentKey,
-  SshAuthKind,
+  SshAuthPrompt,
   SshBinding,
+  SshConnectState,
   SshDiscoverySnapshot,
-  SshKeyFile,
   SshProbeErrorCode,
   SshProbeResult,
+  SshRemoteDirEntry,
+  SshRemoteDirListing,
   SshSourceKind,
   SshTarget,
 };
 
-export const sshSourceKinds = [
-  "ssh-config",
-  "vscode",
-  "cursor",
-  "windsurf",
-  "trae",
-  "jetbrains",
-  "tabby",
-  "windterm",
-  "iterm2",
-  "finalshell",
-  "xshell",
-  "mobaxterm",
-  "known-hosts",
-  "manual",
-] as const satisfies readonly SshSourceKind[];
-
-export const SshSourceKindSchema = Schema.Literals(sshSourceKinds);
+export const sshSourceKinds = ["ssh-config", "manual"] as const satisfies readonly SshSourceKind[];
 
 const SshTokenSchema = Schema.NonEmptyString.check(
   Schema.makeFilter(isValidSshToken, {
@@ -76,7 +61,8 @@ export const SshBindingSchema = Schema.Struct({
   proxyJump: Schema.optionalKey(SshProxyJumpSchema),
   configFile: Schema.optionalKey(SshSafePathSchema),
   remoteCwd: Schema.optionalKey(SshSafePathSchema),
-  source: Schema.optionalKey(SshSourceKindSchema),
+  // Keep open token validation so legacy persisted catalogs with older source labels still decode.
+  source: Schema.optionalKey(SshTokenSchema),
 });
 
 export function sshBindingEquals(a: SshBinding | undefined, b: SshBinding | undefined): boolean {
