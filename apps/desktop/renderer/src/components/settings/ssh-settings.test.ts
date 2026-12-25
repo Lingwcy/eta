@@ -10,6 +10,7 @@ import { ToastProvider } from "@/components/ui/toast";
 import { SshSettings } from "./ssh-settings";
 
 let root: Root | undefined;
+const animations = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "getAnimations");
 
 afterEach(async () => {
   await act(async () => root?.unmount());
@@ -17,6 +18,8 @@ afterEach(async () => {
   document.body.replaceChildren();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
+  if (animations) Object.defineProperty(HTMLElement.prototype, "getAnimations", animations);
+  else Reflect.deleteProperty(HTMLElement.prototype, "getAnimations");
 });
 
 const baseLibrary: DesktopLibrary = {
@@ -59,6 +62,16 @@ const sampleSnapshot: SshDiscoverySnapshot = {
       remotePaths: ["/workspace/train"],
       authKind: "identity-file",
     },
+    {
+      id: "host:192.168.1.126:22",
+      label: "192.168.1.126",
+      target: "192.168.1.126",
+      host: "192.168.1.126",
+      identityFiles: [],
+      sources: ["known-hosts"],
+      remotePaths: [],
+      authKind: "unknown",
+    },
   ],
   keys: [
     {
@@ -84,16 +97,38 @@ function setInputValue(el: HTMLInputElement, value: string) {
 describe("SshSettings", () => {
   test("renders environment status, toggles preferences, validates/adds saved host and extra config, and probes hosts", async () => {
     vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        observe() {}
+        unobserve() {}
+        disconnect() {}
+      },
+    );
+    Object.defineProperty(HTMLElement.prototype, "getAnimations", {
+      configurable: true,
+      value: () => [],
+    });
     await i18n.changeLanguage("en");
 
     const sshSnapshot = vi.fn(async (_refresh?: boolean) => sampleSnapshot);
-    const sshProbe = vi.fn(async (binding: SshBinding): Promise<SshProbeResult> => ({
-      ok: true,
-      target: binding.target,
-      latencyMs: 24,
-      hostname: "gpu-node-01",
-      platform: "Linux",
-    }));
+    const sshProbe = vi.fn(async (binding: SshBinding): Promise<SshProbeResult> =>
+      binding.target === "gpu-cluster"
+        ? {
+            ok: true,
+            target: binding.target,
+            latencyMs: 24,
+            hostname: "gpu-node-01",
+            platform: "Linux",
+          }
+        : {
+            ok: false,
+            target: binding.target,
+            latencyMs: 50,
+            errorCode: "unreachable",
+            error: "Connection refused",
+          },
+    );
     vi.stubGlobal("window", Object.assign(window, { eta: { sshSnapshot, sshProbe } }));
 
     const patches: Partial<DesktopSettings>[] = [];
@@ -167,13 +202,27 @@ describe("SshSettings", () => {
       remoteCwd: "/opt/service",
     });
 
-    // Test discovered host connectivity
-    const testBtns = [...document.querySelectorAll("button")].filter(
-      (btn) => btn.textContent === "Test",
-    );
-    await act(async () => testBtns.at(-1)!.click());
+    // Test all discovered hosts in one click and verify reachable/unreachable summary
+    const testAllBtn = [...document.querySelectorAll("button")].find(
+      (btn) => btn.textContent === "Test all",
+    )!;
+    expect(testAllBtn).toBeTruthy();
+    await act(async () => testAllBtn.click());
     expect(sshProbe).toHaveBeenCalledWith(expect.objectContaining({ target: "gpu-cluster" }));
+    expect(sshProbe).toHaveBeenCalledWith(expect.objectContaining({ target: "192.168.1.126" }));
     expect(document.body.textContent).toContain("Connected · 24ms · gpu-node-01 (Linux)");
+    expect(document.body.textContent).toContain("Connection refused");
+    expect(document.body.textContent).toContain("1 reachable · 1 unreachable");
+
+    // Search filters the discovered list cleanly
+    const searchInput = document.querySelector<HTMLInputElement>(
+      'input[aria-label="Search SSH hosts, IP, or source"]',
+    )!;
+    await act(async () => {
+      setInputValue(searchInput, "gpu-cluster");
+    });
+    expect(document.body.textContent).toContain("gpu-cluster");
+    expect(document.body.textContent).not.toContain("192.168.1.126");
 
     // Add extra config file
     const configInput = document.querySelector<HTMLInputElement>('input[name="sshConfigPath"]')!;

@@ -1,7 +1,7 @@
 import { describeError, localizedMessage, type Message } from "@/i18n/messages";
 import { useTranslation } from "react-i18next";
 import { t } from "@/i18n";
-import { useCallback, useEffect, useId, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import type { DesktopLibrary } from "../../../../src/bridge.ts";
 import type { DesktopSettings } from "../../../../src/shared/settings.ts";
 import type {
@@ -14,8 +14,17 @@ import type {
 import { bindingFromSshTarget, parseSshTargetInput } from "@eta/ssh/parse";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { SearchInput } from "@/components/ui/search-input";
+import {
+  ScrollAreaContent,
+  ScrollAreaRoot,
+  ScrollAreaScrollbar,
+  ScrollAreaViewport,
+} from "@/components/ui/scroll-area";
 import { ToastNotice } from "@/components/ui/toast";
 import { SettingsRow, SettingsSection } from "./settings-section";
+
+const BATCH_PROBE_CONCURRENCY = 4;
 
 type ProbeEntry =
   | { readonly status: "testing" }
@@ -83,8 +92,18 @@ export function SshSettings({
   const configPathInputRef = useRef<HTMLInputElement>(null);
 
   const [probes, setProbes] = useState<Record<string, ProbeEntry>>({});
+  const [discoveredQuery, setDiscoveredQuery] = useState("");
+  const [batchProgress, setBatchProgress] = useState<{
+    running: boolean;
+    done: number;
+    total: number;
+    ok: number;
+    failed: number;
+  } | null>(null);
+  const discoveredViewportRef = useRef<HTMLDivElement>(null);
   const scanGenRef = useRef(0);
   const probeGenRef = useRef<Record<string, number>>({});
+  const batchRunRef = useRef(0);
 
   const hostErrorId = useId();
   const configErrorId = useId();
@@ -125,28 +144,47 @@ export function SshSettings({
     }
   };
 
-  const runProbe = async (key: string, binding: SshBinding) => {
-    if (typeof window.eta?.sshProbe !== "function") return;
+  const runProbe = async (key: string, binding: SshBinding): Promise<boolean> => {
+    if (typeof window.eta?.sshProbe !== "function") return false;
     const gen = (probeGenRef.current[key] ?? 0) + 1;
     probeGenRef.current[key] = gen;
     setProbes((current) => ({ ...current, [key]: { status: "testing" } }));
     try {
       const result = await window.eta.sshProbe(binding);
-      if (probeGenRef.current[key] !== gen) return;
+      if (probeGenRef.current[key] !== gen) return false;
       setProbes((current) => ({
         ...current,
         [key]: result.ok
           ? { status: "ok", result }
           : { status: "error", message: result.error ?? result.target },
       }));
+      return result.ok;
     } catch (cause) {
-      if (probeGenRef.current[key] !== gen) return;
+      if (probeGenRef.current[key] !== gen) return false;
       setProbes((current) => ({
         ...current,
         [key]: { status: "error", message: cause instanceof Error ? cause.message : String(cause) },
       }));
+      return false;
     }
   };
+
+  useEffect(() => {
+    if (!active) {
+      batchRunRef.current += 1;
+      setBatchProgress((current) => (current?.running ? { ...current, running: false } : current));
+    }
+  }, [active]);
+
+  useEffect(() => {
+    return () => {
+      batchRunRef.current += 1;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (discoveredViewportRef.current) discoveredViewportRef.current.scrollTop = 0;
+  }, [discoveredQuery]);
 
   const handleAddHost = (event: React.FormEvent) => {
     event.preventDefault();
@@ -195,9 +233,76 @@ export function SshSettings({
     );
   };
 
-  const discoveredTargets: readonly SshTarget[] = (snapshot?.targets ?? []).filter(
-    (target) => !target.id.startsWith("saved:"),
+  const discoveredTargets = useMemo<readonly SshTarget[]>(
+    () => (snapshot?.targets ?? []).filter((target) => !target.id.startsWith("saved:")),
+    [snapshot],
   );
+
+  const filteredDiscoveredTargets = useMemo(() => {
+    const q = discoveredQuery.trim().toLocaleLowerCase();
+    if (!q) return discoveredTargets;
+    return discoveredTargets.filter((target) => {
+      const sourcesText = target.sources.map((source) => t(SOURCE_KEY_MAP[source])).join(" ");
+      return `${target.label} ${target.target} ${target.host} ${target.user ?? ""} ${target.port ?? ""} ${sourcesText} ${target.remotePaths.join(" ")}`
+        .toLocaleLowerCase()
+        .includes(q);
+    });
+  }, [discoveredTargets, discoveredQuery]);
+
+  const stopBatchProbe = () => {
+    batchRunRef.current += 1;
+    setBatchProgress((current) => (current ? { ...current, running: false } : null));
+    setProbes((current) => {
+      let changed = false;
+      const next: Record<string, ProbeEntry> = {};
+      for (const [key, entry] of Object.entries(current)) {
+        if (entry.status === "testing") {
+          changed = true;
+          continue;
+        }
+        next[key] = entry;
+      }
+      return changed ? next : current;
+    });
+  };
+
+  const runBatchProbe = async () => {
+    const queue = [...filteredDiscoveredTargets];
+    if (!queue.length) return;
+    const runId = ++batchRunRef.current;
+    let done = 0;
+    let okCount = 0;
+    let failedCount = 0;
+    const total = queue.length;
+    setBatchProgress({ running: true, done: 0, total, ok: 0, failed: 0 });
+
+    let cursor = 0;
+    const worker = async () => {
+      while (cursor < queue.length && batchRunRef.current === runId) {
+        const target = queue[cursor++]!;
+        const ok = await runProbe(target.id, bindingFromSshTarget(target));
+        if (batchRunRef.current !== runId) return;
+        done += 1;
+        if (ok) okCount += 1;
+        else failedCount += 1;
+        setBatchProgress({
+          running: done < total,
+          done,
+          total,
+          ok: okCount,
+          failed: failedCount,
+        });
+      }
+    };
+
+    const workers = Array.from({ length: Math.min(BATCH_PROBE_CONCURRENCY, queue.length) }, () =>
+      worker(),
+    );
+    await Promise.all(workers);
+    if (batchRunRef.current === runId) {
+      setBatchProgress({ running: false, done, total, ok: okCount, failed: failedCount });
+    }
+  };
 
   const statusDescription = snapshot
     ? !snapshot.sshAvailable
@@ -472,42 +577,111 @@ export function SshSettings({
       </SettingsSection>
 
       <SettingsSection title={t("settings:sshSettings.discoveredHostsSection")}>
-        {discoveredTargets.map((target) => {
-          const probe = probes[target.id];
-          const sourceNames = target.sources.map((source) => t(SOURCE_KEY_MAP[source])).join(" · ");
-          return (
-            <SettingsRow
-              key={target.id}
-              title={target.label}
-              description={
-                <>
-                  {formatHostEndpoint(target)}
-                  {sourceNames ? ` · ${sourceNames}` : ""}
-                  {target.remotePaths[0] ? (
-                    <>
-                      <br />
-                      {target.remotePaths[0]}
-                    </>
-                  ) : null}
-                  {renderProbeStatus(probe)}
-                </>
-              }
-            >
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                disabled={probe?.status === "testing"}
-                onClick={() => void runProbe(target.id, bindingFromSshTarget(target))}
-              >
-                {probe?.status === "testing"
-                  ? t("chat:sshPicker.testingConnection")
-                  : t("settings:sshSettings.test")}
-              </Button>
-            </SettingsRow>
-          );
-        })}
-        {!discoveredTargets.length && (
+        {discoveredTargets.length > 0 && (
+          <div className="flex flex-wrap items-center gap-2 py-2.5">
+            <div role="search" className="min-w-44 flex-1">
+              <SearchInput
+                autoCorrect="off"
+                autoCapitalize="none"
+                spellCheck={false}
+                aria-label={t("settings:sshSettings.searchDiscoveredHosts")}
+                placeholder={t("settings:sshSettings.searchDiscoveredHosts")}
+                value={discoveredQuery}
+                onValueChange={setDiscoveredQuery}
+              />
+            </div>
+            <div className="flex shrink-0 items-center gap-2">
+              {batchProgress ? (
+                <span role="status" aria-live="polite" className="text-xs tabular-nums text-subtle">
+                  {batchProgress.running
+                    ? t("settings:sshSettings.batchTestingProgress", {
+                        done: batchProgress.done,
+                        total: batchProgress.total,
+                      })
+                    : t("settings:sshSettings.batchTestSummary", {
+                        ok: batchProgress.ok,
+                        failed: batchProgress.failed,
+                      })}
+                </span>
+              ) : (
+                <span className="text-xs tabular-nums text-subtle">
+                  {t("settings:sshSettings.discoveredCount", {
+                    shown: filteredDiscoveredTargets.length,
+                    total: discoveredTargets.length,
+                  })}
+                </span>
+              )}
+              {batchProgress?.running ? (
+                <Button type="button" variant="ghost" size="sm" onClick={stopBatchProbe}>
+                  {t("settings:sshSettings.stopTesting")}
+                </Button>
+              ) : (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={scanning || filteredDiscoveredTargets.length === 0}
+                  onClick={() => void runBatchProbe()}
+                >
+                  {t("settings:sshSettings.testAll")}
+                </Button>
+              )}
+            </div>
+          </div>
+        )}
+        {discoveredTargets.length > 0 ? (
+          <div className="-mx-4">
+            <ScrollAreaRoot className="max-h-[min(380px,48vh)]">
+              <ScrollAreaViewport ref={discoveredViewportRef}>
+                <ScrollAreaContent className="px-4 [&>*+*]:border-t [&>*+*]:border-border-soft">
+                  {filteredDiscoveredTargets.map((target) => {
+                    const probe = probes[target.id];
+                    const sourceNames = target.sources
+                      .map((source) => t(SOURCE_KEY_MAP[source]))
+                      .join(" · ");
+                    return (
+                      <SettingsRow
+                        key={target.id}
+                        title={target.label}
+                        description={
+                          <>
+                            {formatHostEndpoint(target)}
+                            {sourceNames ? ` · ${sourceNames}` : ""}
+                            {target.remotePaths[0] ? (
+                              <>
+                                <br />
+                                {target.remotePaths[0]}
+                              </>
+                            ) : null}
+                            {renderProbeStatus(probe)}
+                          </>
+                        }
+                      >
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          disabled={probe?.status === "testing"}
+                          onClick={() => void runProbe(target.id, bindingFromSshTarget(target))}
+                        >
+                          {probe?.status === "testing"
+                            ? t("chat:sshPicker.testingConnection")
+                            : t("settings:sshSettings.test")}
+                        </Button>
+                      </SettingsRow>
+                    );
+                  })}
+                  {!filteredDiscoveredTargets.length && (
+                    <p className="py-8 text-center text-xs text-subtle">
+                      {t("settings:sshSettings.noMatchingDiscoveredHosts")}
+                    </p>
+                  )}
+                </ScrollAreaContent>
+              </ScrollAreaViewport>
+              <ScrollAreaScrollbar />
+            </ScrollAreaRoot>
+          </div>
+        ) : (
           <SettingsRow
             title={scanning ? t("chat:sshPicker.scanningHosts") : t("chat:sshPicker.noHostsFound")}
             description={t("settings:sshSettings.discoveredHostsEmptyDescription")}
@@ -518,34 +692,44 @@ export function SshSettings({
       </SettingsSection>
 
       <SettingsSection title={t("settings:sshSettings.localKeysSection")}>
-        {snapshot?.keys.map((keyFile) => (
-          <SettingsRow
-            key={keyFile.path}
-            title={keyFile.name}
-            description={
-              <>
-                {keyFile.type ? `${keyFile.type.toUpperCase()} · ` : ""}
-                {keyFile.encrypted
-                  ? t("settings:sshSettings.keyPassphraseProtected")
-                  : t("settings:sshSettings.keyUnencrypted")}
-                <br />
-                {keyFile.path}
-              </>
-            }
-          >
-            {null}
-          </SettingsRow>
-        ))}
-        {snapshot?.agentKeys.map((agentKey, index) => (
-          <SettingsRow
-            key={`${agentKey.fingerprint}-${index}`}
-            title={agentKey.comment ?? agentKey.type}
-            description={`ssh-agent · ${agentKey.type} · ${agentKey.fingerprint}`}
-          >
-            {null}
-          </SettingsRow>
-        ))}
-        {!snapshot?.keys.length && !snapshot?.agentKeys.length && (
+        {(snapshot?.keys.length ?? 0) + (snapshot?.agentKeys.length ?? 0) > 0 ? (
+          <div className="-mx-4">
+            <ScrollAreaRoot className="max-h-[min(280px,36vh)]">
+              <ScrollAreaViewport>
+                <ScrollAreaContent className="px-4 [&>*+*]:border-t [&>*+*]:border-border-soft">
+                  {snapshot?.keys.map((keyFile) => (
+                    <SettingsRow
+                      key={keyFile.path}
+                      title={keyFile.name}
+                      description={
+                        <>
+                          {keyFile.type ? `${keyFile.type.toUpperCase()} · ` : ""}
+                          {keyFile.encrypted
+                            ? t("settings:sshSettings.keyPassphraseProtected")
+                            : t("settings:sshSettings.keyUnencrypted")}
+                          <br />
+                          {keyFile.path}
+                        </>
+                      }
+                    >
+                      {null}
+                    </SettingsRow>
+                  ))}
+                  {snapshot?.agentKeys.map((agentKey, index) => (
+                    <SettingsRow
+                      key={`${agentKey.fingerprint}-${index}`}
+                      title={agentKey.comment ?? agentKey.type}
+                      description={`ssh-agent · ${agentKey.type} · ${agentKey.fingerprint}`}
+                    >
+                      {null}
+                    </SettingsRow>
+                  ))}
+                </ScrollAreaContent>
+              </ScrollAreaViewport>
+              <ScrollAreaScrollbar />
+            </ScrollAreaRoot>
+          </div>
+        ) : (
           <SettingsRow
             title={t("settings:sshSettings.noKeysFound")}
             description={t("settings:sshSettings.noKeysFoundDescription")}

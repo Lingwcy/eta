@@ -380,6 +380,13 @@ export default {
   "sshSettings.discoveredHostsSection": "已扫描到的 SSH 实例",
   "sshSettings.discoveredHostsEmptyDescription":
     "可在 ~/.ssh/config 中配置主机，或在上方添加自定义主机后发起 SSH 会话。",
+  "sshSettings.searchDiscoveredHosts": "搜索主机名、IP、用户或来源",
+  "sshSettings.noMatchingDiscoveredHosts": "没有匹配的 SSH 实例",
+  "sshSettings.testAll": "一键测试连通性",
+  "sshSettings.stopTesting": "停止测试",
+  "sshSettings.batchTestingProgress": "正在测试 {{done}}/{{total}}…",
+  "sshSettings.batchTestSummary": "{{ok}} 台可连通 · {{failed}} 台不可达",
+  "sshSettings.discoveredCount": "{{shown}}/{{total}}",
   "sshSettings.localKeysSection": "本机密钥与 ssh-agent",
   "sshSettings.keyPassphraseProtected": "有密码短语保护",
   "sshSettings.keyUnencrypted": "无密码保护",

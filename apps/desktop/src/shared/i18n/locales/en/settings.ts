@@ -410,6 +410,13 @@ export default {
   "sshSettings.discoveredHostsSection": "Discovered SSH hosts",
   "sshSettings.discoveredHostsEmptyDescription":
     "Configure hosts in ~/.ssh/config or add a saved host above to start SSH chats.",
+  "sshSettings.searchDiscoveredHosts": "Search SSH hosts, IP, or source",
+  "sshSettings.noMatchingDiscoveredHosts": "No matching SSH hosts",
+  "sshSettings.testAll": "Test all",
+  "sshSettings.stopTesting": "Stop",
+  "sshSettings.batchTestingProgress": "Testing {{done}}/{{total}}…",
+  "sshSettings.batchTestSummary": "{{ok}} reachable · {{failed}} unreachable",
+  "sshSettings.discoveredCount": "{{shown}}/{{total}}",
   "sshSettings.localKeysSection": "Local keys & ssh-agent",
   "sshSettings.keyPassphraseProtected": "Passphrase protected",
   "sshSettings.keyUnencrypted": "Unencrypted",
