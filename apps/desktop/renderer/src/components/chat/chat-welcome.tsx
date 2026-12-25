@@ -42,9 +42,9 @@ export function ChatWelcome({ connecting }: { connecting: boolean }) {
   useTranslation();
   const [greetingKey] = useState(nextWelcomeGreetingKey);
   return (
-    <div className="flex flex-1 flex-col items-center justify-center px-4 pt-8 pb-12 text-center">
-      <EtaWelcomeLogo className="mb-6" />
-      <h2 className="text-[22px]/snug font-normal tracking-tight text-balance text-foreground min-[901px]:text-[clamp(23px,1.9vw,27px)]">
+    <div className="flex flex-1 flex-col items-center justify-end px-4 pt-4 text-center">
+      <EtaWelcomeLogo className="mb-5" />
+      <h2 className="text-[22px]/snug font-medium tracking-tight text-balance text-heading min-[901px]:text-2xl/snug">
         {t(greetingKey)}
       </h2>
       {connecting && (

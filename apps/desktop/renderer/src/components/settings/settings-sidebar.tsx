@@ -18,8 +18,10 @@ export function SettingsSidebar({
   useTranslation();
   const search = query.trim().toLocaleLowerCase();
   return (
-    <aside className="flex w-[var(--sidebar-width)] shrink-0 flex-col rounded-l-[14px] border-r border-border-soft bg-surface-soft px-2 pt-3 pb-2">
-      <h1 className="px-2 pb-4 text-lg font-semibold">{t("settings:settingsSidebar.settings")}</h1>
+    <aside className="flex w-[var(--sidebar-width)] shrink-0 flex-col px-2 pt-3 pb-2">
+      <h1 className="px-2 pb-3 text-[15px] font-semibold text-heading">
+        {t("settings:settingsSidebar.settings")}
+      </h1>
       <div className="mb-3">
         <SearchInput
           aria-label={t("settings:settingsSidebar.searchSettingsCategories")}

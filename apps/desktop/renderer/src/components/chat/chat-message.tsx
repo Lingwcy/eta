@@ -9,18 +9,29 @@ import { TaskList } from "@/components/task-list";
 import { MessageUsage } from "./message-usage";
 import { ThinkingMessage } from "./thinking-message";
 import { isActivityMessage } from "./chat-messages";
+import { ActivitySummary } from "./activity-summary";
+import {
+  thinkingStep,
+  toolsPrecedeText,
+  type ActivityChain,
+  type ActivityView,
+} from "./activity-chains";
 
 export function ChatMessage({
   message,
   tools,
   streaming = false,
   animate = true,
+  activity,
+  onToggleChain,
 }: {
   message: AgentSnapshot["transcript"][number]["message"];
   /** Already associated with this message, including its nested calls. */
   tools: readonly SnapshotTool[];
   streaming?: boolean;
   animate?: boolean;
+  activity?: ActivityView;
+  onToggleChain?: (id: string) => void;
 }) {
   useTranslation();
   if (message.role !== "user" && message.role !== "assistant") return null;
@@ -38,27 +49,18 @@ export function ChatMessage({
           .filter((text) => text.trim())
           .join("\n\n")
       : "";
-  const firstToolIndex =
-    message.role === "assistant"
-      ? message.content.findIndex((part) => part.type === "toolCall")
-      : -1;
-  const firstTextIndex =
-    message.role === "assistant"
-      ? message.content.findIndex((part) => part.type === "text" && part.text.trim())
-      : -1;
-  const toolsBeforeText =
-    tools.length > 0 &&
-    firstToolIndex >= 0 &&
-    firstTextIndex >= 0 &&
-    firstToolIndex < firstTextIndex;
+  const toolsBeforeText = tools.length > 0 && toolsPrecedeText(message);
+  const summary = (chain?: ActivityChain) =>
+    chain && onToggleChain && <ActivitySummary chain={chain} onToggle={onToggleChain} />;
   if (!text && !thinking && !images.length && !tools.length) return null;
   return (
     <EntranceAnimation value={animate}>
-      <Reveal>
+      <Reveal entrance={message.role === "user" ? "send" : "rise"}>
         <div
           className={isActivityMessage(message) ? "flex flex-col gap-0.5" : "flex flex-col gap-3"}
         >
-          {thinking && (
+          {summary(activity?.before)}
+          {thinking && !activity?.hidden.has(thinkingStep) && (
             <ThinkingMessage
               text={thinking}
               active={
@@ -68,7 +70,7 @@ export function ChatMessage({
               }
             />
           )}
-          {toolsBeforeText && <TaskList tools={tools} />}
+          {toolsBeforeText && <TaskList tools={tools} hidden={activity?.hidden} />}
           {images.length > 0 && (
             <div className="ml-auto flex max-w-[85%] flex-wrap justify-end gap-2">
               {images.map((image, index) => (
@@ -83,18 +85,21 @@ export function ChatMessage({
           )}
           {text &&
             (message.role === "user" ? (
-              <article className="ml-auto max-w-[85%] rounded-[14px] border border-border/70 bg-surface-soft px-3.5 py-2.5 text-sm/6 whitespace-pre-wrap break-words">
+              <article className="ml-auto max-w-[85%] rounded-[18px] bg-surface-subtle px-4 py-2.5 text-sm/6 text-heading whitespace-pre-wrap break-words">
                 {text}
               </article>
             ) : (
-              <div className="flex flex-col gap-1">
+              <div className="flex flex-col gap-2.5">
                 <MarkdownMessage text={text} />
                 {(message.stopReason === "stop" || message.stopReason === "length") && (
                   <MessageUsage usage={message.usage} />
                 )}
               </div>
             ))}
-          {tools.length > 0 && !toolsBeforeText && <TaskList tools={tools} />}
+          {summary(activity?.after)}
+          {tools.length > 0 && !toolsBeforeText && (
+            <TaskList tools={tools} hidden={activity?.hidden} />
+          )}
         </div>
       </Reveal>
     </EntranceAnimation>
@@ -103,7 +108,7 @@ export function ChatMessage({
 
 export const MarkdownMessage = memo(function MarkdownMessage({ text }: { text: string }) {
   return (
-    <article className="text-sm/7 break-words [&_ol]:list-decimal [&_ol]:pl-5 [&_p]:mb-3 [&_ul]:list-disc [&_ul]:pl-5 [&>*:last-child]:mb-0">
+    <article className="eta-prose">
       <MessageMarkdown text={text} />
     </article>
   );

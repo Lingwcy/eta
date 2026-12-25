@@ -117,7 +117,7 @@ export function createWindowBrowser(window: BrowserWindow) {
     });
     contents.on("before-input-event", (event, input) => {
       if (input.type !== "keyDown") return;
-      const action = desktopShortcut(input);
+      const action = desktopShortcut({ ...input, mac: process.platform === "darwin" });
       if (action) {
         event.preventDefault();
         window.webContents.focus();

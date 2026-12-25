@@ -88,8 +88,8 @@ export function CommandItem({
         variant === "menu" || variant === "menu-detail"
           ? "cursor-default gap-1.5 rounded-[5px] px-2 text-xs text-heading data-highlighted:bg-menu-selected data-highlighted:text-white data-disabled:opacity-35 [&_svg]:size-3.5 [&_svg]:stroke-[1.7]"
           : variant === "row"
-            ? "cursor-pointer gap-2 rounded-md px-2 py-1 text-[13px] text-strong data-highlighted:bg-surface-subtle data-highlighted:text-foreground data-disabled:opacity-40 [&_svg]:size-3.5 [&_svg]:stroke-[1.7]"
-            : "cursor-pointer gap-2 rounded-xl px-2.5 py-2 text-sm text-secondary data-highlighted:bg-surface-subtle data-highlighted:text-foreground data-disabled:opacity-40",
+            ? "cursor-pointer gap-2 rounded-md px-2 py-1 text-[13px] text-strong data-highlighted:bg-contrast/7 data-highlighted:text-foreground data-disabled:opacity-40 [&_svg]:size-3.5 [&_svg]:stroke-[1.7]"
+            : "cursor-pointer gap-2 rounded-xl px-2.5 py-2 text-sm text-secondary data-highlighted:bg-contrast/7 data-highlighted:text-foreground data-disabled:opacity-40",
         variant === "menu" && "h-[26px]",
         variant === "menu-detail" && "min-h-[26px] py-1",
       )}

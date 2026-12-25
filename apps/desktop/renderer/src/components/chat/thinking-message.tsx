@@ -11,15 +11,21 @@ import {
 import { useScrollFollow } from "./use-scroll-follow";
 import { useMessageExpansion } from "./chat-message-state";
 
+/** Live thinking previews its newest paragraph; once saved, the opening line names the thought. */
+function thinkingPreview(text: string, active: boolean) {
+  const trimmed = text.trim();
+  const from = active ? trimmed.split(/\n\s*\n/).at(-1)! : trimmed;
+  return from.split(/\r\n|\r|\n/, 1)[0]!.replace(/^#{1,6}\s+|\*\*/g, "");
+}
+
 /** Keeps the chosen open state when a streamed thought becomes saved history. */
 export function ThinkingMessage({ text, active }: { text: string; active: boolean }) {
   useTranslation();
   const [open, setOpen] = useMessageExpansion("thinking");
-  const preview =
-    text.trim().split(/\r\n|\r|\n/, 1)[0] || t("chat:thinkingMessage.thinkingContent2");
+  const preview = thinkingPreview(text, active) || t("chat:thinkingMessage.thinkingContent2");
   const title = open ? t("chat:thinkingMessage.thinkingContent2") : preview;
   return (
-    <Collapsible open={open} onOpenChange={setOpen}>
+    <Collapsible open={open} onOpenChange={setOpen} className="-mx-2">
       <CollapsibleTrigger
         variant="ghost-muted"
         size="menu-item"
@@ -30,7 +36,6 @@ export function ThinkingMessage({ text, active }: { text: string; active: boolea
       >
         <Brain size={14} aria-hidden="true" />
         <span className="min-w-0 flex-1 truncate">{title}</span>
-        {active && <span className="shrink-0 text-xs">{t("chat:thinkingMessage.thinking")}</span>}
       </CollapsibleTrigger>
       <CollapsibleContent>
         <ThinkingOutput text={text} />
@@ -44,7 +49,7 @@ function ThinkingOutput({ text }: { text: string }) {
   useTranslation();
   const scroll = useScrollFollow();
   return (
-    <div className="mt-0.5 ml-2 text-subtle dark:text-muted">
+    <div className="mt-0.5 mr-2 ml-[15px] border-l border-border pl-3.5 text-subtle">
       <ScrollAreaRoot className="max-h-60">
         <ScrollAreaViewport
           ref={scroll.viewport}

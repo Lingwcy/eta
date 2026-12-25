@@ -63,7 +63,7 @@ export function ActionToolbar({
   };
   return (
     <footer
-      className={cn("flex items-center justify-between gap-2 select-none", className)}
+      className={cn("-ml-1.5 flex items-center justify-between gap-2 select-none", className)}
       aria-label={t("chat:actionToolbar.messageActions")}
     >
       <div className="flex shrink-0 items-center gap-1">
@@ -92,7 +92,7 @@ export function ActionToolbar({
           />
         )}
       </div>
-      <div className="ml-auto flex shrink-0 items-center gap-2.5">
+      <div className="ml-auto flex shrink-0 items-center gap-1.5">
         <div className="hidden @min-[300px]/composer:contents">
           <ModelPicker
             responsive

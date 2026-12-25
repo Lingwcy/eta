@@ -4,7 +4,7 @@ import type { ComponentProps } from "react";
 import { cn } from "@/lib/utils";
 
 const buttonVariants = cva(
-  "inline-flex shrink-0 cursor-pointer items-center justify-center gap-2 rounded-lg border border-transparent text-sm font-medium outline-none transition-[color,background-color,border-color,scale,opacity] duration-(--eta-duration-fast) ease-(--eta-ease-out) focus-visible:ring-2 focus-visible:ring-focus-ring-400 focus-visible:ring-offset-2 focus-visible:ring-offset-surface disabled:cursor-not-allowed disabled:opacity-40 motion-reduce:transition-[color,background-color,border-color,opacity] [&_svg]:pointer-events-none [&_svg]:shrink-0",
+  "inline-flex shrink-0 cursor-pointer items-center justify-center gap-2 rounded-lg border border-transparent text-sm font-medium outline-none transition-[color,background-color,border-color,scale,opacity] duration-(--eta-duration-fast) ease-(--eta-ease-out) focus-visible:ring-2 focus-visible:ring-focus-ring-400 focus-visible:ring-offset-2 focus-visible:ring-offset-surface disabled:cursor-not-allowed disabled:opacity-40 disabled:delay-200 motion-reduce:transition-[color,background-color,border-color,opacity] [&_svg]:pointer-events-none [&_svg]:shrink-0",
   {
     variants: {
       variant: {
@@ -31,14 +31,14 @@ const buttonVariants = cva(
         "row-compact": "h-7 w-full justify-start px-2 text-left text-[13px] font-normal",
         "menu-item":
           "h-[26px] w-full justify-start gap-1.5 rounded-[5px] px-2 text-left text-xs font-normal [&_svg]:size-3.5 [&_svg]:stroke-[1.7]",
-        icon: "size-9 rounded-xl",
+        icon: "size-9 rounded-[10px]",
         "icon-sm": "size-[30px] rounded-lg",
         "icon-xs": "size-7 rounded-md",
         "icon-round": "size-[30px] rounded-full",
         "icon-tiny": "size-6 rounded-full",
         tick: "h-2.5 w-7 min-h-0 shrink justify-start gap-0 border-0 p-0",
       },
-      selected: { true: "bg-surface-hover/70 text-heading", false: "" },
+      selected: { true: "bg-surface-hover/70 text-heading hover:bg-surface-hover/70", false: "" },
       indent: { true: "pl-8", false: "" },
     },
     compoundVariants: [

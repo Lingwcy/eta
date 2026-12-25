@@ -25,6 +25,8 @@ export interface PromptTextareaProps {
   readonly allowFollowUp?: boolean;
   readonly placeholder?: string;
   readonly disabled?: boolean;
+  /** Keeps focus while a send is being admitted. */
+  readonly readOnly?: boolean;
   readonly minRows?: number;
   readonly className?: string;
 }

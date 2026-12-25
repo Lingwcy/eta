@@ -419,10 +419,7 @@ test("keeps compact spacing across thinking and tool boundaries even when a resp
         id: "a3",
         type: "message",
         message: fauxAssistantMessage(
-          [
-            { type: "thinking", thinking: "Refining summary defaults" },
-            fauxToolCall("bash", { description: "Check diff" }, { id: "c3" }),
-          ],
+          [fauxToolCall("bash", { description: "Check diff" }, { id: "c3" })],
           { timestamp: 6 },
         ),
       },
@@ -522,4 +519,64 @@ test("keeps compact spacing across thinking and tool boundaries even when a resp
     },
   });
   expect(rowClass(2)).toContain("pt-5");
+});
+
+test("a finished chain folds to one summary row that opens and closes again", async () => {
+  const { container, render } = await setup();
+  const rounds = Array.from({ length: 6 }, (_, index) => [
+    {
+      id: `call:${index}`,
+      type: "message" as const,
+      message: fauxAssistantMessage(
+        fauxToolCall("bash", { command: `step ${index}` }, { id: `chain:${index}` }),
+        { timestamp: 10 + index },
+      ),
+    },
+    {
+      id: `result:${index}`,
+      type: "message" as const,
+      message: {
+        role: "toolResult" as const,
+        toolCallId: `chain:${index}`,
+        toolName: "bash",
+        content: [{ type: "text" as const, text: "ok" }],
+        isError: index === 1,
+        timestamp: 10 + index,
+      },
+    },
+  ]).flat();
+  const value: AgentSnapshot = {
+    configuration: { model: { provider: "test", modelId: "test" }, thinkingLevel: "off" },
+    transcript: [
+      { id: "u", type: "message", message: { role: "user", content: "Go", timestamp: 1 } },
+      ...rounds,
+    ],
+    operation: null,
+    lastResult: null,
+    faulted: false,
+  };
+  await render(value);
+  // Still the newest activity: the last steps remain readable.
+  expect(container.textContent).not.toContain("step 1");
+  expect(container.textContent).toContain("step 5");
+
+  await render({
+    ...value,
+    transcript: [
+      ...value.transcript,
+      { id: "done", type: "message", message: fauxAssistantMessage("Done", { timestamp: 30 }) },
+    ],
+  });
+  const summary = () =>
+    container.querySelector<HTMLButtonElement>("[data-activity-summary] button")!;
+  expect(summary().textContent).toContain("6 steps");
+  expect(summary().textContent).toContain("1 failed");
+  expect(container.textContent).not.toContain("step 5");
+  await act(async () => summary().click());
+  expect(summary().getAttribute("aria-expanded")).toBe("true");
+  for (let index = 0; index < 6; index++) expect(container.textContent).toContain(`step ${index}`);
+  await act(async () => summary().click());
+  expect(summary().getAttribute("aria-expanded")).toBe("false");
+  expect(container.textContent).not.toContain("step 5");
+  expect(container.textContent).toContain("Done");
 });

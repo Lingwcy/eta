@@ -55,7 +55,6 @@ export function DesktopSettings(props: Props) {
       className="contents"
     >
       <DesktopLayout
-        collapsed={false}
         inspectorOpen={props.inspectorOpen}
         sidebar={
           <>

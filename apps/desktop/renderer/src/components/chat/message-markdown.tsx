@@ -86,15 +86,18 @@ function createMarkdownComponents(preview: boolean): Components {
     },
     code: ({ node: _node, ...props }) => <MarkdownInlineCode {...props} preview={preview} />,
     table: ({ node: _node, ...props }) => (
-      <div className="my-3 max-w-full overflow-x-auto">
-        <table {...props} className="w-full border-collapse text-left" />
+      <div className="my-4 max-w-full overflow-x-auto">
+        <table {...props} className="w-full border-collapse text-left text-[13px]/5 tabular-nums" />
       </div>
     ),
     th: ({ node: _node, ...props }) => (
-      <th {...props} className="min-w-24 border-b border-border px-3 py-2 align-top font-medium" />
+      <th
+        {...props}
+        className="min-w-24 border-b border-border-strong py-2 pr-4 align-bottom text-xs font-medium text-subtle"
+      />
     ),
     td: ({ node: _node, ...props }) => (
-      <td {...props} className="border-b border-border-soft px-3 py-2 align-top" />
+      <td {...props} className="border-b border-border-soft py-2 pr-4 align-top" />
     ),
     a: ({ node: _node, href, children }) => {
       const target = classifyMarkdownLink(href);

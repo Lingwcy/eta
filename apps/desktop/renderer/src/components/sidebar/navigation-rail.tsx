@@ -1,7 +1,8 @@
 import { useTranslation } from "react-i18next";
 import { t } from "@/i18n";
-import { Blocks, Clock, Cpu, Home, Settings } from "lucide-react";
+import { Blocks, Clock, Cpu, MessagesSquare, Settings, type LucideIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { Tooltip } from "@/components/ui/tooltip";
 import { NavigationQuota } from "./navigation-quota";
 import type { ConversationTab } from "@/agent/desktop-tabs";
 import type { DesktopLibraryController } from "@/agent/use-desktop-library";
@@ -42,78 +43,46 @@ export function NavigationRail({
   const homeActive = !settingsActive && !schedulesActive && !computeActive && !pluginsActive;
   return (
     <nav
-      className="flex w-[var(--rail-width)] shrink-0 flex-col items-center gap-3 py-2"
+      className="flex w-[var(--rail-width)] shrink-0 flex-col items-center gap-1 pt-1 pb-2"
       aria-label={t("navigation:navigationRail.mainNavigation")}
     >
-      <Button
-        variant="ghost-muted"
-        size="icon"
-        selected={homeActive}
-        title={t("navigation:navigationRail.projectsAndChats")}
-        aria-label={t("navigation:navigationRail.projectsAndChats")}
-        aria-pressed={homeActive}
+      <RailButton
+        label={t("navigation:navigationRail.projectsAndChats")}
+        icon={MessagesSquare}
+        active={homeActive}
         onClick={onHome}
-      >
-        <Home size={21} aria-hidden="true" />
-      </Button>
-      <Button
-        variant="ghost-muted"
-        size="icon"
-        title={t("navigation:navigationRail.scheduledTasks")}
-        aria-label={t("navigation:navigationRail.scheduledTasks")}
-        selected={schedulesActive}
-        aria-pressed={schedulesActive}
-        disabled={!onSchedules}
+      />
+      <RailButton
+        label={t("navigation:navigationRail.scheduledTasks")}
+        icon={Clock}
+        active={schedulesActive}
         onClick={onSchedules}
-      >
-        <Clock size={20} aria-hidden="true" />
-      </Button>
-      <Button
-        variant="ghost-muted"
-        size="icon"
-        title={t("navigation:navigationRail.compute")}
-        aria-label={t("navigation:navigationRail.compute")}
-        selected={computeActive}
-        aria-pressed={computeActive}
-        disabled={!onCompute}
+      />
+      <RailButton
+        label={t("navigation:navigationRail.compute")}
+        icon={Cpu}
+        active={computeActive}
         onClick={onCompute}
-      >
-        <Cpu size={20} aria-hidden="true" />
-      </Button>
-      <Button
-        variant="ghost-muted"
-        size="icon"
-        title={t("navigation:navigationRail.plugins")}
-        aria-label={t("navigation:navigationRail.plugins")}
-        selected={pluginsActive}
-        aria-pressed={pluginsActive}
-        disabled={!onPlugins}
+      />
+      <RailButton
+        label={t("navigation:navigationRail.plugins")}
+        icon={Blocks}
+        active={pluginsActive}
         onClick={onPlugins}
-      >
-        <Blocks size={20} aria-hidden="true" />
-      </Button>
+      />
       <div className="flex-1" />
       <NavigationQuota model={model} library={library} conversation={conversation} />
       <div className="relative">
-        <Button
-          variant="ghost-muted"
-          size="icon"
-          title={
+        <RailButton
+          label={
             updateReady
               ? t("navigation:navigationRail.settingsUpdateReadyToInstall")
               : t("navigation:navigationRail.settingsModelsAndAuthentication")
           }
-          aria-label={
-            updateReady
-              ? t("navigation:navigationRail.settingsUpdateReadyToInstall")
-              : t("navigation:navigationRail.settingsModelsAndAuthentication")
-          }
-          selected={settingsActive}
-          aria-pressed={settingsActive}
+          icon={Settings}
+          active={settingsActive}
           onClick={() => onSettings(updateReady ? "about" : undefined)}
-        >
-          <Settings size={21} aria-hidden="true" />
-        </Button>
+        />
         {updateReady && (
           <span
             aria-hidden="true"
@@ -122,5 +91,34 @@ export function NavigationRail({
         )}
       </div>
     </nav>
+  );
+}
+
+/** Icon-only destinations name themselves immediately instead of waiting for a native title. */
+function RailButton({
+  label,
+  icon: Icon,
+  active,
+  onClick,
+}: {
+  label: string;
+  icon: LucideIcon;
+  active: boolean;
+  onClick?: () => void;
+}) {
+  return (
+    <Tooltip content={label} side="right">
+      <Button
+        variant="ghost-muted"
+        size="icon"
+        aria-label={label}
+        selected={active}
+        aria-pressed={active}
+        disabled={!onClick && !active}
+        onClick={onClick}
+      >
+        <Icon size={19} aria-hidden="true" />
+      </Button>
+    </Tooltip>
   );
 }

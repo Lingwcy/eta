@@ -70,7 +70,7 @@ export function Select<T extends string>({
                 ? "max-h-[min(240px,var(--available-height))] w-max min-w-40 max-w-[calc(100vw-32px)]"
                 : "max-h-[min(360px,var(--available-height))] min-w-(--anchor-width)",
               variant === "menu"
-                ? "min-w-40 rounded-[10px] border border-contrast/12 bg-panel/95 text-xs font-normal text-heading shadow-[0_6px_20px_#00000018,0_0_0_1px_#00000004] backdrop-blur-xl select-none"
+                ? "min-w-40 rounded-[10px] border border-contrast/12 bg-raised/95 text-xs font-normal text-heading shadow-popup backdrop-blur-xl select-none"
                 : "rounded-xl border border-border bg-surface shadow-lg",
             )}
           >
@@ -87,7 +87,7 @@ export function Select<T extends string>({
                   className={
                     variant === "menu"
                       ? "flex h-[26px] cursor-default items-center gap-1.5 rounded-[5px] px-2 outline-none data-highlighted:bg-menu-selected data-highlighted:text-white"
-                      : "flex cursor-pointer items-center gap-2 rounded-md px-2 py-2 text-sm text-strong outline-none data-highlighted:bg-surface-subtle"
+                      : "flex cursor-pointer items-center gap-2 rounded-md px-2 py-2 text-sm text-strong outline-none data-highlighted:bg-contrast/7"
                   }
                 >
                   <BaseSelect.ItemIndicator

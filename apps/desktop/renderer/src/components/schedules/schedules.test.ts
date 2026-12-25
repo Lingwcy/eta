@@ -1178,10 +1178,7 @@ test("project thread markers follow actual schedule creation and deletion and th
     });
   }
   await act(async () => root.render(createElement(ToastProvider, null, createElement(Sidebar))));
-  const projectButton = [...document.querySelectorAll<HTMLButtonElement>("button")].find(
-    (item) => item.title === `${workspace.cwd}-root`,
-  )!;
-  await act(async () => projectButton.click());
+  // The open chat's project is already expanded.
   await expect.poll(() => document.querySelector('[aria-label="使用 worktree"]')).not.toBeNull();
   expect(document.querySelector('[aria-label="有定时任务"]')).toBeNull();
   let scheduleId: string | undefined;
@@ -1325,7 +1322,8 @@ test("the bell shows cross-project input priority and opening a row preserves th
   await act(async () =>
     document.querySelector<HTMLButtonElement>('[aria-label="最近聊天"]')!.click(),
   );
-  expect(rows()).toEqual([]);
+  // Back in the project list, only the open chat's project is expanded.
+  expect(rows().map((row) => row.title)).toEqual(["First visited"]);
   await act(async () => root.unmount());
   recents = new ThreadRecents({
     getItem: (key) => saved.get(key) ?? null,

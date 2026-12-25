@@ -19,6 +19,9 @@ import { RecoveryNotice } from "@/components/chat/recovery-notice";
 import { ToastNotice, ToastScope } from "@/components/ui/toast";
 import { ThreadLoading } from "@/components/chat/thread-loading";
 import { SkillPicker } from "@/components/input/skill-picker";
+import { cn } from "@/lib/utils";
+import { SeasonLedge, SeasonSky } from "@/components/season/season-scene";
+import { resolveSeason } from "@/components/season/season";
 import { ApprovalNotice } from "@/components/chat/approval-notice";
 
 export function ConversationPanel({
@@ -82,6 +85,7 @@ export function ConversationPanel({
     () => ({ threadId: tab.threadId ?? undefined, controller: schedules }),
     [schedules, tab.threadId],
   );
+  const season = resolveSeason(desktop.library?.settings.seasonalTheme, desktop.library !== null);
   const child = view.transcript.snapshot?.subagents?.find(
     (child) => child.path === selectedSubagent,
   );
@@ -124,9 +128,10 @@ export function ConversationPanel({
             );
           })}
       <div className={child ? "hidden" : "contents"}>
+        {season && <SeasonSky season={season} calm={!view.welcome} active={active && !child} />}
         <ScheduleMessages value={scheduleMessages}>
           <ChatTranscript
-            key={tab.threadId ?? tab.id}
+            key={view.viewKey}
             {...view.transcript}
             origins={origins}
             active={active && !child}
@@ -150,9 +155,13 @@ export function ConversationPanel({
             />
           </ChatTranscript>
         </ScheduleMessages>
-        <div className="w-full shrink-0 px-5 pb-4 min-[901px]:px-8">
-          <div className="mx-auto w-full max-w-[960px]">
+        <div className="w-full shrink-0 px-4 pb-4 min-[901px]:px-8">
+          <div className="mx-auto w-full max-w-[794px]">
             <ScheduleRunNotice threadId={tab.threadId} controller={schedules} />
+            {/* An approval needs an undistracted look. */}
+            {season && !view.approval.requests.length && (
+              <SeasonLedge season={season} calm={!view.welcome} cheering={running} />
+            )}
             {view.composerContext && <ComposerContext {...view.composerContext} />}
             <ApprovalNotice {...view.approval} />
             {/* Thread binding can precede admission; keep the submitting composer's draft alive. */}
@@ -183,6 +192,14 @@ export function ConversationPanel({
             />
           </div>
         </div>
+        {/* A new chat starts at the composer; the first message lets it settle at the bottom. */}
+        <div
+          aria-hidden="true"
+          className={cn(
+            "min-h-0 shrink basis-0 transition-[flex-grow] duration-(--eta-duration-panel) ease-(--eta-ease-out) motion-reduce:transition-none",
+            view.welcome ? "grow-[1.1]" : "grow-0",
+          )}
+        />
       </div>
     </ToastScope>
   );

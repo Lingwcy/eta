@@ -156,7 +156,14 @@ export function useDesktopShell() {
   const [overlay, setOverlay] = useState(false);
   const [threadOverlay, setThreadOverlay] = useState(false);
   const toggleSidebar = useCallback(() => setCollapsed((value) => !value), []);
-  const runShortcut = useDesktopShortcuts(navigation.tabs, toggleSidebar, toggleInspector);
+  const [searchOpen, setSearchOpen] = useState(false);
+  const openSearch = useCallback(() => setSearchOpen(true), []);
+  const runShortcut = useDesktopShortcuts(
+    navigation.tabs,
+    toggleSidebar,
+    toggleInspector,
+    openSearch,
+  );
   const browser = useBrowserPages(navigation.tabs, navigation.state, runShortcut);
   const { items, savePreview, threadPreviews } = useTabPresentations(
     navigation,
@@ -266,7 +273,10 @@ export function useDesktopShell() {
       },
     },
     collapsed,
-    overlay: overlay || threadOverlay,
+    // Native web pages paint above the DOM, so search hides them like any other overlay.
+    overlay: overlay || threadOverlay || searchOpen,
+    searchOpen,
+    setSearchOpen,
     version,
     toggleSidebar,
     setOverlay,

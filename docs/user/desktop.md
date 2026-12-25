@@ -12,6 +12,8 @@ Use **Settings → Application → Appearance → 语言 / Language** to choose 
 
 In **Settings → Appearance → Visual mode**, choose **System**, **Light**, or **Dark**. System is the default; an explicit light or dark choice stays fixed when the system appearance changes. Saving applies to all Eta windows and survives a restart. You can return to System at any time. This is a local desktop preference and does not change remote Bot settings.
 
+Chats carry a small touch of the season, such as falling snow and a snowman on the message box in winter. The snow only falls in a new chat; what sits on the message box stays with the conversation, and is worth a click or two. The season follows your date and time zone; use **Settings → Appearance → Seasonal scene** to keep one season or turn it off.
+
 ## Use Magpie routing
 
 Set Eta up on Magpie’s Agents page — connect it and choose the models and routing groups it may see — then fully quit and reopen Eta. Magpie reaches Eta through its Eta agent plugin, which Magpie installs separately from Eta. The model picker adds a **Magpie** group with the models and routing groups Magpie makes available to Eta. Select an entry to use it; no additional address or key setup is needed in Eta. Your existing model sources and current selection stay unchanged.
@@ -30,7 +32,7 @@ These are provider-reported readings for accounts signed in on this computer, no
 
 Keep reference pages alongside your chats: open a web tab with **Cmd/Ctrl+T**, then enter a URL or search in its address bar.
 
-**New chat (新聊天)** inherits the current chat's workspace and reuses an unsent chat for that workspace when available, preserving its draft. From web or settings tabs, it uses the most recent chat context. Switching tabs preserves each chat's draft; closing a chat tab keeps its history and lets an admitted task continue. Use **Cmd/Ctrl+W** to close a tab and **Cmd/Ctrl+Shift+T** to reopen it.
+**New chat (新聊天)** inherits the current chat's workspace and reuses an unsent chat for that workspace when available, preserving its draft. From web or settings tabs, it uses the most recent chat context. Switching tabs preserves each chat's draft; closing a chat tab keeps its history and lets an admitted task continue. To start a chat in a specific project, hover over its row in the sidebar and use **+**. Press **Cmd+K** (Ctrl+K on Windows) from any tab to search chats. Use **Cmd/Ctrl+W** to close a tab and **Cmd/Ctrl+Shift+T** to reopen it.
 
 You can send a message while **Choose a project** is shown. Eta creates a separate temporary workspace for that chat and keeps its files across restarts until the chat is permanently deleted. Before the first message, hover over the project name to change it, or use its clear action or **Work without a project** in the project menu. Clearing the project preserves your draft and attachments. New chats from a chat without a project also start without one.
 
@@ -45,6 +47,8 @@ Back up the entire session directory, not just the main JSONL transcript. Subage
 ## Add instructions while Eta is working
 
 Keep typing while a reply or tool is running. The existing stop action becomes send again when you enter a new message. **Enter** or send adds a steering message at the next safe boundary, after the current request and tool round finish. **Cmd+Enter** sends a follow-up that waits until the current work and all steering messages finish. **Shift+Enter** still inserts a newline. Neither mode cancels an active request, tool, or approval wait; steering messages take priority even over earlier follow-ups.
+
+While Eta works through a run of thinking and tool calls, the chat keeps the latest steps on screen and folds earlier ones into a summary row. Once the reply continues, a longer run folds down to that row; click it to see every step. Running work, approval waits, scheduled tasks, screenshots and steps you have opened stay visible.
 
 Your message appears in the conversation immediately using the existing message style, and becomes the same saved message when it takes effect. Stopping cancels current work and pending messages; unexecuted messages are not silently sent again.
 

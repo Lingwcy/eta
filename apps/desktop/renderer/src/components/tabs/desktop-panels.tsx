@@ -49,9 +49,9 @@ export function DesktopPanels({ shell }: { shell: DesktopShell }) {
                 "min-h-0 flex-1 flex-col",
                 active ? "flex" : "hidden",
                 tab.kind === "browser" &&
-                  "ml-[7px] mb-[3.5px] overflow-hidden bg-surface transition-[margin-right,border-radius] duration-180 ease-out motion-reduce:transition-none",
+                  "ml-1.5 mb-1.5 overflow-hidden border border-contrast/6 bg-surface transition-[margin-right,border-radius] duration-180 ease-out motion-reduce:transition-none",
                 tab.kind === "browser" &&
-                  (shell.inspectorOpen ? "rounded-l-xl" : "mr-[3.5px] rounded-xl"),
+                  (shell.inspectorOpen ? "rounded-l-xl" : "mr-1.5 rounded-xl"),
               )}
             >
               {tab.kind === "browser" ? (
@@ -129,7 +129,6 @@ function ConversationWorkspace({ shell }: { shell: DesktopShell }) {
   return (
     <div className={cn("min-h-0 flex-1", conversation ? "flex" : "hidden")}>
       <DesktopLayout
-        collapsed={collapsed}
         inspectorOpen={shell.inspectorOpen}
         sidebar={
           <DesktopSidebar
@@ -148,7 +147,9 @@ function ConversationWorkspace({ shell }: { shell: DesktopShell }) {
             busy={desktop.busy}
             collapsed={collapsed}
             onExpand={shell.expandSidebar}
-            onNew={() => tabs.newConversation()}
+            searchOpen={shell.searchOpen}
+            onSearch={shell.setSearchOpen}
+            onNew={(workspaceId) => tabs.newConversation(workspaceId)}
             onChoose={shell.chooseProject}
             onCompute={() => tabs.openCompute()}
             onPlugins={() => tabs.openPlugins()}
@@ -166,7 +167,10 @@ function ConversationWorkspace({ shell }: { shell: DesktopShell }) {
               id={`panel-${tab.id}`}
               role="tabpanel"
               aria-labelledby={`tab-${tab.id}`}
-              className={cn("min-h-0 flex-1 flex-col", active.id === tab.id ? "flex" : "hidden")}
+              className={cn(
+                "relative isolate min-h-0 flex-1 flex-col",
+                active.id === tab.id ? "flex" : "hidden",
+              )}
             >
               <FileDiffActions
                 threadId={tab.threadId ?? undefined}

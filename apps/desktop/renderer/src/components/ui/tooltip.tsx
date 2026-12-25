@@ -1,14 +1,22 @@
 import { Tooltip as BaseTooltip } from "@base-ui/react/tooltip";
 import type { ReactElement, ReactNode } from "react";
 
-export function Tooltip({ children, content }: { children: ReactElement; content: ReactNode }) {
+export function Tooltip({
+  children,
+  content,
+  side = "top",
+}: {
+  children: ReactElement;
+  content: ReactNode;
+  side?: "top" | "right" | "bottom";
+}) {
   return (
     <BaseTooltip.Provider>
       <BaseTooltip.Root>
         <BaseTooltip.Trigger render={children} />
         <BaseTooltip.Portal>
-          <BaseTooltip.Positioner side="top" sideOffset={6} className="z-50">
-            <BaseTooltip.Popup className="rounded-xl bg-solid px-3 py-2 text-xs text-on-solid shadow-lg transition-opacity duration-150 data-starting-style:opacity-0 data-ending-style:opacity-0 motion-reduce:transition-none">
+          <BaseTooltip.Positioner side={side} sideOffset={6} className="z-50">
+            <BaseTooltip.Popup className="rounded-lg bg-solid px-2.5 py-1.5 text-xs text-on-solid shadow-popup transition-opacity duration-150 data-starting-style:opacity-0 data-ending-style:opacity-0 motion-reduce:transition-none">
               {content}
             </BaseTooltip.Popup>
           </BaseTooltip.Positioner>

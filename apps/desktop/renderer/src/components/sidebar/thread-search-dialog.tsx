@@ -10,23 +10,35 @@ const ThreadSearchContent = lazy(() =>
   import("./thread-search-content").then((module) => ({ default: module.ThreadSearchContent })),
 );
 
-export function ThreadSearchDialog(props: SearchDialogProps) {
+/** Pass `open` to control it from elsewhere; otherwise it brings its own trigger. */
+export function ThreadSearchDialog({
+  open: controlled,
+  onOpenChange,
+  ...props
+}: SearchDialogProps & { open?: boolean; onOpenChange?: (open: boolean) => void }) {
   useTranslation();
-  const [open, setOpen] = useState(false);
+  const [internal, setInternal] = useState(false);
+  const open = controlled ?? internal;
+  const setOpen = (next: boolean) => {
+    setInternal(next);
+    onOpenChange?.(next);
+  };
   return (
     <Dialog open={open} onOpenChange={setOpen}>
-      <DialogTrigger
-        render={
-          <Button
-            variant="ghost-muted"
-            size="icon-xs"
-            title={t("navigation:threadSearchDialog.searchChats")}
-            aria-label={t("navigation:threadSearchDialog.searchChats")}
-          />
-        }
-      >
-        <Search size={16} aria-hidden="true" />
-      </DialogTrigger>
+      {controlled === undefined && (
+        <DialogTrigger
+          render={
+            <Button
+              variant="ghost-muted"
+              size="icon-xs"
+              title={t("navigation:threadSearchDialog.searchChats")}
+              aria-label={t("navigation:threadSearchDialog.searchChats")}
+            />
+          }
+        >
+          <Search size={16} aria-hidden="true" />
+        </DialogTrigger>
+      )}
       {open && (
         <Suspense
           fallback={

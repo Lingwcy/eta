@@ -21,6 +21,7 @@ afterEach(async () => {
   document.body.replaceChildren();
   localStorage.clear();
   vi.unstubAllGlobals();
+  vi.restoreAllMocks();
   if (animations) Object.defineProperty(HTMLElement.prototype, "getAnimations", animations);
   else Reflect.deleteProperty(HTMLElement.prototype, "getAnimations");
 });
@@ -234,7 +235,8 @@ test.each([false, true])(
       await send(false, click);
       expect(bridge.createThread).toHaveBeenCalledOnce();
       expect(bridge.submit).toHaveBeenCalledOnce();
-      expect(input().value).toBe("First request");
+      expect(input().value).toBe("");
+      expect(input().readOnly).toBe(true);
       await act(async () =>
         admitted[0]!.resolve({ operationId: "root", kind: "run", startedAt: 1 }),
       );
@@ -260,6 +262,70 @@ test.each([false, true])(
         expect(input().value).toBe("");
         expect(input().disabled).toBe(false);
       }
+    } finally {
+      await act(async () => {
+        for (const gate of admitted)
+          gate.resolve({ operationId: "cleanup", kind: "run", startedAt: 1 });
+      });
+    }
+  },
+);
+
+test.each(["placement", "run"])(
+  "the first message and its waiting indicator stay mounted when the %s is observed first",
+  async (first) => {
+    // Virtual rows need a viewport size to mount.
+    vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockImplementation(function (
+      this: HTMLElement,
+    ) {
+      return this.hasAttribute("data-index") ? 80 : 800;
+    });
+    for (const property of ["offsetWidth", "clientHeight", "scrollHeight"] as const)
+      vi.spyOn(HTMLElement.prototype, property, "get").mockReturnValue(800);
+    const { admitted, bridge, session, publish } = await setup();
+    const running = session.snapshot.operation!;
+    session.snapshot = { ...session.snapshot, operation: null };
+    const bubble = () => document.querySelector("[data-chat-turn] article");
+    const waiting = () =>
+      [...document.querySelectorAll('[role="status"]')].find((element) =>
+        element.textContent?.includes(i18n.t("chat:useThinkingStatus.waitingForTheFirstResponse")),
+      );
+    try {
+      await type("First request");
+      await send();
+      const sentBubble = bubble();
+      const sentWaiting = waiting();
+      expect(sentBubble?.textContent).toBe("First request");
+      expect(sentWaiting).toBeDefined();
+      // Creating and binding the thread must not rebuild the view.
+      expect(bridge.submit).toHaveBeenCalledOnce();
+      const requestId = bridge.submit.mock.calls[0]![3];
+      await act(async () =>
+        admitted[0]!.resolve({ operationId: "root", kind: "run", startedAt: 1 }),
+      );
+      expect(waiting()).toBe(sentWaiting);
+      const { streamingMessage: _, ...pending } = running;
+      const placement: Partial<SessionResponse["snapshot"]> = {
+        transcript: [
+          {
+            id: "placed",
+            requestId,
+            type: "message",
+            message: { role: "user", content: "First request", timestamp: 1 },
+          },
+        ],
+      };
+      const run = { operation: pending };
+      for (const change of first === "run" ? [run, placement] : [placement, run]) {
+        session.snapshot = { ...session.snapshot, ...change };
+        await act(async () => publish());
+        expect(waiting()).toBe(sentWaiting);
+        expect(bubble()).toBe(sentBubble);
+      }
+      session.snapshot = { ...session.snapshot, operation: running };
+      await act(async () => publish());
+      expect(waiting()).toBeUndefined();
+      expect(bubble()).toBe(sentBubble);
     } finally {
       await act(async () => {
         for (const gate of admitted)

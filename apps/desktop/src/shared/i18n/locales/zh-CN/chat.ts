@@ -237,6 +237,8 @@ export default {
   "toolItem.generating": "准备执行 {{toolName}}",
   "toolItem.pending": "等待执行 {{toolName}}",
   "toolItem.noResultRecorded": "{{toolName}} · 无结果记录",
+  "activity.steps_other": "{{count}} 个步骤",
+  "activity.failed_other": "{{count}} 个失败",
   "toolItem.details": "{{value1}} {{toolName}} 详情",
   "threadActions.addScheduledTask": "添加定时任务",
   "threadActions.rename": "重命名",

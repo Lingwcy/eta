@@ -1,0 +1,526 @@
+/* Decoration only: behind the text, never in the way of a pointer. */
+.eta-season {
+  pointer-events: none;
+  user-select: none;
+  /* Whole numbers only: a fractional pixel would blur the art. */
+  --season-pixel: 3px;
+  --season-ink: light-dark(#3b4250, #23262d);
+  --season-wood: light-dark(#8a6a50, #9a7a5f);
+}
+.eta-season-ledge[data-calm="true"] {
+  --season-pixel: 2px;
+}
+.eta-season[data-season="winter"] {
+  --season-main: light-dark(#d9e6f5, #dbe3ee);
+  --season-shade: light-dark(#b5cbe4, #9fadc0);
+  --season-accent: light-dark(#d95f5f, #cf6464);
+  --season-warm: #ef9a4a;
+  --season-hat: light-dark(#3b4250, #565f70);
+  --season-particle: light-dark(#a9c2e0, #dfe8f5);
+  --season-fur: light-dark(#f4f7fb, #eef2f7);
+}
+.eta-season[data-season="spring"] {
+  --season-main: light-dark(#8fc77c, #79a96a);
+  --season-shade: light-dark(#6fae62, #5d8a54);
+  --season-accent: light-dark(#f2a0b8, #e39ab0);
+  --season-warm: light-dark(#f5c451, #e6bd5c);
+  --season-fur: light-dark(#e9e0d8, #ddd3ca);
+  --season-particle: light-dark(#f3a9c0, #e8a8bc);
+}
+.eta-season[data-season="summer"] {
+  --season-main: light-dark(#7cc36a, #74b265);
+  --season-shade: light-dark(#5ba552, #55904d);
+  --season-warm: light-dark(#d8efc0, #c9e2b0);
+  --season-fur: light-dark(#ffffff, #f0f3ea);
+  --season-accent: light-dark(#f0907a, #e58d79);
+  --season-particle: light-dark(#eeb22f, #ffe08a);
+}
+.eta-season[data-season="autumn"] {
+  --season-main: light-dark(#e08a3c, #d08444);
+  --season-shade: light-dark(#b8602f, #a75c35);
+  --season-accent: light-dark(#d5523b, #c65b47);
+  --season-warm: light-dark(#eeb546, #dcaa4c);
+  --season-fur: light-dark(#ecd3b4, #dcc3a5);
+  --season-particle: light-dark(#df8a43, #d18a50);
+}
+
+.eta-season-sky {
+  position: absolute;
+  inset: 0;
+  /* Behind every text and card; the panel isolates it from the shell. */
+  z-index: -1;
+  overflow: hidden;
+  container-type: size;
+  transition: opacity 700ms linear;
+}
+.eta-season-sky[data-calm="true"] {
+  opacity: 0;
+}
+.eta-season-particle[data-popped] {
+  visibility: hidden;
+}
+/*
+ * The art is pixelated but its motion is not: stepping between positions reads as dropped frames.
+ * Both animations share one long loop, since every loop that ends wakes the main thread.
+ */
+.eta-season-particle {
+  position: absolute;
+  top: 0;
+  animation:
+    eta-season-fall var(--eta-season-duration) linear var(--eta-season-delay) infinite,
+    eta-season-sway var(--eta-season-duration) ease-in-out var(--eta-season-delay) infinite;
+}
+.eta-season-particle > i {
+  display: block;
+  width: 3px;
+  height: 3px;
+  background: var(--season-particle);
+  opacity: 0.55;
+}
+/* Neighbouring pixels are shadows, so a shape stays one element. */
+[data-season="winter"] .eta-season-particle:nth-child(3n) > i {
+  opacity: 0.9;
+  box-shadow:
+    3px 0 var(--season-particle),
+    -3px 0 var(--season-particle),
+    0 3px var(--season-particle),
+    0 -3px var(--season-particle);
+}
+[data-season="winter"] .eta-season-particle:nth-child(3n + 1) > i {
+  opacity: 0.75;
+  box-shadow:
+    3px 0 var(--season-particle),
+    0 3px var(--season-particle),
+    3px 3px var(--season-particle);
+}
+[data-season="spring"] .eta-season-particle > i {
+  opacity: 0.8;
+  box-shadow:
+    3px 0 var(--season-particle),
+    3px 3px var(--season-accent);
+}
+[data-season="autumn"] .eta-season-particle > i {
+  opacity: 0.85;
+  box-shadow:
+    3px 0 var(--season-particle),
+    0 3px var(--season-main),
+    3px 3px var(--season-main),
+    6px 3px var(--season-main),
+    3px 6px var(--season-shade),
+    6px 6px var(--season-shade);
+}
+[data-season="autumn"] .eta-season-particle:nth-child(3n) > i {
+  filter: hue-rotate(-22deg);
+}
+[data-season="autumn"] .eta-season-particle:nth-child(3n + 1) > i {
+  filter: hue-rotate(14deg);
+}
+/* Fireflies wander where they are instead of falling. */
+[data-season="summer"] .eta-season-particle {
+  top: var(--eta-season-y);
+  animation: eta-season-wander var(--eta-season-duration) ease-in-out var(--eta-season-delay)
+    infinite;
+}
+[data-season="summer"] .eta-season-particle > i {
+  --season-halo: color-mix(in srgb, var(--season-particle) 38%, transparent);
+  opacity: 1;
+  box-shadow:
+    3px 0 var(--season-halo),
+    -3px 0 var(--season-halo),
+    0 3px var(--season-halo),
+    0 -3px var(--season-halo);
+}
+.eta-season-sky[data-paused="true"] .eta-season-particle {
+  animation-play-state: paused;
+}
+
+.eta-season-ledge {
+  position: relative;
+  height: 0;
+  /* Above the transcript's edge fade, which would otherwise darken the ground. */
+  z-index: 11;
+}
+.eta-season-ledge svg {
+  display: block;
+}
+/* Only the art itself takes a click; the space around it still belongs to the chat. */
+.eta-season-ground,
+.eta-season-companion {
+  pointer-events: auto;
+  cursor: pointer;
+}
+.eta-season-companion {
+  position: absolute;
+  right: calc(14 * var(--season-pixel));
+  overflow: visible;
+  transform-origin: bottom center;
+}
+.eta-season-pixel {
+  transition:
+    transform 520ms ease-out var(--eta-season-wait),
+    opacity 120ms ease-out var(--eta-season-wait);
+}
+@starting-style {
+  .eta-season-pixel {
+    transform: translate(var(--eta-season-from-x), var(--eta-season-from-y));
+    opacity: 0;
+  }
+}
+
+/* A trick always runs on the figure itself, even if only its pixels move, to mark its end. */
+.eta-season-companion[data-trick] {
+  animation: eta-season-hold 720ms linear 1;
+}
+[data-trick="scatter"] > .eta-season-pixel {
+  animation: eta-season-scatter 720ms ease-out 1;
+}
+.eta-season-companion[data-trick="collapse"] {
+  animation-duration: 2200ms;
+}
+[data-trick="collapse"] > .eta-season-pixel {
+  animation: eta-season-collapse 2200ms ease-in-out 1;
+}
+.eta-season-companion[data-trick="tip"] {
+  animation-duration: 1000ms;
+}
+[data-trick="tip"] > .eta-season-head {
+  animation: eta-season-tip 1000ms ease-in-out 1;
+}
+.eta-season-companion[data-trick="ears"] {
+  animation-duration: 900ms;
+}
+[data-trick="ears"] > .eta-season-head {
+  animation: eta-season-ears 900ms ease-out 1;
+}
+.eta-season-companion[data-trick="shake"] {
+  animation: eta-season-shake 560ms steps(1) 1;
+}
+.eta-season-companion[data-trick="hop"] {
+  animation: eta-season-hop 1100ms ease-in-out 1;
+}
+.eta-season-companion[data-trick="leap"] {
+  animation: eta-season-leap 900ms linear 1;
+}
+.eta-season-companion[data-trick="roll"] {
+  transform-origin: center;
+  animation: eta-season-roll 1600ms steps(1) 1;
+}
+.eta-season-companion[data-trick="tongue"] {
+  animation-duration: 900ms;
+}
+.eta-season-tongue {
+  fill: var(--season-accent);
+  transform-box: fill-box;
+  transform-origin: right;
+  animation: eta-season-tongue 900ms ease-in-out both;
+}
+.eta-season-prey {
+  fill: var(--season-particle);
+  animation: eta-season-prey 900ms ease-in-out both;
+}
+
+/* The visitor climbs out from behind the patch, so whatever is below ground stays cut off. */
+.eta-season-burrow {
+  position: absolute;
+  bottom: 0;
+  left: calc(24 * var(--season-pixel));
+  overflow: hidden;
+  padding-top: calc(3 * var(--season-pixel));
+}
+/* Snow and leaves are tall enough to hide a small visitor, so it stands on them. */
+[data-season="winter"] .eta-season-burrow {
+  bottom: calc(5 * var(--season-pixel));
+}
+[data-season="autumn"] .eta-season-burrow {
+  bottom: calc(2 * var(--season-pixel));
+}
+.eta-season-visitor {
+  padding-bottom: calc(3 * var(--season-pixel));
+  animation: eta-season-visit 2800ms linear both;
+}
+.eta-season-ground > svg {
+  position: relative;
+}
+
+.eta-season-burst {
+  position: absolute;
+  animation: eta-season-hold 760ms linear both;
+}
+.eta-season-burst > i {
+  position: absolute;
+  width: var(--season-pixel);
+  height: var(--season-pixel);
+  animation: eta-season-burst 760ms ease-out both;
+}
+
+@keyframes eta-season-fall {
+  from {
+    transform: translate3d(0, -12px, 0);
+  }
+  to {
+    transform: translate3d(0, 103cqh, 0);
+  }
+}
+@keyframes eta-season-sway {
+  0%,
+  100% {
+    translate: 0;
+  }
+  18% {
+    translate: calc(var(--eta-season-sway) * 2);
+  }
+  40% {
+    translate: calc(var(--eta-season-sway) * -1);
+  }
+  62% {
+    translate: calc(var(--eta-season-sway) * 3);
+  }
+  82% {
+    translate: calc(var(--eta-season-sway) * 0.5);
+  }
+}
+@keyframes eta-season-wander {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0);
+    opacity: 0.1;
+  }
+  15% {
+    opacity: 1;
+  }
+  30% {
+    transform: translate3d(42px, -30px, 0);
+    opacity: 0.15;
+  }
+  50% {
+    transform: translate3d(12px, -57px, 0);
+    opacity: 0.95;
+  }
+  65% {
+    opacity: 0.1;
+  }
+  80% {
+    transform: translate3d(-27px, -18px, 0);
+    opacity: 1;
+  }
+}
+@keyframes eta-season-scatter {
+  0%,
+  100% {
+    transform: none;
+  }
+  35%,
+  50% {
+    transform: translate(var(--eta-season-out-x), var(--eta-season-out-y));
+  }
+}
+
+@keyframes eta-season-hold {
+  to {
+    translate: 0 0;
+  }
+}
+@keyframes eta-season-collapse {
+  0%,
+  100% {
+    transform: none;
+    opacity: 1;
+  }
+  22%,
+  45% {
+    transform: translate(var(--eta-season-out-x), var(--eta-season-ground));
+    opacity: 1;
+  }
+  55% {
+    transform: translate(var(--eta-season-out-x), var(--eta-season-ground));
+    opacity: 0;
+  }
+  56% {
+    transform: translate(var(--eta-season-from-x), var(--eta-season-from-y));
+    opacity: 0;
+  }
+  70% {
+    opacity: 1;
+  }
+}
+@keyframes eta-season-tip {
+  0%,
+  100% {
+    transform: none;
+  }
+  35%,
+  60% {
+    transform: translate(2px, -6px);
+  }
+}
+@keyframes eta-season-ears {
+  0%,
+  40%,
+  100% {
+    transform: none;
+  }
+  20%,
+  60%,
+  75% {
+    transform: translateY(3px);
+  }
+}
+@keyframes eta-season-shake {
+  0%,
+  40%,
+  80% {
+    transform: translateX(calc(var(--season-pixel) * -1));
+  }
+  20%,
+  60% {
+    transform: translateX(var(--season-pixel));
+  }
+  100% {
+    transform: none;
+  }
+}
+@keyframes eta-season-hop {
+  0%,
+  50%,
+  100% {
+    transform: none;
+  }
+  25% {
+    transform: translate(calc(var(--season-pixel) * -2), calc(var(--season-pixel) * -5));
+  }
+  75% {
+    transform: translate(calc(var(--season-pixel) * 2), calc(var(--season-pixel) * -7));
+  }
+}
+@keyframes eta-season-leap {
+  0%,
+  100% {
+    transform: none;
+  }
+  15%,
+  88% {
+    transform: scaleY(0.75);
+  }
+  50% {
+    transform: translateY(calc(var(--season-pixel) * -14)) scaleY(1.08);
+  }
+}
+/* Quarter turns only, lifted while it stands on end: other angles would blur the pixels. */
+@keyframes eta-season-roll {
+  0%,
+  100% {
+    transform: none;
+  }
+  12% {
+    transform: translate(calc(var(--season-pixel) * -6), calc(var(--season-pixel) * -4))
+      rotate(-90deg);
+  }
+  22% {
+    transform: translate(calc(var(--season-pixel) * -12), calc(var(--season-pixel) * 0))
+      rotate(-180deg);
+  }
+  32% {
+    transform: translate(calc(var(--season-pixel) * -18), calc(var(--season-pixel) * -4))
+      rotate(-270deg);
+  }
+  42% {
+    transform: translate(calc(var(--season-pixel) * -24), calc(var(--season-pixel) * 0))
+      rotate(-360deg);
+  }
+  60% {
+    transform: translate(calc(var(--season-pixel) * -18), calc(var(--season-pixel) * -4))
+      rotate(-270deg);
+  }
+  70% {
+    transform: translate(calc(var(--season-pixel) * -12), calc(var(--season-pixel) * 0))
+      rotate(-180deg);
+  }
+  80% {
+    transform: translate(calc(var(--season-pixel) * -6), calc(var(--season-pixel) * -4))
+      rotate(-90deg);
+  }
+  90% {
+    transform: translate(calc(var(--season-pixel) * 0), calc(var(--season-pixel) * 0)) rotate(0deg);
+  }
+}
+@keyframes eta-season-tongue {
+  0%,
+  100% {
+    transform: scaleX(0);
+  }
+  35%,
+  50% {
+    transform: scaleX(1);
+  }
+}
+@keyframes eta-season-prey {
+  0% {
+    transform: translate(-3px, -3px);
+    opacity: 1;
+  }
+  35%,
+  50% {
+    transform: none;
+    opacity: 1;
+  }
+  99% {
+    transform: translateX(13px);
+    opacity: 1;
+  }
+  100% {
+    transform: translateX(13px);
+    opacity: 0;
+  }
+}
+@keyframes eta-season-visit {
+  0%,
+  100% {
+    transform: translateY(100%);
+  }
+  18%,
+  80% {
+    transform: none;
+  }
+}
+@keyframes eta-season-burst {
+  0% {
+    transform: none;
+    opacity: 1;
+  }
+  45% {
+    transform: translate(
+      calc(var(--eta-season-x) * 0.7 * var(--season-pixel)),
+      calc(var(--eta-season-up) * var(--season-pixel))
+    );
+    opacity: 1;
+  }
+  100% {
+    transform: translate(
+      calc(var(--eta-season-x) * var(--season-pixel)),
+      calc(var(--eta-season-down) * var(--season-pixel))
+    );
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .eta-season-sky {
+    display: none;
+  }
+  .eta-season-companion,
+  .eta-season-ground {
+    cursor: default;
+  }
+  .eta-season-pixel {
+    transition: none;
+  }
+  .eta-season-companion[data-trick],
+  [data-trick] > .eta-season-pixel {
+    animation: none;
+  }
+}
+@media (forced-colors: active) {
+  .eta-season {
+    display: none;
+  }
+}

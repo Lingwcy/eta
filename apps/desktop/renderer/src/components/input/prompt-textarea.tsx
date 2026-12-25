@@ -10,6 +10,7 @@ export function PromptTextarea({
   allowFollowUp = false,
   placeholder = "Hi, what do you need today?",
   disabled = false,
+  readOnly = false,
   minRows = 2,
   className,
 }: PromptTextareaProps) {
@@ -37,6 +38,7 @@ export function PromptTextarea({
         rows={minRows}
         value={value}
         disabled={disabled}
+        readOnly={readOnly}
         onChange={(e) => onChange(e.target.value)}
         onKeyDown={handleKeyDown}
         placeholder={placeholder}

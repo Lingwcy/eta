@@ -69,8 +69,8 @@ test("ChatWelcome renders themed Eta logo variants, preserves greeting across re
   expect(darkLogo?.getAttribute("aria-hidden")).toBe("true");
   expect(lightLogo?.getAttribute("class")).toContain("dark:hidden");
   expect(darkLogo?.getAttribute("class")).toContain("dark:block");
-  expect(lightLogo?.querySelector("stop")?.getAttribute("stop-color")).toBe("#b4b8c0");
-  expect(darkLogo?.querySelector("stop")?.getAttribute("stop-color")).toBe("#747a87");
+  expect(lightLogo?.querySelector("stop")?.getAttribute("stop-color")).toBe("#4a4e57");
+  expect(darkLogo?.querySelector("stop")?.getAttribute("stop-color")).toBe("#eceef1");
   expect(lightLogo?.querySelector("rect")).toBeNull();
   expect(darkLogo?.querySelector("rect")).toBeNull();
 

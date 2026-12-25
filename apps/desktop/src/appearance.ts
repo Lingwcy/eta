@@ -2,6 +2,11 @@
 export const agentThinkingVariants = ["wave", "spin", "stars", "infinity"] as const;
 export type AgentThinkingVariant = (typeof agentThinkingVariants)[number];
 
+/** `auto` follows the calendar; a fixed season stays all year. */
+export const seasonalThemes = ["auto", "spring", "summer", "autumn", "winter", "off"] as const;
+export type SeasonalTheme = (typeof seasonalThemes)[number];
+export type Season = Exclude<SeasonalTheme, "auto" | "off">;
+
 /** Persist the preference, never the system's currently resolved appearance. */
 export const themePreferences = ["system", "light", "dark"] as const;
 export type ThemePreference = (typeof themePreferences)[number];
@@ -17,6 +22,6 @@ export function resolveTheme(preference: ThemePreference, systemDark: boolean): 
 }
 
 export const windowThemeColors = {
-  light: { background: "#e9e9e9", foreground: "#262626" },
-  dark: { background: "#191a1c", foreground: "#eceef1" },
+  light: { background: "#eeeef0", foreground: "#26282c" },
+  dark: { background: "#131416", foreground: "#eceef1" },
 } as const;

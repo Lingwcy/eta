@@ -98,7 +98,7 @@ export function ApprovalNotice({
   useTranslation();
   if (!requests.length && !history.length) return null;
   return (
-    <div className="mx-5 -mb-3 rounded-t-[10px] border border-contrast/12 bg-panel/95 pb-3 text-heading shadow-[0_6px_20px_#00000018,0_0_0_1px_#00000004] backdrop-blur-xl min-[701px]:mx-7">
+    <div className="mx-3 -mb-4 rounded-t-2xl border border-contrast/10 bg-surface-subtle pb-4.5 text-heading">
       <div className="max-h-[min(280px,35vh)] overflow-y-auto overscroll-contain">
         {requests.map((request) => {
           const note = reviewNote(request);
@@ -112,10 +112,10 @@ export function ApprovalNotice({
                 <ShieldQuestion
                   size={14}
                   strokeWidth={1.7}
-                  className="shrink-0 text-subtle"
+                  className="shrink-0 text-warning-text-600"
                   aria-hidden="true"
                 />
-                <span className="min-w-0 flex-1 truncate text-xs">
+                <span className="min-w-0 flex-1 truncate text-xs font-medium">
                   {t("chat:approvalNotice.approvalRequested2")}
                   {request.gitMetadata ? t("chat:approvalNotice.gitWrites") : request.tool}
                 </span>
@@ -126,7 +126,7 @@ export function ApprovalNotice({
                 )}
                 <div className="flex min-w-0 flex-wrap items-center justify-end gap-1">
                   <Button
-                    variant="outline"
+                    variant="default"
                     size="compact"
                     disabled={busy}
                     title={t("chat:approvalNotice.approveThisOperationOnly")}
@@ -155,6 +155,14 @@ export function ApprovalNotice({
                   </Button>
                 </div>
               </div>
+              {typeof request.args.command === "string" && (
+                <pre
+                  title={request.args.command}
+                  className="mx-2 my-1.5 line-clamp-3 rounded-md bg-contrast/5 px-2.5 py-1.5 font-mono text-xs/5 break-all whitespace-pre-wrap"
+                >
+                  {request.args.command}
+                </pre>
+              )}
               {note && <p className="mt-0.5 px-2 text-xs break-all text-secondary">{note}</p>}
               {request.reusable && (
                 <p className="mt-0.5 px-2 text-xs text-secondary">

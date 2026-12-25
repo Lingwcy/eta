@@ -14,6 +14,7 @@ test.each([
   { type: "settings", patch: { skillsEnabled: "yes" } },
   { type: "settings", patch: { agentThinkingVariant: "unknown" } },
   { type: "settings", patch: { agentThinkingVariant: null } },
+  { type: "settings", patch: { seasonalTheme: "monsoon" } },
   { type: "move-thread", id: "thread", projectId: "" },
   { type: "move-thread", id: "thread", projectId: { path: "/project" } },
   { type: "delete-thread", id: "" },

@@ -98,7 +98,7 @@ function StatusLabel({ plugin }: { plugin: DesktopPluginInfo }) {
   if (plugin.status === "enabled") {
     return (
       <span className="inline-flex items-center gap-1.5 text-xs text-success-600 dark:text-success-400">
-        <span aria-hidden="true" className="size-1.5 rounded-full bg-success-500" />
+        <span aria-hidden="true" className="size-1.5 rounded-full bg-success-text-500" />
         {t("plugins:detail.statusEnabled")}
       </span>
     );
@@ -106,7 +106,7 @@ function StatusLabel({ plugin }: { plugin: DesktopPluginInfo }) {
   if (plugin.status === "error") {
     return (
       <span className="inline-flex items-center gap-1.5 text-xs text-danger-text-600">
-        <span aria-hidden="true" className="size-1.5 rounded-full bg-danger-500" />
+        <span aria-hidden="true" className="size-1.5 rounded-full bg-danger-text-500" />
         {t("plugins:detail.statusError")}
       </span>
     );
@@ -151,7 +151,7 @@ function SidebarPluginRow({
   return (
     <div
       className={`flex items-center gap-1.5 rounded-md px-2 py-1.5 transition-colors ${
-        selected ? "bg-surface-hover/70 text-heading" : "hover:bg-surface-subtle/60"
+        selected ? "bg-surface-hover/70 text-heading" : "hover:bg-surface-hover/50"
       }`}
     >
       <button
@@ -161,9 +161,7 @@ function SidebarPluginRow({
       >
         <PluginIcon icon={plugin.icon} size="sm" />
         <div className="min-w-0 flex-1">
-          <div className="truncate text-[12.5px] leading-snug font-medium text-heading">
-            {title}
-          </div>
+          <div className="truncate text-[13px]/snug font-medium text-heading">{title}</div>
           <div className="mt-0.5 flex items-center gap-1.5 text-[11px] leading-none text-subtle">
             {plugin.task ? (
               <Spinner size="sm" />
@@ -172,9 +170,9 @@ function SidebarPluginRow({
                 aria-hidden="true"
                 className={`size-1.5 shrink-0 rounded-full ${
                   plugin.status === "enabled"
-                    ? "bg-success-500"
+                    ? "bg-success-text-500"
                     : plugin.status === "error"
-                      ? "bg-danger-500"
+                      ? "bg-danger-text-500"
                       : "bg-subtle/35"
                 }`}
               />
@@ -425,7 +423,6 @@ export function DesktopPlugins({
 
   return (
     <DesktopLayout
-      collapsed={false}
       inspectorOpen={inspectorOpen}
       sidebar={
         <>
@@ -438,10 +435,12 @@ export function DesktopPlugins({
           />
           <aside
             aria-label={t("plugins:sidebar.label")}
-            className="flex w-[212px] shrink-0 flex-col rounded-l-[14px] border-r border-border-soft bg-panel py-2"
+            className="flex w-[var(--sidebar-width)] shrink-0 flex-col py-2"
           >
-            <div className="flex items-center justify-between px-3 py-1">
-              <span className="text-xs font-medium text-subtle">{t("plugins:sidebar.title")}</span>
+            <div className="flex items-center justify-between py-1 pr-3 pl-4">
+              <h1 className="text-[15px] font-semibold text-heading">
+                {t("plugins:sidebar.title")}
+              </h1>
               <Button
                 variant="ghost-muted"
                 size="icon-xs"
@@ -455,7 +454,7 @@ export function DesktopPlugins({
             </div>
 
             <div className="px-2 pb-2">
-              <div className="flex items-center gap-1 rounded-md border border-border-soft bg-surface/80 px-2 focus-within:border-border-control">
+              <div className="flex items-center gap-1 rounded-lg bg-contrast/5 px-2 focus-within:ring-2 focus-within:ring-focus-ring-400">
                 <Search size={12} className="shrink-0 text-subtle" aria-hidden="true" />
                 <Input
                   variant="embedded-compact"
@@ -699,7 +698,7 @@ export function DesktopPlugins({
 
                 {/* Error Banner */}
                 {selected.error && (
-                  <div className="mb-4 flex items-start gap-2 rounded-lg border border-danger-500/30 bg-danger-500/5 px-3.5 py-2.5 text-xs text-danger-text-600">
+                  <div className="mb-4 flex items-start gap-2 rounded-lg border border-danger-500/30 bg-danger-text-500/5 px-3.5 py-2.5 text-xs text-danger-text-600">
                     <CircleAlert size={15} className="mt-0.5 shrink-0" />
                     <span className="break-words">{selected.error}</span>
                   </div>
@@ -711,9 +710,9 @@ export function DesktopPlugins({
                     <div className="min-w-0 space-y-1">
                       <div className="flex items-center gap-1.5 font-medium text-heading">
                         {health.ok ? (
-                          <CheckCircle2 size={14} className="text-success-500" />
+                          <CheckCircle2 size={14} className="text-success-text-500" />
                         ) : (
-                          <CircleAlert size={14} className="text-danger-500" />
+                          <CircleAlert size={14} className="text-danger-text-500" />
                         )}
                         <span>
                           {health.ok
@@ -857,7 +856,7 @@ export function DesktopPlugins({
                                     <span
                                       aria-hidden="true"
                                       className={`size-1.5 rounded-full ${
-                                        selected.enabled ? "bg-success-500" : "bg-subtle/40"
+                                        selected.enabled ? "bg-success-text-500" : "bg-subtle/40"
                                       }`}
                                     />
                                     <code className="font-mono text-xs font-medium text-heading">

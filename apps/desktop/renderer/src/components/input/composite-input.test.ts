@@ -244,7 +244,7 @@ async function enter(options: KeyboardEventInit = {}) {
 }
 
 test.each([false, true])(
-  "streaming Enter sends steer and Cmd+Enter sends follow-up without clearing before admission (meta=%s)",
+  "streaming Enter sends steer and Cmd+Enter sends follow-up, emptying the field without losing focus (meta=%s)",
   async (metaKey) => {
     const admitted = Promise.withResolvers<void>();
     submit.mockImplementation(() => admitted.promise);
@@ -253,11 +253,14 @@ test.each([false, true])(
       const event = await enter({ metaKey });
       expect(event.defaultPrevented).toBe(true);
       expect(submit).toHaveBeenCalledWith("Describe", undefined, metaKey ? "followUp" : "steer");
-      expect(document.querySelector("textarea")!.value).toBe("Describe");
-      expect(document.querySelector("textarea")!.disabled).toBe(true);
+      const input = document.querySelector("textarea")!;
+      expect(input.value).toBe("");
+      // Disabling the field would drop its focus; read-only still blocks edits until admission.
+      expect(input.disabled).toBe(false);
+      expect(input.readOnly).toBe(true);
       await act(async () => admitted.resolve());
       expect(document.querySelector("textarea")!.value).toBe("");
-      expect(document.querySelector("textarea")!.disabled).toBe(false);
+      expect(document.querySelector("textarea")!.readOnly).toBe(false);
     } finally {
       await act(async () => admitted.resolve());
     }

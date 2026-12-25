@@ -117,7 +117,7 @@ export function ScheduleSidebar({
   return (
     <aside
       aria-label={t("schedules:scheduleSidebar.scheduledTasks")}
-      className="flex w-[var(--sidebar-width)] shrink-0 flex-col rounded-l-[14px] border-r border-border-soft bg-panel py-2"
+      className="flex w-[var(--sidebar-width)] shrink-0 flex-col py-2"
     >
       <div className="px-2 py-1">
         <Button variant="ghost" size="row-sm" disabled={!library} onClick={() => setCreating(true)}>
@@ -141,7 +141,7 @@ export function ScheduleSidebar({
           />
           <Popover.Portal>
             <Popover.Positioner side="bottom" align="end" sideOffset={4} className="z-50">
-              <Popover.Popup className="min-w-40 rounded-[10px] border border-contrast/12 bg-panel/95 p-1 text-xs shadow-[0_6px_20px_#00000018,0_0_0_1px_#00000004] outline-none backdrop-blur-xl">
+              <Popover.Popup className="min-w-40 rounded-[10px] border border-contrast/12 bg-raised/95 p-1 text-xs shadow-popup outline-none backdrop-blur-xl">
                 <p className="px-2 py-1 text-subtle">{t("schedules:scheduleSidebar.filterBy")}</p>
                 {[
                   ["active", t("schedules:scheduleSidebar.on")],

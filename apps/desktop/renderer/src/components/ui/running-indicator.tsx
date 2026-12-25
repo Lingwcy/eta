@@ -12,7 +12,7 @@ export function RunningIndicator({ active }: { active?: boolean }) {
   const visible = useContext(RunningAnimation);
   return (
     <span className="inline-flex shrink-0 items-center">
-      <Spinner size="sm" active={active ?? visible} />
+      <Spinner size="xs" tone="brand" active={active ?? visible} />
       <span className="sr-only">{t("common:runningIndicator.running")}</span>
     </span>
   );
