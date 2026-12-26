@@ -496,6 +496,7 @@ async function createLocalDesktopApplication(
       ) => run(threads.subscribe(id, onSnapshot, onError, path)),
       close: () =>
         (closing ??= (async () => {
+          await plugins.dispose();
           await sshConnect.dispose();
           compute.dispose();
           stopQuotaInvalidation();
@@ -512,6 +513,7 @@ async function createLocalDesktopApplication(
         })()),
     };
   } catch (error) {
+    await plugins.dispose();
     await sshConnect.dispose();
     compute.dispose();
     await runtime.dispose();

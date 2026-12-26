@@ -1,5 +1,5 @@
 import { existsSync } from "node:fs";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { afterEach, describe, expect, test } from "vite-plus/test";
@@ -216,5 +216,132 @@ describe("DesktopPluginManager", () => {
     expect(afterSnap.plugins.find((p) => p.id === "user-demo")).toBeUndefined();
     expect(await manager.activeExtensions()).toEqual([]);
     expect(existsSync(pluginDir)).toBe(false);
+  });
+
+  test("rejects traversal plugin ids, escaping entries/symlinks, and prevents uninstall from deleting outside plugin root", async () => {
+    const dataRoot = await makeTempDir();
+    const fakeRoot = await makeTempDir("eta-sec-root-");
+    const extDir = join(fakeRoot, "extensions");
+    await mkdir(extDir, { recursive: true });
+
+    const victimDir = join(fakeRoot, "victim");
+    await mkdir(victimDir, { recursive: true });
+    await writeFile(join(victimDir, "keep.txt"), "do-not-delete");
+    await writeFile(join(fakeRoot, "outside.mjs"), "export default function () {}\n");
+
+    // 1) Dot-segment traversal plugin ID is ignored.
+    const dotPluginDir = join(extDir, "dot-id");
+    await mkdir(join(dotPluginDir, "src"), { recursive: true });
+    await writeFile(join(dotPluginDir, "src", "plugin.mjs"), "export default function () {}\n");
+    await writeFile(
+      join(dotPluginDir, "package.json"),
+      JSON.stringify({
+        name: "..",
+        version: "0.1.0",
+        etaPlugin: { id: "..", entry: "./src/plugin.mjs" },
+      }),
+    );
+
+    // 2) Escaping entry path via .. is ignored.
+    const escapeEntryDir = join(extDir, "escape-entry");
+    await mkdir(escapeEntryDir, { recursive: true });
+    await writeFile(
+      join(escapeEntryDir, "package.json"),
+      JSON.stringify({
+        name: "escape-entry",
+        version: "0.1.0",
+        etaPlugin: { id: "escape-entry", entry: "../../outside.mjs" },
+      }),
+    );
+
+    // 3) Symlinked entry pointing outside pluginDir is ignored.
+    const symlinkEntryDir = join(extDir, "symlink-entry");
+    await mkdir(join(symlinkEntryDir, "src"), { recursive: true });
+    await symlink(join(fakeRoot, "outside.mjs"), join(symlinkEntryDir, "src", "plugin.mjs"));
+    await writeFile(
+      join(symlinkEntryDir, "package.json"),
+      JSON.stringify({
+        name: "symlink-entry",
+        version: "0.1.0",
+        etaPlugin: { id: "symlink-entry", entry: "./src/plugin.mjs" },
+      }),
+    );
+
+    // 4) Valid plugin with escaping extraDirs and envDir='.' must never delete victimDir or pluginDir.
+    const badExtraDir = await createFakePlugin(extDir, "safe-extra");
+    await writeFile(
+      join(badExtraDir, "package.json"),
+      JSON.stringify({
+        name: "safe-extra",
+        version: "0.1.0",
+        etaPlugin: {
+          id: "safe-extra",
+          name: "Safe Extra",
+          entry: "./src/plugin.mjs",
+          runtime: {
+            kind: "pixi",
+            manifest: "pixi.toml",
+            envDir: ".pixi",
+            extraDirs: ["../../victim", ".", ".p2rank"],
+          },
+        },
+      }),
+    );
+
+    const manager = new DesktopPluginManager({ root: fakeRoot, dataRoot });
+    const snap = await manager.snapshot();
+    expect(snap.plugins.map((p) => p.id)).toEqual(["safe-extra"]);
+
+    await manager.uninstall("safe-extra");
+    expect(existsSync(join(victimDir, "keep.txt"))).toBe(true);
+    expect(existsSync(join(badExtraDir, "package.json"))).toBe(true);
+    expect(existsSync(join(badExtraDir, ".p2rank"))).toBe(false);
+    expect(existsSync(dataRoot)).toBe(true);
+  });
+
+  test("invokes plugin dispose hooks on disable, temporary health check, and manager shutdown", async () => {
+    const dataRoot = await makeTempDir();
+    const fakeRoot = await makeTempDir("eta-dispose-root-");
+    const extDir = join(fakeRoot, "extensions");
+    await mkdir(extDir, { recursive: true });
+    const pluginDir = join(extDir, "disposable-demo");
+    await mkdir(join(pluginDir, "src"), { recursive: true });
+    const markerPath = join(dataRoot, "disposed.log");
+    await writeFile(
+      join(pluginDir, "src", "plugin.mjs"),
+      `import { appendFileSync } from "node:fs";
+export default function register() {
+  return () => appendFileSync(${JSON.stringify(markerPath)}, "returned\\n");
+}
+export function dispose() {
+  appendFileSync(${JSON.stringify(markerPath)}, "exported\\n");
+}
+`,
+    );
+    await writeFile(
+      join(pluginDir, "package.json"),
+      JSON.stringify({
+        name: "disposable-demo",
+        version: "0.1.0",
+        etaPlugin: { id: "disposable-demo", entry: "./src/plugin.mjs" },
+      }),
+    );
+
+    const manager = new DesktopPluginManager({ root: fakeRoot, dataRoot });
+    // Health check on a disabled plugin disposes the temporary load.
+    const health = await manager.checkHealth("disposable-demo");
+    expect(health.ok).toBe(true);
+
+    // Enable, then disable -> triggers both disposers again.
+    await manager.setEnabled("disposable-demo", true);
+    await manager.setEnabled("disposable-demo", false);
+
+    // Re-enable, then manager.dispose() -> triggers disposers on shutdown.
+    await manager.setEnabled("disposable-demo", true);
+    await manager.dispose();
+
+    const { readFile } = await import("node:fs/promises");
+    const log = (await readFile(markerPath, "utf8")).trim().split("\n");
+    expect(log).toEqual(["returned", "exported", "returned", "exported", "returned", "exported"]);
   });
 });

@@ -381,4 +381,92 @@ describe("ExternalHarnessRegistry", () => {
     expect(calls.length).toBe(sshCallsBefore);
     unregisterSsh();
   });
+
+  it("advertises text-only input, rejects image attachments, and isolates subagents fail-closed when getRootSessionId fails", async () => {
+    const dir = await makeTempDir();
+    const calls: HarnessRunRequest[] = [];
+    let sessionSeq = 0;
+
+    const adapter: HarnessAdapter = {
+      id: "codex",
+      name: "Codex",
+      detect: async () => "/usr/local/bin/codex",
+      listModels: async () => [
+        {
+          id: "gpt-5-codex",
+          name: "GPT-5 Codex",
+          contextWindow: 200_000,
+          maxTokens: 32_768,
+          input: ["text", "image"],
+          reasoning: false,
+          thinkingLevels: [],
+        },
+      ],
+      runTurn: async (_bin, req, emit) => {
+        calls.push(req);
+        const id = req.nativeSessionId ?? `codex-session-${++sessionSeq}`;
+        emit({ type: "session", sessionId: id });
+        emit({ type: "text_delta", delta: `ok:${id}` });
+        return { finalText: `ok:${id}`, nativeSessionId: id };
+      },
+    };
+
+    const registry = new ExternalHarnessRegistry({ dataRoot: dir, adapters: [adapter] });
+    await registry.discover();
+    const models = createModels();
+    for (const provider of registry.createProviders()) {
+      models.setProvider(provider);
+    }
+    const model = (await models.getAvailable("codex"))[0]!;
+    expect(model.input).toEqual(["text"]);
+
+    let failRootLookup = false;
+    const unregister = registry.registerThread("thread-guard", {
+      cwd: "/tmp/project",
+      getSandboxMode: async () => "workspace-write",
+      getRootSessionId: async () => {
+        if (failRootLookup) throw new Error("storage unavailable");
+        return "conv-root";
+      },
+    });
+
+    // Image attachments fail explicitly instead of being silently dropped.
+    const imageResult = await models.completeSimple(
+      model,
+      {
+        messages: [
+          {
+            role: "user",
+            content: [
+              { type: "text", text: "What is in this screenshot?" },
+              { type: "image", data: "aGVsbG8=", mimeType: "image/png" },
+            ],
+            timestamp: 1,
+          },
+        ],
+      },
+      { headers: { "x-opencode-session": "thread-guard" }, sessionId: "conv-root" },
+    );
+    expect(imageResult.stopReason).toBe("error");
+    expect(imageResult.errorMessage).toMatch(/image attachments/i);
+    expect(calls).toHaveLength(0);
+
+    // Root turn establishes codex-session-1.
+    await models.completeSimple(
+      model,
+      { messages: [{ role: "user", content: "Root turn", timestamp: 2 }] },
+      { headers: { "x-opencode-session": "thread-guard" }, sessionId: "conv-root" },
+    );
+    expect(calls[0]?.nativeSessionId).toBeUndefined();
+
+    // If getRootSessionId fails transiently during a subagent turn, isolate fail-closed rather than reusing root.
+    failRootLookup = true;
+    await models.completeSimple(
+      model,
+      { messages: [{ role: "user", content: "Subagent turn", timestamp: 3 }] },
+      { headers: { "x-opencode-session": "thread-guard" }, sessionId: "conv-sub-1" },
+    );
+    expect(calls[1]?.nativeSessionId).toBeUndefined();
+    unregister();
+  });
 });
