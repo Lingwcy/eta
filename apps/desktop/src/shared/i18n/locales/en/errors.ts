@@ -73,4 +73,9 @@ export default {
   "terminal.sshTargetRequired": "Select an SSH host before opening a remote terminal",
   "terminal.startFailed": "Failed to start terminal session",
   "terminal.notFound": "Terminal session not found",
+  "attachment.missing": "The file or folder could not be found",
+  "attachment.tooLarge": "The file is too large to attach",
+  "attachment.unsupportedBinary": "Binary files cannot be attached directly",
+  "attachment.pdfNoText": "This PDF contains no extractable text",
+  "attachment.unreadable": "The attachment could not be read",
 } as const;

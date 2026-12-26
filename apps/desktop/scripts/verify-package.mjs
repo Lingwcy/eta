@@ -47,6 +47,10 @@ try {
             bridge = value;
           },
         },
+        webUtils: {
+          getPathForFile: (file) =>
+            file && typeof file.mockPath === "string" ? file.mockPath : "",
+        },
       };
     },
     process: { argv: ["--eta-appearance=dark:dark:7"] },
@@ -75,6 +79,13 @@ try {
   assert.equal(typeof bridge.terminalWrite, "function");
   assert.equal(typeof bridge.terminalResize, "function");
   assert.equal(typeof bridge.terminalAck, "function");
+  assert.equal(typeof bridge.searchWorkspaceFiles, "function");
+  assert.equal(typeof bridge.prepareAttachment, "function");
+  assert.equal(typeof bridge.getPathForFile, "function");
+  assert.equal(typeof bridge.chooseFiles, "function");
+  assert.equal(typeof bridge.readClipboardFiles, "function");
+  assert.equal(bridge.getPathForFile({ mockPath: "/tmp/example.ts" }), "/tmp/example.ts");
+  assert.equal(bridge.getPathForFile({}), null);
 
   const entry = join(appRoot, "dist/electron/main.cjs");
   const compiled = new Module(entry);

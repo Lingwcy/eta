@@ -611,6 +611,23 @@ export function TerminalView({
           // Ignore focus errors if disposed.
         }
       },
+      readBuffer: (maxLines = 120) => {
+        if (!activeTerm) return "";
+        try {
+          const buffer = activeTerm.buffer.active;
+          const total = buffer.length;
+          const lines: string[] = [];
+          for (let index = total - 1; index >= 0 && lines.length < maxLines; index--) {
+            const line = buffer.getLine(index)?.translateToString(true) ?? "";
+            if (lines.length === 0 && !line.trim()) continue;
+            lines.push(line);
+          }
+          lines.reverse();
+          return lines.join("\n");
+        } catch {
+          return "";
+        }
+      },
     });
 
     return () => {

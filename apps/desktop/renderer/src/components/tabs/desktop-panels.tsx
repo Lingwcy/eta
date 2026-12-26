@@ -210,6 +210,34 @@ function ConversationWorkspace({ shell }: { shell: DesktopShell }) {
                       }}
                       version={version}
                       onPreview={savePreview}
+                      openFiles={active.id === tab.id ? shell.fileViewer.tabs : undefined}
+                      diffAvailable={active.id === tab.id && shell.diff.available}
+                      onOpenDiff={
+                        active.id === tab.id && shell.diff.available
+                          ? () => {
+                              shell.diff.showWorkspace();
+                              shell.selectInspectorContent("diff");
+                              if (!shell.inspectorOpen) shell.toggleInspector();
+                            }
+                          : undefined
+                      }
+                      onToggleTerminal={shell.toggleTerminal}
+                      readActiveTerminalOutput={() => {
+                        const terminalId =
+                          shell.terminal.activeSessionByTab.get(tab.id) ??
+                          shell.terminal.sessionsByTab.get(tab.id)?.[0]?.id;
+                        return terminalId
+                          ? shell.terminal.streamHub.readBuffer(terminalId, 120)
+                          : "";
+                      }}
+                      onOpenFile={(request) => {
+                        const workspaceId =
+                          desktop.library?.threads.find((thread) => thread.id === tab.threadId)
+                            ?.workspaceId ??
+                          tab.workspaceId ??
+                          undefined;
+                        shell.fileViewer.open({ workspaceId, ...request });
+                      }}
                     />
                   </ConversationMarkdownScope>
                 </FileDiffActions>

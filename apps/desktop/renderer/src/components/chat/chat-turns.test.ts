@@ -1,5 +1,6 @@
 import { expect, test } from "vite-plus/test";
 import { fauxAssistantMessage } from "@earendil-works/pi-ai";
+import { serializeComposerPrompt } from "../../../../src/shared/composer-context.ts";
 import { getActiveTurn, getChatTurns } from "./chat-turns";
 
 test("navigation groups assistant tool rounds under their user turn", () => {
@@ -53,4 +54,23 @@ test("turn previews use the same phase-aware text as the root and subagent trans
       { id: "assistant", message },
     ])[0]?.preview,
   ).toBe(text);
+});
+
+test("turn titles strip serialized composer context markup and fall back to chip labels", () => {
+  const withText = serializeComposerPrompt("Explain this module", [
+    { kind: "file", label: "app.ts", path: "src/app.ts", content: "export const x = 1;" },
+  ]);
+  const attachmentOnly = serializeComposerPrompt("", [
+    { kind: "file", label: "app.ts", path: "src/app.ts", content: "export const x = 1;" },
+    { kind: "terminal", label: "@terminal", content: "npm test" },
+  ]);
+  expect(
+    getChatTurns([
+      { id: "t1", message: { role: "user", content: withText, timestamp: 1 } },
+      { id: "t2", message: { role: "user", content: attachmentOnly, timestamp: 2 } },
+    ]),
+  ).toEqual([
+    { id: "t1", title: "Explain this module", preview: "" },
+    { id: "t2", title: "app.ts, @terminal", preview: "" },
+  ]);
 });

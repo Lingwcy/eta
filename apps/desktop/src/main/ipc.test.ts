@@ -101,6 +101,16 @@ test.each([
   { type: "read-workspace-file", input: { path: "" } },
   { type: "read-workspace-file", input: { path: "src/main.ts", workspaceId: "" } },
   { type: "read-workspace-file", input: { path: "src/main.ts", extra: true } },
+  { type: "search-workspace-files", input: { query: 123 } },
+  { type: "search-workspace-files", input: { query: "app", workspaceId: "" } },
+  { type: "search-workspace-files", input: { query: "app", threadId: "" } },
+  { type: "search-workspace-files", input: { query: "app", limit: 0 } },
+  { type: "search-workspace-files", input: { query: "app", limit: 1.5 } },
+  { type: "search-workspace-files", input: { query: "app", extra: true } },
+  { type: "prepare-attachment", input: { source: { path: "" } } },
+  { type: "prepare-attachment", input: { source: { data: "AA==", name: "" } } },
+  { type: "prepare-attachment", input: { source: { path: "/tmp/a.txt" }, workspaceId: "" } },
+  { type: "prepare-attachment", input: { source: { path: "/tmp/a.txt" }, extra: true } },
   { type: "ssh-snapshot", configPath: "" },
   { type: "ssh-snapshot", configPath: 42 },
   { type: "ssh-probe", binding: { target: "-oProxyCommand=evil" } },
@@ -313,6 +323,118 @@ test("IPC dispatches read-workspace-file inputs to the application service", asy
       input: { workspaceId: "ws-1", path: "src/main.ts" },
     }),
   ).toEqual(preview);
+});
+
+test("IPC dispatches search-workspace-files and prepare-attachment including empty query and empty mimeType", async () => {
+  const searchResult = {
+    status: "ready" as const,
+    items: [{ path: "README.md", name: "README.md", kind: "file" as const }],
+    truncated: false,
+  };
+  const attachmentResult = {
+    status: "ready" as const,
+    kind: "text" as const,
+    name: "empty.rs",
+    content: "",
+    truncated: false,
+    totalLines: 0,
+    size: 0,
+  };
+  const application = {
+    searchWorkspaceFiles: async (input: unknown) => {
+      expect(input).toEqual({
+        workspaceId: "ws-1",
+        threadId: undefined,
+        query: "",
+        limit: 40,
+        includeDirs: true,
+      });
+      return searchResult;
+    },
+    prepareAttachment: async (input: unknown) => {
+      expect(input).toEqual({
+        source: { data: "", name: "empty.rs", mimeType: "" },
+        workspaceId: undefined,
+        cwd: "/repo",
+      });
+      return attachmentResult;
+    },
+  } as unknown as DesktopApplication;
+
+  await expect(
+    dispatchCommand(
+      application,
+      structuredClone({
+        type: "search-workspace-files",
+        input: {
+          workspaceId: "ws-1",
+          threadId: undefined,
+          query: "",
+          limit: 40,
+          includeDirs: true,
+        },
+      }),
+    ),
+  ).resolves.toEqual(searchResult);
+
+  await expect(
+    dispatchCommand(
+      application,
+      structuredClone({
+        type: "prepare-attachment",
+        input: {
+          source: { data: "", name: "empty.rs", mimeType: "" },
+          workspaceId: undefined,
+          cwd: "/repo",
+        },
+      }),
+    ),
+  ).resolves.toEqual(attachmentResult);
+});
+
+test("withBot blocks cloud workspace file searches and strips cloud workspaceId for local attachments", async () => {
+  const { withBot, DesktopBot } = await import("./bot.ts");
+  const receivedAttachments: unknown[] = [];
+  const local = {
+    searchWorkspaceFiles: async (input: unknown) => ({
+      status: "ready" as const,
+      items: [
+        { path: String((input as { query: string }).query), name: "q", kind: "file" as const },
+      ],
+      truncated: false,
+    }),
+    prepareAttachment: async (input: unknown) => {
+      receivedAttachments.push(input);
+      return {
+        status: "ready" as const,
+        kind: "text" as const,
+        name: "doc.txt",
+        content: "ok",
+        truncated: false,
+        totalLines: 1,
+        size: 2,
+      };
+    },
+  } as unknown as import("./bootstrap.ts").LocalDesktopApplication;
+  const wrapped = withBot(local, new DesktopBot("/tmp/eta-unused-bot"));
+
+  await expect(
+    wrapped.searchWorkspaceFiles({ workspaceId: "bot:abc123:ws-1", query: "app" }),
+  ).resolves.toEqual({ status: "unavailable", reason: "cloud-unsupported" });
+  await expect(
+    wrapped.searchWorkspaceFiles({ threadId: "bot:abc123:th-1", query: "app" }),
+  ).resolves.toEqual({ status: "unavailable", reason: "cloud-unsupported" });
+  await expect(
+    wrapped.searchWorkspaceFiles({ workspaceId: "local-ws", query: "app" }),
+  ).resolves.toMatchObject({ status: "ready" });
+
+  await wrapped.prepareAttachment({
+    source: { path: "/tmp/doc.txt" },
+    workspaceId: "bot:abc123:ws-1",
+  });
+  expect(receivedAttachments).toEqual([
+    { source: { path: "/tmp/doc.txt" }, workspaceId: undefined },
+  ]);
 });
 
 test("IPC dispatches compute commands and rejects invalid compute payloads", async () => {

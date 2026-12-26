@@ -218,6 +218,8 @@ export default defineConfig({
         "electron-updater",
         "electron-updater/**",
         "i18next",
+        "unpdf",
+        "unpdf/**",
       ],
       neverBundle: ["electron"],
     },

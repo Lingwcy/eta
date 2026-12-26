@@ -183,6 +183,33 @@ const Command = Schema.Union([
     input: Schema.Struct({ workspaceId: Schema.optional(Id), path: Id }),
   }),
   Schema.Struct({
+    type: Schema.Literal("search-workspace-files"),
+    input: Schema.Struct({
+      workspaceId: Schema.optional(Id),
+      threadId: Schema.optional(Id),
+      query: Schema.String,
+      limit: Schema.optional(Schema.Int.check(Schema.isGreaterThan(0))),
+      includeDirs: Schema.optional(Schema.Boolean),
+    }),
+  }),
+  Schema.Struct({
+    type: Schema.Literal("prepare-attachment"),
+    input: Schema.Struct({
+      source: Schema.Union([
+        Schema.Struct({ path: Id }),
+        Schema.Struct({
+          data: Schema.String,
+          name: Id,
+          mimeType: Schema.optional(Schema.String),
+        }),
+      ]),
+      workspaceId: Schema.optional(Id),
+      cwd: Schema.optional(Id),
+      provider: Schema.optional(Id),
+      modelId: Schema.optional(Id),
+    }),
+  }),
+  Schema.Struct({
     type: Schema.Literal("select-github-remote"),
     projectId: Id,
     remoteName: Schema.NullOr(Id),
@@ -426,6 +453,10 @@ export async function dispatchCommand(application: DesktopApplication, raw: unkn
       return application.fileChangeDiff(command.input);
     case "read-workspace-file":
       return application.readWorkspaceFile(command.input);
+    case "search-workspace-files":
+      return application.searchWorkspaceFiles(command.input);
+    case "prepare-attachment":
+      return application.prepareAttachment(command.input);
     case "select-github-remote":
       return application.selectGitHubRemote(
         command.projectId,

@@ -2,6 +2,7 @@ import { useTranslation } from "react-i18next";
 import { t } from "@/i18n";
 import { messageText } from "@eta/core/agent/message-text";
 import { memo } from "react";
+import { FileDiff, FileText, Folder, Terminal } from "lucide-react";
 import { EntranceAnimation, Reveal } from "@/components/ui/reveal";
 import { MessageMarkdown } from "./message-markdown";
 import type { AgentSnapshot, SnapshotTool } from "@eta/core/agent/protocol";
@@ -16,6 +17,42 @@ import {
   type ActivityChain,
   type ActivityView,
 } from "./activity-chains";
+import {
+  parseComposerPrompt,
+  type ParsedComposerContext,
+} from "../../../../src/shared/composer-context.ts";
+import { useMarkdownActions } from "@/agent/markdown-actions";
+import { FileTypeIcon } from "@/components/files/file-type-icon";
+
+function parseLineMeta(meta?: string): { line?: number; endLine?: number } {
+  if (!meta) return {};
+  const match = /^L(\d+)(?:-(\d+))?$/.exec(meta.trim());
+  if (!match) return {};
+  const line = Number.parseInt(match[1]!, 10);
+  const endLine = match[2] ? Number.parseInt(match[2], 10) : undefined;
+  return {
+    ...(Number.isFinite(line) && line > 0 ? { line } : {}),
+    ...(endLine !== undefined && Number.isFinite(endLine) && endLine >= line ? { endLine } : {}),
+  };
+}
+
+function ContextChipIcon({ context }: { context: ParsedComposerContext }) {
+  switch (context.kind) {
+    case "folder":
+      return <Folder className="size-3.5 shrink-0 text-subtle" aria-hidden="true" />;
+    case "diff":
+      return <FileDiff className="size-3.5 shrink-0 text-subtle" aria-hidden="true" />;
+    case "terminal":
+      return <Terminal className="size-3.5 shrink-0 text-subtle" aria-hidden="true" />;
+    case "pdf":
+    case "pasted":
+      return <FileText className="size-3.5 shrink-0 text-subtle" aria-hidden="true" />;
+    case "file":
+    case "text":
+    case "file-ref":
+      return <FileTypeIcon name={context.label} size={14} />;
+  }
+}
 
 export function ChatMessage({
   message,
@@ -34,9 +71,13 @@ export function ChatMessage({
   onToggleChain?: (id: string) => void;
 }) {
   useTranslation();
+  const markdownActions = useMarkdownActions();
   if (message.role !== "user" && message.role !== "assistant") return null;
   const rawText = messageText(message);
-  const text = rawText.trim() ? rawText : "";
+  const parsedUser = message.role === "user" ? parseComposerPrompt(rawText) : undefined;
+  const displayText = parsedUser ? parsedUser.text : rawText;
+  const text = displayText.trim() ? displayText : "";
+  const contexts = parsedUser?.contexts ?? [];
   const images =
     typeof message.content === "string"
       ? []
@@ -52,7 +93,7 @@ export function ChatMessage({
   const toolsBeforeText = tools.length > 0 && toolsPrecedeText(message);
   const summary = (chain?: ActivityChain) =>
     chain && onToggleChain && <ActivitySummary chain={chain} onToggle={onToggleChain} />;
-  if (!text && !thinking && !images.length && !tools.length) return null;
+  if (!text && !thinking && !images.length && !contexts.length && !tools.length) return null;
   return (
     <EntranceAnimation value={animate}>
       <Reveal entrance={message.role === "user" ? "send" : "rise"}>
@@ -81,6 +122,59 @@ export function ChatMessage({
                   className="max-h-56 max-w-full rounded-[12px] border border-border object-contain"
                 />
               ))}
+            </div>
+          )}
+          {contexts.length > 0 && (
+            <div
+              className="ml-auto flex max-w-[85%] flex-wrap justify-end gap-1.5"
+              aria-label={t("chat:chatMessage.attachedContext")}
+            >
+              {contexts.map((context, index) => {
+                const clickable =
+                  Boolean(markdownActions) &&
+                  Boolean(context.path) &&
+                  (context.kind === "file" ||
+                    context.kind === "text" ||
+                    context.kind === "file-ref");
+                const chipContent = (
+                  <>
+                    <ContextChipIcon context={context} />
+                    <span className="min-w-0 truncate">{context.label}</span>
+                    {context.meta && (
+                      <span className="shrink-0 text-[11px] text-subtle">{context.meta}</span>
+                    )}
+                  </>
+                );
+                const tooltip = context.path ?? context.label;
+                if (clickable) {
+                  return (
+                    <button
+                      key={`${context.kind}:${context.path ?? context.label}:${index}`}
+                      type="button"
+                      title={tooltip}
+                      onClick={() =>
+                        markdownActions!.openFile({
+                          workspaceId: markdownActions!.workspaceId,
+                          path: context.path!,
+                          ...parseLineMeta(context.meta),
+                        })
+                      }
+                      className="inline-flex h-7 max-w-52 cursor-pointer items-center gap-1.5 rounded-lg bg-surface-subtle px-2 text-xs text-heading transition-colors duration-(--eta-duration-fast) hover:bg-surface-hover/80 motion-reduce:transition-none"
+                    >
+                      {chipContent}
+                    </button>
+                  );
+                }
+                return (
+                  <span
+                    key={`${context.kind}:${context.path ?? context.label}:${index}`}
+                    title={tooltip}
+                    className="inline-flex h-7 max-w-52 items-center gap-1.5 rounded-lg bg-surface-subtle px-2 text-xs text-heading"
+                  >
+                    {chipContent}
+                  </span>
+                );
+              })}
             </div>
           )}
           {text &&

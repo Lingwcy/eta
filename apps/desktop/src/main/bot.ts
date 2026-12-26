@@ -50,6 +50,10 @@ import type {
   WorkspaceFileDiffInput,
 } from "@eta/core/shared/diff";
 import type { WorkspaceFilePreviewInput } from "../shared/workspace-files.ts";
+import type {
+  PrepareAttachmentInput,
+  WorkspaceFileSearchInput,
+} from "../shared/composer-context.ts";
 
 interface ThreadObserver {
   delivery?: Promise<void>;
@@ -1279,6 +1283,17 @@ export function withBot(local: LocalDesktopApplication, bot: DesktopBot) {
             displayPath: input.path,
           })
         : local.readWorkspaceFile(input),
+    searchWorkspaceFiles: (input: WorkspaceFileSearchInput) =>
+      isCloudId(input.threadId) || isCloudId(input.workspaceId)
+        ? Promise.resolve({
+            status: "unavailable" as const,
+            reason: "cloud-unsupported" as const,
+          })
+        : local.searchWorkspaceFiles(input),
+    prepareAttachment: (input: PrepareAttachmentInput) =>
+      isCloudId(input.workspaceId)
+        ? local.prepareAttachment({ ...input, workspaceId: undefined })
+        : local.prepareAttachment(input),
     resolveWorkspaceFilePath: (path: string, workspaceId?: string) =>
       isCloudId(workspaceId)
         ? Promise.reject(new LocalizedError("errors:bot.cloudFilesCannotBeOpenedLocally"))
