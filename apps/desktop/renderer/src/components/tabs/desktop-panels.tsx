@@ -14,7 +14,6 @@ import { DesktopCompute } from "@/components/compute/desktop-compute";
 import { DesktopPlugins } from "@/components/plugins/desktop-plugins";
 import { NavigationRail } from "@/components/sidebar/navigation-rail";
 import { ConversationPanel } from "./conversation-panel";
-import { TerminalDrawer } from "@/components/terminal/terminal-drawer";
 import { FileDiffActions } from "@/agent/file-diff-actions";
 import { Spinner } from "@/components/ui/spinner";
 import { cn } from "@/lib/utils";
@@ -217,12 +216,6 @@ function ConversationWorkspace({ shell }: { shell: DesktopShell }) {
               </section>
             ))}
         </div>
-        <TerminalDrawer
-          terminal={shell.terminal}
-          activeTab={conversation}
-          workspaceActive={Boolean(conversation)}
-          onAddToChat={shell.appendTerminalContextToDraft}
-        />
       </DesktopLayout>
     </div>
   );

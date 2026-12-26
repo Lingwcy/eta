@@ -64,9 +64,9 @@ Desktop stores new worktrees in a separate directory beside its protected data d
 
 ## Embedded terminal
 
-Press **Ctrl+\`** (or **Cmd+J** on macOS), use the terminal icon in the top-right header, or select **Toggle terminal** in **Cmd/Ctrl+K** to open an interactive shell beneath the current chat. Each chat tab keeps its own terminal sessions and stays alive when the drawer is hidden; closing the chat tab or clicking a terminal tab’s **×** ends its process.
+Press **Ctrl+\`** (or **Cmd+J** on macOS), select **Toggle terminal** in **Cmd/Ctrl+K**, or open the right sidebar (**Alt+←**) and switch to the **Terminal** tab alongside Files, Code diff, GitHub, and Subagents. Each chat tab keeps its own terminal sessions and stays alive when you switch inspector tabs or close the right sidebar; closing the chat tab or clicking a terminal tab’s **×** ends its process.
 
-New terminals open in the chat’s active project folder, linked worktree, or remote SSH host (reusing an active SSH session when available). Cloud Bot chats do not run remote terminals yet and offer a local shell instead. Drag the top edge of the drawer—or use arrow keys while focused on it—to resize height. Press **Cmd+F** on macOS (**Ctrl+Shift+F** on Windows/Linux) to search output, **Cmd/Ctrl+Click** to open URLs, and select terminal text to send it straight into the chat composer.
+New terminals open in the chat’s active project folder, linked worktree, or remote SSH host (reusing an active SSH session when available), and the location menu beside **+** lets you launch shells in any registered project, worktree, home directory, or discovered SSH host. Cloud Bot chats do not run remote terminals yet and offer a local shell instead. Drag the left edge of the right sidebar to resize width. Press **Cmd+F** on macOS (**Ctrl+Shift+F** on Windows/Linux) to search output, **Cmd/Ctrl+Click** to open URLs, and select terminal text to send it straight into the chat composer.
 
 ## Review code changes
 

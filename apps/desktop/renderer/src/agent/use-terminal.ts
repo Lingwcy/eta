@@ -114,7 +114,7 @@ export function pathBasename(filePath?: string): string {
   return parts.at(-1) || filePath;
 }
 
-function formatSshLabel(binding: SshBinding): string {
+export function formatSshLabel(binding: SshBinding): string {
   const explicit = binding.label?.trim();
   if (explicit) return explicit;
   if (binding.user && !binding.target.includes("@")) {
@@ -193,7 +193,7 @@ export function resolveTabTerminalTarget(
       : workspace.kind === "temporary"
         ? t("terminal:drawer.temporaryWorkspace")
         : workspace.kind === "project-root"
-          ? base || project?.name || t("terminal:drawer.localHome")
+          ? project?.name || base || t("terminal:drawer.localHome")
           : base || t("terminal:drawer.localHome");
     return {
       kind: "ready",
@@ -229,16 +229,17 @@ export function resolveTabTerminalTarget(
 export interface CreateTerminalOverride {
   readonly target: TerminalTarget;
   readonly targetLabel?: string;
+  readonly isWorktree?: boolean;
 }
 
 export interface UseTerminalOptions {
   readonly activeTab: ConversationTab | undefined;
   readonly tabs: readonly ConversationTab[];
   readonly library: DesktopLibrary | null;
+  readonly visible: boolean;
 }
 
-export function useTerminal({ activeTab, tabs, library }: UseTerminalOptions) {
-  const [open, setOpen] = useState(false);
+export function useTerminal({ activeTab, tabs, library, visible }: UseTerminalOptions) {
   const [sessionsByTab, setSessionsByTab] = useState<
     ReadonlyMap<string, readonly TerminalSessionRecord[]>
   >(() => new Map());
@@ -248,8 +249,8 @@ export function useTerminal({ activeTab, tabs, library }: UseTerminalOptions) {
   const [streamHub] = useState(() => new TerminalStreamHub());
 
   const mountedRef = useRef(true);
-  const openRef = useRef(open);
-  openRef.current = open;
+  const visibleRef = useRef(visible);
+  visibleRef.current = visible;
   const tabsRef = useRef(tabs);
   tabsRef.current = tabs;
   const activeTabRef = useRef(activeTab);
@@ -413,6 +414,7 @@ export function useTerminal({ activeTab, tabs, library }: UseTerminalOptions) {
       if (targetOverride) {
         target = targetOverride.target;
         targetLabel = targetOverride.targetLabel ?? t("terminal:drawer.localHome");
+        isWorktree = targetOverride.isWorktree;
       } else {
         if (!tab) return undefined;
         const resolved = resolveTabTerminalTarget(tab, libraryRef.current);
@@ -458,7 +460,7 @@ export function useTerminal({ activeTab, tabs, library }: UseTerminalOptions) {
     (tabId: string, terminalId: string) => {
       setActiveSessionByTab((previous) => new Map(previous).set(tabId, terminalId));
       queueMicrotask(() => {
-        if (openRef.current) streamHub.focus(terminalId);
+        if (visibleRef.current) streamHub.focus(terminalId);
       });
     },
     [streamHub],
@@ -568,45 +570,19 @@ export function useTerminal({ activeTab, tabs, library }: UseTerminalOptions) {
     [updateSessionRecord],
   );
 
-  const openTerminal = useCallback(
-    (tabIdOverride?: string) => {
-      const targetTabId = tabIdOverride ?? activeTabRef.current?.id;
-      if (targetTabId) emptiedTabsRef.current.delete(targetTabId);
-      setOpen(true);
-      if (!targetTabId) return;
-      const existing = sessionsByTabRef.current.get(targetTabId);
-      if (!existing?.length && tabsRef.current.some((entry) => entry.id === targetTabId)) {
-        createSession(targetTabId);
-      }
-    },
-    [createSession],
-  );
-
-  const closeTerminal = useCallback(() => {
-    emptiedTabsRef.current.clear();
-    setOpen(false);
-  }, []);
-
-  const toggleTerminal = useCallback(
-    (tabIdOverride?: string) => {
-      if (openRef.current) {
-        closeTerminal();
-      } else {
-        openTerminal(tabIdOverride);
-      }
-    },
-    [closeTerminal, openTerminal],
-  );
-
-  // Auto-spawn when drawer is open and user switches to a conversation tab with zero sessions.
+  // Auto-spawn when the Terminal inspector tab is visible and the active chat has no sessions.
   const activeTabId = activeTab?.id;
   useEffect(() => {
-    if (!open || !activeTabId) return;
+    if (!visible) {
+      emptiedTabsRef.current.clear();
+      return;
+    }
+    if (!activeTabId) return;
     if (emptiedTabsRef.current.has(activeTabId)) return;
     const existing = sessionsByTabRef.current.get(activeTabId);
     if (existing && existing.length > 0) return;
     createSession(activeTabId);
-  }, [open, activeTabId, createSession]);
+  }, [visible, activeTabId, createSession]);
 
   // Kill all PTYs owned by closed conversation tabs so no orphan dev servers hold ports.
   useEffect(() => {
@@ -653,10 +629,6 @@ export function useTerminal({ activeTab, tabs, library }: UseTerminalOptions) {
   );
 
   return {
-    open,
-    openTerminal,
-    closeTerminal,
-    toggleTerminal,
     sessionsByTab,
     activeSessionByTab,
     resolvedActiveTarget,

@@ -410,8 +410,8 @@ export function TerminalView({
         cursorStyle: "bar",
         cursorInactiveStyle: "outline",
         fontFamily: TERMINAL_FONT_FAMILY,
-        fontSize: 12.5,
-        lineHeight: 1.35,
+        fontSize: 13,
+        lineHeight: 1.45,
         scrollback: 10_000,
         theme: terminalThemes[resolvedThemeRef.current],
         macOptionIsMeta: false,
@@ -745,7 +745,7 @@ export function TerminalView({
     <div
       ref={wrapperRef}
       data-terminal-id={terminalId}
-      className="relative flex min-h-0 flex-1 flex-col overflow-hidden bg-surface-soft [content-visibility:auto] [contain-intrinsic-size:auto_none_auto_240px]"
+      className="relative flex min-h-0 flex-1 flex-col overflow-hidden bg-surface [content-visibility:auto] [contain-intrinsic-size:auto_none_auto_240px]"
       onFocus={() => setFocused(true)}
       onBlur={(event) => {
         if (!event.currentTarget.contains(event.relatedTarget as Node | null)) {
@@ -756,7 +756,7 @@ export function TerminalView({
       {searchOpen && (
         <div
           role="search"
-          className="absolute top-2 right-3 z-20 flex items-center gap-1 rounded-lg border border-border bg-raised/95 px-2 py-1 shadow-raised backdrop-blur-sm"
+          className="absolute top-2.5 right-3 z-20 flex items-center gap-1 rounded-[10px] border border-contrast/12 bg-raised/95 px-2.5 py-1 shadow-popup backdrop-blur-xl"
         >
           <input
             ref={searchInputRef}
@@ -824,7 +824,7 @@ export function TerminalView({
       )}
       <div
         ref={hostRef}
-        className="min-h-0 flex-1 overflow-hidden px-2 py-1.5"
+        className="min-h-0 flex-1 overflow-hidden px-3.5 py-2.5"
         onClick={() => {
           if (!searchOpen) termRef.current?.focus();
         }}

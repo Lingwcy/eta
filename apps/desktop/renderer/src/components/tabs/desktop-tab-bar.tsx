@@ -3,16 +3,7 @@ import { t } from "@/i18n";
 import { ThreadContextMenu } from "../threads/thread-actions";
 import { lazy, Suspense, useEffect, useId, useState } from "react";
 import { PreviewCard } from "@base-ui/react/preview-card";
-import {
-  ArrowLeft,
-  ArrowRight,
-  ChevronDown,
-  PanelLeft,
-  PanelRight,
-  Plus,
-  SquareTerminal,
-  X,
-} from "lucide-react";
+import { ArrowLeft, ArrowRight, ChevronDown, PanelLeft, PanelRight, Plus, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { withRippleHandlers } from "@/components/ui/ripple";
 import { cn } from "@/lib/utils";
@@ -34,8 +25,6 @@ export function DesktopTabBar({
   inspectorAvailable,
   inspectorOpen,
   onToggleInspector,
-  terminalOpen = false,
-  onToggleTerminal,
   onOverlay,
   onPreview,
 }: {
@@ -47,8 +36,6 @@ export function DesktopTabBar({
   inspectorAvailable: boolean;
   inspectorOpen: boolean;
   onToggleInspector: () => void;
-  terminalOpen?: boolean;
-  onToggleTerminal?: () => void;
   onOverlay: (open: boolean) => void;
   onPreview: (id: string) => void;
 }) {
@@ -310,43 +297,23 @@ export function DesktopTabBar({
           />
         </Suspense>
       </div>
-      {(onToggleTerminal || inspectorAvailable) && (
-        <div className="ml-2 flex shrink-0 items-center gap-0.5 border-l border-border pl-2 [-webkit-app-region:no-drag]">
-          {onToggleTerminal && (
-            <Button
-              variant="ghost-muted"
-              size="icon-xs"
-              selected={terminalOpen}
-              aria-label={
-                terminalOpen
-                  ? t("navigation:desktopTabBar.hideTerminal")
-                  : t("navigation:desktopTabBar.showTerminal")
-              }
-              title={t("navigation:desktopTabBar.toggleTerminalShortcut")}
-              aria-expanded={terminalOpen}
-              aria-controls="terminal-drawer"
-              onClick={onToggleTerminal}
-            >
-              <SquareTerminal size={17} />
-            </Button>
-          )}
-          {inspectorAvailable && (
-            <Button
-              variant="ghost-muted"
-              size="icon-xs"
-              aria-label={
-                inspectorOpen
-                  ? t("navigation:desktopTabBar.hideRightSidebar")
-                  : t("navigation:desktopTabBar.showRightSidebar")
-              }
-              title={t("navigation:desktopTabBar.rightSidebarAlt")}
-              aria-expanded={inspectorOpen}
-              aria-controls="desktop-inspector"
-              onClick={onToggleInspector}
-            >
-              <PanelRight size={17} />
-            </Button>
-          )}
+      {inspectorAvailable && (
+        <div className="ml-2 flex shrink-0 items-center border-l border-border pl-2 [-webkit-app-region:no-drag]">
+          <Button
+            variant="ghost-muted"
+            size="icon-xs"
+            aria-label={
+              inspectorOpen
+                ? t("navigation:desktopTabBar.hideRightSidebar")
+                : t("navigation:desktopTabBar.showRightSidebar")
+            }
+            title={t("navigation:desktopTabBar.rightSidebarAlt")}
+            aria-expanded={inspectorOpen}
+            aria-controls="desktop-inspector"
+            onClick={onToggleInspector}
+          >
+            <PanelRight size={17} />
+          </Button>
         </div>
       )}
       <PreviewCard.Root

@@ -188,18 +188,16 @@ function installTerminalBridge(
   return { terminal, commands, emit };
 }
 
-test("resolveTabTerminalTarget resolves workspace, authoritative worktree, SSH, cloud, and local-home targets", () => {
+test("resolveTabTerminalTarget resolves project, authoritative worktree, SSH, cloud, temporary, and local-home targets", () => {
   const library = makeLibrary();
 
-  // Local project root draft
   expect(resolveTabTerminalTarget(makeTab({ workspaceId: "ws-root" }), library)).toEqual({
     kind: "ready",
     target: { kind: "workspace", workspaceId: "ws-root" },
-    targetLabel: "eta",
+    targetLabel: "Eta",
     isWorktree: false,
   });
 
-  // Thread's authoritative worktree workspaceId beats stale tab.workspaceId
   expect(
     resolveTabTerminalTarget(makeTab({ threadId: "thread-wt", workspaceId: "ws-root" }), library),
   ).toEqual({
@@ -209,7 +207,6 @@ test("resolveTabTerminalTarget resolves workspace, authoritative worktree, SSH, 
     isWorktree: true,
   });
 
-  // Thread's authoritative SSH binding beats stale local tab fields
   expect(
     resolveTabTerminalTarget(
       makeTab({ threadId: "thread-ssh", workspaceId: "ws-root", environment: "local" }),
@@ -225,7 +222,6 @@ test("resolveTabTerminalTarget resolves workspace, authoritative worktree, SSH, 
     targetLabel: "deploy@prod-box",
   });
 
-  // Unconfigured SSH draft
   expect(
     resolveTabTerminalTarget(
       makeTab({ workspaceId: null, environment: "ssh", ssh: undefined }),
@@ -236,7 +232,6 @@ test("resolveTabTerminalTarget resolves workspace, authoritative worktree, SSH, 
     targetLabel: "SSH",
   });
 
-  // Cloud Bot thread and cloud draft
   expect(
     resolveTabTerminalTarget(
       makeTab({ threadId: "bot:1:thread-cloud", workspaceId: "bot:1:ws-cloud" }),
@@ -253,7 +248,6 @@ test("resolveTabTerminalTarget resolves workspace, authoritative worktree, SSH, 
     targetLabel: "Terminal",
   });
 
-  // Temporary workspace uses friendly label instead of raw UUID directory basename
   expect(resolveTabTerminalTarget(makeTab({ workspaceId: "ws-temp" }), library)).toEqual({
     kind: "ready",
     target: { kind: "workspace", workspaceId: "ws-temp" },
@@ -261,7 +255,6 @@ test("resolveTabTerminalTarget resolves workspace, authoritative worktree, SSH, 
     isWorktree: false,
   });
 
-  // Local draft without workspace falls back to local-home
   expect(resolveTabTerminalTarget(makeTab({ workspaceId: null }), library)).toEqual({
     kind: "ready",
     target: { kind: "local-home" },
@@ -269,7 +262,7 @@ test("resolveTabTerminalTarget resolves workspace, authoritative worktree, SSH, 
   });
 });
 
-test("opening drawer auto-spawns first session, buffers early stdout before mount, and kills tab sessions on close", async () => {
+test("showing Terminal inspector auto-spawns first session, buffers early stdout before mount, preserves across hide, and kills tab sessions on close", async () => {
   const { commands, emit } = installTerminalBridge();
   const library = makeLibrary();
   let controller!: TerminalController;
@@ -277,11 +270,13 @@ test("opening drawer auto-spawns first session, buffers early stdout before moun
   function Harness({
     tabs,
     activeTab,
+    visible,
   }: {
     tabs: readonly ConversationTab[];
     activeTab: ConversationTab | undefined;
+    visible: boolean;
   }) {
-    controller = useTerminal({ activeTab, tabs, library });
+    controller = useTerminal({ activeTab, tabs, library, visible });
     return null;
   }
 
@@ -290,18 +285,16 @@ test("opening drawer auto-spawns first session, buffers early stdout before moun
   const container = document.createElement("div");
   document.body.append(container);
   root = createRoot(container);
-  await act(async () => {
-    root!.render(createElement(Harness, { tabs: [tabA, tabB], activeTab: tabA }));
-  });
 
-  expect(controller.open).toBe(false);
+  await act(async () => {
+    root!.render(createElement(Harness, { tabs: [tabA, tabB], activeTab: tabA, visible: false }));
+  });
   expect(commands).toHaveLength(0);
 
-  // Opening drawer auto-spawns a session targeting ws-root.
+  // Becoming visible auto-spawns a session targeting ws-root.
   await act(async () => {
-    controller.toggleTerminal(tabA.id);
+    root!.render(createElement(Harness, { tabs: [tabA, tabB], activeTab: tabA, visible: true }));
   });
-  expect(controller.open).toBe(true);
   expect(commands).toHaveLength(1);
   expect(commands[0]).toMatchObject({
     type: "create",
@@ -327,26 +320,26 @@ test("opening drawer auto-spawns first session, buffers early stdout before moun
   });
   expect(received).toEqual(["hello ", "world\r\n"]);
 
-  // Live output after attach routes directly without buffering.
   emit({ type: "data", terminalId: firstId, data: "$ " });
   expect(received).toEqual(["hello ", "world\r\n", "$ "]);
   detach();
 
-  // Hiding and reopening preserves the running session without respawning.
-  await act(async () => controller.toggleTerminal(tabA.id));
-  expect(controller.open).toBe(false);
-  await act(async () => controller.toggleTerminal(tabA.id));
-  expect(controller.open).toBe(true);
+  // Hiding inspector or switching to another inspector tab preserves the running session.
+  await act(async () => {
+    root!.render(createElement(Harness, { tabs: [tabA, tabB], activeTab: tabA, visible: false }));
+  });
+  await act(async () => {
+    root!.render(createElement(Harness, { tabs: [tabA, tabB], activeTab: tabA, visible: true }));
+  });
   expect(commands).toHaveLength(1);
   expect(controller.sessionsByTab.get("constructor")).toHaveLength(1);
 
-  // Closing conversation tab A sends kill-tab and removes its sessions.
+  // Closing conversation tab A sends kill-tab and auto-spawns tab B's worktree terminal.
   await act(async () => {
-    root!.render(createElement(Harness, { tabs: [tabB], activeTab: tabB }));
+    root!.render(createElement(Harness, { tabs: [tabB], activeTab: tabB, visible: true }));
   });
   expect(commands.some((cmd) => cmd.type === "kill-tab" && cmd.tabId === "constructor")).toBe(true);
   expect(controller.sessionsByTab.has("constructor")).toBe(false);
-  // Switching to tab B while drawer is open auto-spawns its worktree terminal.
   expect(
     commands.some(
       (cmd) =>
@@ -374,11 +367,13 @@ test("restart replaces exited session in-place and in-flight create killed befor
   function Harness({
     tabs,
     activeTab,
+    visible,
   }: {
     tabs: readonly ConversationTab[];
     activeTab: ConversationTab;
+    visible: boolean;
   }) {
-    controller = useTerminal({ activeTab, tabs, library });
+    controller = useTerminal({ activeTab, tabs, library, visible });
     return null;
   }
 
@@ -387,13 +382,12 @@ test("restart replaces exited session in-place and in-flight create killed befor
   document.body.append(container);
   root = createRoot(container);
   await act(async () => {
-    root!.render(createElement(Harness, { tabs: [tab], activeTab: tab }));
+    root!.render(createElement(Harness, { tabs: [tab], activeTab: tab, visible: true }));
   });
 
-  await act(async () => controller.openTerminal(tab.id));
   const initialId = controller.sessionsByTab.get(tab.id)![0]!.id;
 
-  // Exit arrives BEFORE create resolves — must stay exited when create finishes!
+  // Exit arrives BEFORE create resolves — must stay exited when create finishes.
   await act(async () => {
     emit({ type: "exit", terminalId: initialId, exitCode: 127 });
   });
@@ -420,14 +414,13 @@ test("restart replaces exited session in-place and in-flight create killed befor
   expect(restarted.status).toBe("starting");
   expect(controller.activeSessionByTab.get(tab.id)).toBe(restarted.id);
 
-  // Kill the restarted session BEFORE its create resolves — late resolution must dispose via kill!
+  // Kill the restarted session BEFORE its create resolves — late resolution must dispose via kill.
   await act(async () => {
     controller.killSession(tab.id, restarted.id);
   });
-  const killCountBeforeLateResolve = commands.filter(
-    (cmd) => cmd.type === "kill" && cmd.terminalId === restarted.id,
-  ).length;
-  expect(killCountBeforeLateResolve).toBe(1);
+  expect(
+    commands.filter((cmd) => cmd.type === "kill" && cmd.terminalId === restarted.id),
+  ).toHaveLength(1);
 
   await act(async () => {
     pendingResolvers.get(restarted.id)!({
@@ -442,6 +435,6 @@ test("restart replaces exited session in-place and in-flight create killed befor
 
   expect(controller.sessionsByTab.get(tab.id)).toBeUndefined();
   expect(
-    commands.filter((cmd) => cmd.type === "kill" && cmd.terminalId === restarted.id).length,
-  ).toBe(2);
+    commands.filter((cmd) => cmd.type === "kill" && cmd.terminalId === restarted.id),
+  ).toHaveLength(2);
 });

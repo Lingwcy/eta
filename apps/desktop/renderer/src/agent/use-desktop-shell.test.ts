@@ -107,7 +107,10 @@ test.each(["github", "diff"] as const)(
     }
     await act(async () => root!.render(createElement(Harness)));
     const button = container.querySelector("button")!;
-    expect(button.disabled).toBe(true);
+    // Terminal keeps the right sidebar available on every conversation without auto-opening it.
+    expect(button.disabled).toBe(false);
+    expect(button.getAttribute("aria-expanded")).toBe("false");
+    expect(button.textContent).toBe("terminal");
     fixture[kind] = true;
     await act(async () => root!.render(createElement(Harness)));
     expect(button.disabled).toBe(false);
@@ -138,7 +141,7 @@ test("an explicit diff action opens the sidebar even when initially collapsed", 
   expect(container.textContent).toBe("diff");
 });
 
-test("toggleTerminal switches from a non-conversation tab to the inspected conversation and opens the drawer, and appendTerminalContextToDraft appends cleanly", async () => {
+test("toggleTerminal opens/closes the right inspector on the terminal tab and appendTerminalContextToDraft appends cleanly", async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   Object.defineProperty(window, "eta", {
     configurable: true,
@@ -171,13 +174,17 @@ test("toggleTerminal switches from a non-conversation tab to the inspected conve
   root = createRoot(container);
   await act(async () => root!.render(createElement(Harness)));
 
-  expect(shell.terminal.open).toBe(false);
+  expect(shell.inspectorOpen).toBe(false);
   await act(async () => shell.toggleTerminal());
-  expect(fixture.select).toHaveBeenCalledWith("draft");
-  expect(shell.terminal.open).toBe(true);
+  expect(shell.inspectorOpen).toBe(true);
+  expect(shell.inspectorContent).toBe("terminal");
+
+  await act(async () => shell.toggleTerminal());
+  expect(shell.inspectorOpen).toBe(false);
 
   await act(async () => shell.appendTerminalContextToDraft("draft", "```terminal\nfail\n```"));
   expect(fixture.updateConversation).toHaveBeenCalledWith("draft", {
     draft: "Investigate test failure\n\n```terminal\nfail\n```\n",
   });
+  expect(fixture.select).toHaveBeenCalledWith("draft");
 });

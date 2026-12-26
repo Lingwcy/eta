@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, createElement } from "react";
+import { act, createElement, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vite-plus/test";
 import type { DesktopLibrary } from "../../../../src/bridge.ts";
@@ -10,8 +10,9 @@ import type {
 } from "../../../../src/shared/terminal.ts";
 import type { ConversationTab } from "@/agent/desktop-tabs";
 import { TerminalStreamHub, useTerminal, type TerminalController } from "@/agent/use-terminal";
+import { InspectorTabs, type InspectorContent } from "@/components/inspector/inspector-tabs";
 import { i18n } from "@/i18n";
-import { TerminalDrawer } from "./terminal-drawer";
+import { TerminalPanel } from "./terminal-panel";
 import { handleTerminalKeyEvent, type TerminalViewProps } from "./terminal-view";
 
 const viewHooks = vi.hoisted(() => ({
@@ -21,7 +22,7 @@ const viewHooks = vi.hoisted(() => ({
     | undefined,
 }));
 
-// Keep TerminalView focused on real drawer interactions without requiring canvas metrics in jsdom.
+// Keep TerminalView focused on real inspector interactions without requiring canvas metrics in jsdom.
 vi.mock("./terminal-view", async (importOriginal) => {
   const actual = await importOriginal<typeof import("./terminal-view")>();
   viewHooks.RealTerminalView = actual.TerminalView;
@@ -136,8 +137,12 @@ function setupBridge(infoOverrides?: Partial<TerminalSessionInfo>) {
             terminalId: command.terminalId,
             tabId: command.tabId,
             targetKind: command.target.kind === "ssh" ? "ssh" : "local",
-            shell: "/bin/zsh",
-            cwd: "/Users/dev/eta",
+            shell: command.target.kind === "ssh" ? "ssh" : "/bin/zsh",
+            cwd: command.target.kind === "ssh" ? undefined : "/Users/dev/eta",
+            sshTarget:
+              command.target.kind === "ssh"
+                ? (command.target.binding?.target ?? "prod")
+                : undefined,
             status: "running",
             ...infoOverrides,
           } satisfies TerminalSessionInfo;
@@ -151,6 +156,25 @@ function setupBridge(infoOverrides?: Partial<TerminalSessionInfo>) {
         listeners.add(listener);
         return () => listeners.delete(listener);
       }),
+      sshSnapshot: vi.fn(async () => ({
+        configPath: "/Users/dev/.ssh/config",
+        defaultConfigPath: "/Users/dev/.ssh/config",
+        isDefaultConfig: true,
+        targets: [
+          {
+            id: "ssh-1",
+            label: "gpu-box",
+            target: "gpu-box",
+            alias: "gpu-box",
+            host: "10.0.0.8",
+            user: "ubuntu",
+            identityFiles: [],
+            sourceFile: "/Users/dev/.ssh/config",
+          },
+        ],
+        sshAvailable: true,
+        scannedAt: 1,
+      })),
     },
   });
   return {
@@ -161,7 +185,7 @@ function setupBridge(infoOverrides?: Partial<TerminalSessionInfo>) {
   };
 }
 
-test("drawer open/hide preserves sessions, supports create/switch/kill, exited Restart, and Add to Chat", async () => {
+test("TerminalPanel shares InspectorTabs with Diff/Subagents, preserves sessions across tab switches, supports launcher, Restart, and Add to Chat", async () => {
   const { commands, emit } = setupBridge();
   const library = makeLibrary();
   const onAddToChat = vi.fn();
@@ -174,60 +198,81 @@ test("drawer open/hide preserves sessions, supports create/switch/kill, exited R
     draft: "",
   };
 
-  function Harness() {
-    controller = useTerminal({ activeTab: localTab, tabs: [localTab], library });
-    return createElement(TerminalDrawer, {
-      terminal: controller,
-      activeTab: localTab,
-      workspaceActive: true,
-      onAddToChat,
+  function Harness({ open = true }: { open?: boolean }) {
+    const [content, setContent] = useState<InspectorContent>("terminal");
+    const active = open && content === "terminal";
+    controller = useTerminal({ activeTab: localTab, tabs: [localTab], library, visible: active });
+    return createElement(InspectorTabs, {
+      value: content,
+      onChange: setContent,
+      subagents: createElement("div", null, "Subagents panel"),
+      terminal: createElement(TerminalPanel, {
+        terminal: controller,
+        activeTab: localTab,
+        library,
+        active,
+        onAddToChat,
+      }),
     });
   }
 
   const container = document.createElement("div");
   document.body.append(container);
   root = createRoot(container);
-  await act(async () => root!.render(createElement(Harness)));
+  await act(async () => root!.render(createElement(Harness, { open: true })));
 
-  const drawer = () => container.querySelector<HTMLElement>("#terminal-drawer")!;
-  expect(drawer().getAttribute("aria-hidden")).toBe("true");
-  expect(drawer().className).toContain("hidden");
-
-  // Open drawer -> auto-spawns first session.
-  await act(async () => controller.openTerminal(localTab.id));
-  expect(drawer().getAttribute("aria-hidden")).toBe("false");
-  expect(container.querySelectorAll('[role="tab"]')).toHaveLength(1);
+  // Terminal tab auto-spawns first session and portals session pill into InspectorToolbar.
+  const sessionTabs = () =>
+    container.querySelectorAll<HTMLButtonElement>('[aria-label="Terminal sessions"] [role="tab"]');
+  expect(sessionTabs()).toHaveLength(1);
   const firstId = controller.sessionsByTab.get(localTab.id)![0]!.id;
 
-  // Hide drawer -> session stays mounted (preserved), drawer hidden.
-  const hideBtn = container.querySelector<HTMLButtonElement>('[aria-label="Hide terminal"]')!;
-  await act(async () => hideBtn.click());
-  expect(drawer().getAttribute("aria-hidden")).toBe("true");
-  expect(container.querySelector(`[data-testid="mock-terminal-view-${firstId}"]`)).not.toBeNull();
+  // Switch InspectorTabs to Subagents -> terminal stays mounted but hidden, toolbar detaches cleanly.
+  const subagentsTab = container.querySelector<HTMLButtonElement>(
+    'button[aria-label="Subagents"]',
+  )!;
+  await act(async () => subagentsTab.click());
   expect(
     container
       .querySelector(`[data-testid="mock-terminal-view-${firstId}"]`)!
       .getAttribute("data-visible"),
   ).toBe("false");
+  expect(sessionTabs()).toHaveLength(0);
 
-  // Reopen -> same session still active, no duplicate create.
-  await act(async () => controller.openTerminal(localTab.id));
+  // Switch back to Terminal -> same session restored, no duplicate create.
+  const terminalTab = container.querySelector<HTMLButtonElement>('button[aria-label="Terminal"]')!;
+  await act(async () => terminalTab.click());
   expect(commands.filter((cmd) => cmd.type === "create")).toHaveLength(1);
+  expect(sessionTabs()).toHaveLength(1);
 
-  // Create a second session via "+".
+  // Create a second session via "+" in InspectorToolbar.
   const newBtn = container.querySelector<HTMLButtonElement>('[aria-label="New terminal"]')!;
   await act(async () => newBtn.click());
-  const tabs = container.querySelectorAll<HTMLButtonElement>('[role="tab"]');
-  expect(tabs).toHaveLength(2);
-  expect(tabs[1]!.getAttribute("aria-selected")).toBe("true");
+  expect(sessionTabs()).toHaveLength(2);
+  expect(sessionTabs()[1]!.getAttribute("aria-selected")).toBe("true");
 
-  // Switch back to first tab.
-  await act(async () => tabs[0]!.click());
-  expect(
-    container.querySelectorAll<HTMLButtonElement>('[role="tab"]')[0]!.getAttribute("aria-selected"),
-  ).toBe("true");
+  // Launch an SSH terminal from the target launcher popover.
+  const pickerTrigger = container.querySelector<HTMLButtonElement>(
+    'button[aria-label="Open terminal in…"]',
+  )!;
+  await act(async () => pickerTrigger.click());
+  const sshOption = [...document.body.querySelectorAll<HTMLButtonElement>("button")].find((btn) =>
+    btn.textContent?.includes("gpu-box"),
+  )!;
+  expect(sshOption).toBeDefined();
+  await act(async () => sshOption.click());
+  expect(commands.at(-1)).toMatchObject({
+    type: "create",
+    tabId: "tab-local",
+    target: {
+      kind: "ssh",
+      binding: expect.objectContaining({ target: "gpu-box", user: "ubuntu" }),
+    },
+  });
+  expect(sessionTabs()).toHaveLength(3);
 
-  // Report selection on first terminal -> "Add to Chat" button appears and appends formatted snippet.
+  // Switch back to first session and verify Add to Chat.
+  await act(async () => sessionTabs()[0]!.click());
   expect(container.textContent).not.toContain("Add to Chat");
   await act(async () => {
     viewHooks.onSelectionChange.get(firstId)?.("AssertionError: expected 1 to be 2\n");
@@ -235,14 +280,13 @@ test("drawer open/hide preserves sessions, supports create/switch/kill, exited R
   const addToChatBtn = [...container.querySelectorAll<HTMLButtonElement>("button")].find((btn) =>
     btn.textContent?.includes("Add to Chat"),
   )!;
-  expect(addToChatBtn).toBeDefined();
   await act(async () => addToChatBtn.click());
   expect(onAddToChat).toHaveBeenCalledWith(
     "tab-local",
     "From terminal (zsh):\n```terminal\nAssertionError: expected 1 to be 2\n```",
   );
 
-  // Emit exit on first session -> exited badge & Restart button appear; clicking Restart spawns replacement.
+  // Emit exit on first session -> Exited badge & Restart appear; clicking Restart spawns replacement.
   await act(async () => {
     emit({ type: "exit", terminalId: firstId, exitCode: 1 });
   });
@@ -253,12 +297,12 @@ test("drawer open/hide preserves sessions, supports create/switch/kill, exited R
   expect(restartedId).not.toBe(firstId);
   expect(controller.sessionsByTab.get(localTab.id)![0]!.status).toBe("running");
 
-  // Kill second session via close button.
+  // Kill second session via its close button.
   const secondId = controller.sessionsByTab.get(localTab.id)![1]!.id;
   const closeBtns = container.querySelectorAll<HTMLButtonElement>('[aria-label^="Close "]');
   await act(async () => closeBtns[1]!.click());
   expect(commands.some((cmd) => cmd.type === "kill" && cmd.terminalId === secondId)).toBe(true);
-  expect(container.querySelectorAll('[role="tab"]')).toHaveLength(1);
+  expect(sessionTabs()).toHaveLength(2);
 });
 
 test("Cloud Bot tab shows notice and Open local terminal CTA spawns local-home shell", async () => {
@@ -275,12 +319,17 @@ test("Cloud Bot tab shows notice and Open local terminal CTA spawns local-home s
   };
 
   function Harness() {
-    controller = useTerminal({ activeTab: cloudTab, tabs: [cloudTab], library });
-    return createElement(TerminalDrawer, {
-      terminal: controller,
-      activeTab: cloudTab,
-      workspaceActive: true,
-      onAddToChat: vi.fn(),
+    controller = useTerminal({ activeTab: cloudTab, tabs: [cloudTab], library, visible: true });
+    return createElement(InspectorTabs, {
+      value: "terminal",
+      onChange: () => {},
+      terminal: createElement(TerminalPanel, {
+        terminal: controller,
+        activeTab: cloudTab,
+        library,
+        active: true,
+        onAddToChat: vi.fn(),
+      }),
     });
   }
 
@@ -289,15 +338,12 @@ test("Cloud Bot tab shows notice and Open local terminal CTA spawns local-home s
   root = createRoot(container);
   await act(async () => root!.render(createElement(Harness)));
 
-  await act(async () => controller.openTerminal(cloudTab.id));
   expect(commands).toHaveLength(0);
   expect(container.textContent).toContain("Embedded terminal is not available for Cloud Bot chats");
 
   const cta = [...container.querySelectorAll<HTMLButtonElement>("button")].find((btn) =>
     btn.textContent?.includes("Open local terminal"),
   )!;
-  expect(cta).toBeDefined();
-
   await act(async () => cta.click());
   expect(commands).toHaveLength(1);
   expect(commands[0]).toMatchObject({
@@ -306,50 +352,6 @@ test("Cloud Bot tab shows notice and Open local terminal CTA spawns local-home s
     target: { kind: "local-home" },
   });
   expect(container.textContent).toContain("Directory not found; opened in home folder");
-});
-
-test("unconfigured SSH draft shows actionable notice with Open local terminal CTA", async () => {
-  const { commands } = setupBridge();
-  const library = makeLibrary();
-  let controller!: TerminalController;
-
-  const sshDraftTab: ConversationTab = {
-    id: "tab-ssh-draft",
-    kind: "conversation",
-    workspaceId: null,
-    environment: "ssh",
-    draft: "",
-  };
-
-  function Harness() {
-    controller = useTerminal({ activeTab: sshDraftTab, tabs: [sshDraftTab], library });
-    return createElement(TerminalDrawer, {
-      terminal: controller,
-      activeTab: sshDraftTab,
-      workspaceActive: true,
-      onAddToChat: vi.fn(),
-    });
-  }
-
-  const container = document.createElement("div");
-  document.body.append(container);
-  root = createRoot(container);
-  await act(async () => root!.render(createElement(Harness)));
-
-  await act(async () => controller.openTerminal(sshDraftTab.id));
-  expect(commands).toHaveLength(0);
-  expect(container.textContent).toContain("Select an SSH host first");
-
-  const cta = [...container.querySelectorAll<HTMLButtonElement>("button")].find((btn) =>
-    btn.textContent?.includes("Open local terminal"),
-  )!;
-  await act(async () => cta.click());
-  expect(commands).toHaveLength(1);
-  expect(commands[0]).toMatchObject({
-    type: "create",
-    tabId: "tab-ssh-draft",
-    target: { kind: "local-home" },
-  });
 });
 
 test("real TerminalView guards IME Enter in inline search and closes cleanly on Escape", async () => {
@@ -378,7 +380,6 @@ test("real TerminalView guards IME Enter in inline search and closes cleanly on 
   const input = container.querySelector<HTMLInputElement>('input[aria-label="Find in terminal"]')!;
   expect(input).not.toBeNull();
 
-  // IME composing Enter must NOT be prevented or close/submit search.
   const composingEnter = new KeyboardEvent("keydown", {
     key: "Enter",
     isComposing: true,
@@ -388,7 +389,6 @@ test("real TerminalView guards IME Enter in inline search and closes cleanly on 
   await act(async () => input.dispatchEvent(composingEnter));
   expect(composingEnter.defaultPrevented).toBe(false);
 
-  // Regular Enter calls preventDefault to run findNext.
   const normalEnter = new KeyboardEvent("keydown", {
     key: "Enter",
     bubbles: true,
@@ -397,7 +397,6 @@ test("real TerminalView guards IME Enter in inline search and closes cleanly on 
   await act(async () => input.dispatchEvent(normalEnter));
   expect(normalEnter.defaultPrevented).toBe(true);
 
-  // Escape closes search bar.
   const esc = new KeyboardEvent("keydown", {
     key: "Escape",
     bubbles: true,
@@ -432,7 +431,6 @@ test("handleTerminalKeyEvent enforces macOS, Windows, Linux, search, and global 
     openSearch,
   };
 
-  // Ctrl+` and macOS Cmd+J bypass xterm (return false)
   expect(
     handleTerminalKeyEvent(
       new KeyboardEvent("keydown", { key: "`", code: "Backquote", ctrlKey: true }),
@@ -445,13 +443,10 @@ test("handleTerminalKeyEvent enforces macOS, Windows, Linux, search, and global 
   expect(
     handleTerminalKeyEvent(new KeyboardEvent("keydown", { key: "k", metaKey: true }), macDeps),
   ).toBe(false);
-
-  // macOS Ctrl+C stays SIGINT (returns true) even with selection
   expect(
     handleTerminalKeyEvent(new KeyboardEvent("keydown", { key: "c", ctrlKey: true }), macDeps),
   ).toBe(true);
 
-  // macOS Cmd+C copies selection; Cmd+V returns false without preventDefault
   const cmdC = new KeyboardEvent("keydown", { key: "c", metaKey: true, cancelable: true });
   expect(handleTerminalKeyEvent(cmdC, macDeps)).toBe(false);
   expect(writeText).toHaveBeenCalledWith("selected text");
@@ -460,7 +455,6 @@ test("handleTerminalKeyEvent enforces macOS, Windows, Linux, search, and global 
   expect(handleTerminalKeyEvent(cmdV, macDeps)).toBe(false);
   expect(cmdV.defaultPrevented).toBe(false);
 
-  // macOS Cmd+Left/Right/Backspace and Option+Left/Right translate to readline escapes
   handleTerminalKeyEvent(
     new KeyboardEvent("keydown", { key: "ArrowLeft", metaKey: true }),
     macDeps,
@@ -486,18 +480,15 @@ test("handleTerminalKeyEvent enforces macOS, Windows, Linux, search, and global 
     "\x1bf",
   ]);
 
-  // Cmd+F opens inline search on macOS
   const cmdF = new KeyboardEvent("keydown", { key: "f", metaKey: true, cancelable: true });
   expect(handleTerminalKeyEvent(cmdF, macDeps)).toBe(false);
   expect(cmdF.defaultPrevented).toBe(true);
   expect(openSearch).toHaveBeenCalledOnce();
 
-  // Shift+Tab calls preventDefault and returns true so PTY gets it
   const shiftTab = new KeyboardEvent("keydown", { key: "Tab", shiftKey: true, cancelable: true });
   expect(handleTerminalKeyEvent(shiftTab, macDeps)).toBe(true);
   expect(shiftTab.defaultPrevented).toBe(true);
 
-  // Windows Ctrl+C copies when selected, stays SIGINT when unselected
   const winSelected = { ...macDeps, isMac: false, isWindows: true, hasSelection: () => true };
   expect(
     handleTerminalKeyEvent(new KeyboardEvent("keydown", { key: "c", ctrlKey: true }), winSelected),

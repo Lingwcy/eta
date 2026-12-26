@@ -111,6 +111,7 @@ export function useDesktopShell() {
   });
   const diffAvailable = diff.available;
   const fileViewerAvailable = fileViewer.available;
+  const terminalAvailable = Boolean(inspectorConversation);
   const activeInspectorContent: InspectorContent =
     inspectorContent === "files" && fileViewerAvailable
       ? "files"
@@ -120,15 +121,23 @@ export function useDesktopShell() {
           ? "github"
           : inspectorContent === "subagents" && subagents.length
             ? "subagents"
-            : fileViewerAvailable
-              ? "files"
-              : subagents.length
-                ? "subagents"
-                : githubAvailable
-                  ? "github"
-                  : "diff";
+            : inspectorContent === "terminal" && terminalAvailable
+              ? "terminal"
+              : fileViewerAvailable
+                ? "files"
+                : subagents.length
+                  ? "subagents"
+                  : githubAvailable
+                    ? "github"
+                    : diffAvailable
+                      ? "diff"
+                      : "terminal";
   const inspectorAvailable =
-    fileViewerAvailable || subagents.length > 0 || githubAvailable || diffAvailable;
+    fileViewerAvailable ||
+    subagents.length > 0 ||
+    githubAvailable ||
+    diffAvailable ||
+    terminalAvailable;
   const inspectorOpen = inspectorAvailable && inspectorExpanded;
   useEffect(() => {
     githubClient.clear();
@@ -141,7 +150,9 @@ export function useDesktopShell() {
           ? !diffAvailable
           : next === "github"
             ? !githubAvailable
-            : !subagents.length
+            : next === "subagents"
+              ? !subagents.length
+              : !terminalAvailable
     )
       return;
     setInspectorContent(next);
@@ -165,30 +176,25 @@ export function useDesktopShell() {
       navigation.state.tabs.filter((tab): tab is ConversationTab => tab.kind === "conversation"),
     [navigation.state.tabs],
   );
-  const activeTab =
-    navigation.tabs.activeTab ??
-    navigation.state.tabs.find((tab) => tab.id === navigation.state.activeId) ??
-    navigation.state.tabs[0];
-  const activeConversationTab = activeTab?.kind === "conversation" ? activeTab : undefined;
+  const terminalVisible = inspectorOpen && activeInspectorContent === "terminal";
   const terminal = useTerminal({
-    activeTab: activeConversationTab,
+    activeTab: inspectorConversation,
     tabs: conversationTabs,
     library: desktop.library,
+    visible: terminalVisible,
   });
   const toggleTerminal = useCallback(() => {
-    const current =
-      navigation.tabs.activeTab ??
-      navigation.state.tabs.find((tab) => tab.id === navigation.state.activeId);
-    if (current?.kind === "conversation") {
-      terminal.toggleTerminal(current.id);
+    if (inspectorOpen && activeInspectorContent === "terminal") {
+      setInspectorExpanded(false);
       return;
     }
     const snapshot = navigation.tabs.getSnapshot?.() ?? navigation.state;
-    const existing = inspectedConversation(snapshot);
-    const targetTabId = existing ? existing.id : navigation.tabs.newConversation();
-    if (existing) navigation.tabs.select(existing.id);
-    terminal.openTerminal(targetTabId);
-  }, [navigation.tabs, navigation.state, terminal]);
+    if (!inspectedConversation(snapshot)) {
+      navigation.tabs.newConversation();
+    }
+    setInspectorContent("terminal");
+    setInspectorExpanded(true);
+  }, [inspectorOpen, activeInspectorContent, navigation.tabs, navigation.state]);
   const appendTerminalContextToDraft = useCallback(
     (tabId: string, snippet: string) => {
       const snapshot = navigation.tabs.getSnapshot?.() ?? navigation.state;
@@ -199,6 +205,7 @@ export function useDesktopShell() {
       const existing = tab.draft.trimEnd();
       const nextDraft = existing ? `${existing}\n\n${snippet}\n` : `${snippet}\n`;
       navigation.tabs.updateConversation(tabId, { draft: nextDraft });
+      if (snapshot.activeId !== tabId) navigation.tabs.select(tabId);
     },
     [navigation.tabs, navigation.state],
   );
