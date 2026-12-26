@@ -89,7 +89,7 @@ function SessionPill({
     <div
       ref={pillRef}
       className={cn(
-        "group flex h-6 max-w-36 shrink-0 items-center rounded-md text-xs transition-colors duration-(--eta-duration-fast)",
+        "group relative flex h-6 max-w-36 shrink-0 items-center rounded-md text-xs transition-colors duration-(--eta-duration-fast)",
         selected
           ? "bg-contrast/[0.07] text-heading"
           : "text-subtle hover:bg-contrast/[0.045] hover:text-heading",
@@ -101,10 +101,7 @@ function SessionPill({
         aria-selected={selected}
         title={tooltip}
         onClick={onSelect}
-        className={cn(
-          "eta-press-motion relative flex h-full min-w-0 cursor-pointer items-center gap-1.5 rounded-md px-2 outline-none focus-visible:ring-2 focus-visible:ring-focus-ring-400",
-          selected && "pr-1",
-        )}
+        className="eta-press-motion relative flex h-full min-w-0 cursor-pointer items-center gap-1.5 rounded-md pr-6 pl-2 font-medium outline-none focus-visible:ring-2 focus-visible:ring-focus-ring-400"
         {...ripple}
       >
         {session.status === "starting" ? (
@@ -126,17 +123,17 @@ function SessionPill({
             )}
           />
         )}
-        <span className={cn("truncate", selected && "font-medium")}>{session.title}</span>
+        <span className="truncate">{session.title}</span>
       </button>
       <button
         type="button"
         aria-label={t("terminal:drawer.closeSession", { title: session.title })}
         onClick={onClose}
         className={cn(
-          "mr-0.5 size-4 shrink-0 cursor-pointer items-center justify-center rounded-sm text-muted outline-none transition-colors duration-(--eta-duration-fast) hover:bg-contrast/[0.08] hover:text-heading focus-visible:ring-2 focus-visible:ring-focus-ring-400",
+          "absolute right-1 flex size-4 shrink-0 cursor-pointer items-center justify-center rounded-sm text-muted outline-none transition-opacity duration-(--eta-duration-fast) hover:bg-contrast/[0.08] hover:text-heading focus-visible:ring-2 focus-visible:ring-focus-ring-400",
           selected
-            ? "flex opacity-70 hover:opacity-100"
-            : "hidden group-hover:flex group-focus-within:flex opacity-75 hover:opacity-100",
+            ? "opacity-70 hover:opacity-100"
+            : "pointer-events-none opacity-0 group-hover:pointer-events-auto group-hover:opacity-75 group-focus-within:pointer-events-auto group-focus-within:opacity-100 hover:opacity-100",
         )}
       >
         <X size={11} aria-hidden="true" />
