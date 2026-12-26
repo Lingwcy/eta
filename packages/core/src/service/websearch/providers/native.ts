@@ -23,7 +23,7 @@ import {
 
 const CODEX_RESPONSES_ENDPOINT = "https://chatgpt.com/backend-api/codex/responses";
 const OPENAI_RESPONSES_ENDPOINT = "https://api.openai.com/v1/responses";
-const DEEPSEEK_RESPONSES_ENDPOINT = "https://api.deepseek.com/responses";
+const DEEPSEEK_SEARCH_ENDPOINT = "https://api.deepseek.com/v1/tools/search";
 const GEMINI_SEARCH_ENDPOINT =
   "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent";
 const CODEX_JWT_CLAIM_PATH = "https://api.openai.com/auth";
@@ -128,6 +128,28 @@ export function extractResponsesOutput(
           if (item) found.push(item);
         }
       }
+      if (Array.isArray(part.citations)) {
+        for (const citation of part.citations) {
+          if (!isRecord(citation)) continue;
+          const source = isRecord(citation.source) ? citation.source : citation;
+          const start = typeof citation.start_index === "number" ? citation.start_index : undefined;
+          const end = typeof citation.end_index === "number" ? citation.end_index : undefined;
+          let snippet: string | undefined;
+          if (partText && start !== undefined && end !== undefined && end >= start) {
+            snippet = partText.slice(
+              Math.max(0, start - 180),
+              Math.min(partText.length, end + 180),
+            );
+          }
+          const item = toResultItem({
+            url: source.url,
+            title: source.title,
+            snippet,
+            publishedAt: source.page_age ?? source.date,
+          });
+          if (item) found.push(item);
+        }
+      }
     }
   };
 
@@ -170,6 +192,7 @@ export function parseResponsesSearchBody(body: string, maxResults: number): WebS
     return Array.isArray(parsed.output) ? extractResponsesOutput(parsed.output, maxResults) : [];
   }
   const outputItems: unknown[] = [];
+  const streamedAnnotations: WebSearchResultItem[] = [];
   let completedOutput: unknown[] | undefined;
   for (const block of body.replace(/\r\n/gu, "\n").split("\n\n")) {
     if (!block.trim()) continue;
@@ -189,14 +212,57 @@ export function parseResponsesSearchBody(body: string, maxResults: number): WebS
     if (
       event.type === "response.completed" &&
       isRecord(event.response) &&
-      Array.isArray(event.response.output)
+      Array.isArray(event.response.output) &&
+      event.response.output.length > 0
     ) {
       completedOutput = event.response.output;
     } else if (event.type === "response.output_item.done" && isRecord(event.item)) {
       outputItems.push(event.item);
+    } else if (
+      event.type === "response.output_text.annotation.added" &&
+      isRecord(event.annotation)
+    ) {
+      const ann = event.annotation;
+      const item = toResultItem({
+        url: ann.url ?? (isRecord(ann.url_citation) ? ann.url_citation.url : undefined),
+        title: ann.title ?? (isRecord(ann.url_citation) ? ann.url_citation.title : undefined),
+      });
+      if (item) streamedAnnotations.push(item);
     }
   }
-  return extractResponsesOutput(completedOutput ?? outputItems, maxResults);
+  const extracted = extractResponsesOutput(completedOutput ?? outputItems, maxResults);
+  if (extracted.length > 0) return extracted;
+  return streamedAnnotations.slice(0, maxResults);
+}
+
+/** Parse DeepSeek's standalone /v1/tools/search JSON response. */
+export function parseDeepSeekSearchBody(body: string, maxResults: number): WebSearchResultItem[] {
+  const parsed = JSON.parse(body) as {
+    results?: Array<{
+      url?: unknown;
+      title?: unknown;
+      snippet?: unknown;
+      summary?: unknown;
+      content?: unknown;
+      date?: unknown;
+    }>;
+  };
+  const items: WebSearchResultItem[] = [];
+  for (const row of parsed.results ?? []) {
+    const snippet =
+      (typeof row.snippet === "string" && row.snippet.trim() ? row.snippet : undefined) ??
+      (typeof row.summary === "string" && row.summary.trim() ? row.summary : undefined) ??
+      (typeof row.content === "string" && row.content.trim() ? row.content : undefined);
+    const item = toResultItem({
+      url: row.url,
+      title: row.title,
+      snippet,
+      publishedAt: row.date,
+    });
+    if (item) items.push(item);
+    if (items.length >= maxResults) break;
+  }
+  return items;
 }
 
 export function parseGeminiGroundingBody(body: string, maxResults: number): WebSearchResultItem[] {
@@ -309,6 +375,7 @@ export const codexNativeAdapter: WebSearchAdapter = {
             model: "gpt-6-luna",
             store: false,
             stream: true,
+            reasoning: { effort: "low" },
             instructions: NATIVE_SEARCH_INSTRUCTIONS,
             tools: [{ type: "web_search" }],
             input: [{ role: "user", content: buildNativePrompt(input) }],
@@ -347,8 +414,13 @@ export const deepseekNativeAdapter: WebSearchAdapter = {
           message: "DeepSeek API key is not configured",
         });
       }
+      const effectiveQuery = applyDomainOperators(
+        input.query,
+        input.includeDomains,
+        input.excludeDomains,
+      );
       const { response } = await fetchWithSafeRedirects(
-        DEEPSEEK_RESPONSES_ENDPOINT,
+        DEEPSEEK_SEARCH_ENDPOINT,
         {
           method: "POST",
           headers: {
@@ -358,10 +430,8 @@ export const deepseekNativeAdapter: WebSearchAdapter = {
             Authorization: `Bearer ${token}`,
           },
           body: JSON.stringify({
-            model: "deepseek-flash",
-            instructions: NATIVE_SEARCH_INSTRUCTIONS,
-            tools: [{ type: "web_search" }],
-            input: buildNativePrompt(input),
+            type: "text",
+            query: effectiveQuery,
           }),
         },
         { fetchImpl: ctx.fetchImpl, signal: ctx.signal, timeoutMs: ctx.timeoutMs },
@@ -375,7 +445,7 @@ export const deepseekNativeAdapter: WebSearchAdapter = {
         MAX_SEARCH_RESPONSE_BYTES,
         "DeepSeek web search",
       );
-      return parseResponsesSearchBody(body, input.maxResults);
+      return parseDeepSeekSearchBody(body, input.maxResults);
     } catch (error) {
       throw wrapProviderThrownError("deepseek", "DeepSeek", error, ctx.signal);
     }

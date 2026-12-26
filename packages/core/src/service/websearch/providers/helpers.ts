@@ -50,9 +50,10 @@ export function normalizePublishedAt(raw: unknown): string | undefined {
   if (typeof raw !== "string") return undefined;
   const trimmed = raw.trim();
   if (!trimmed || /^n\/a$/iu.test(trimmed)) return undefined;
+  const isoDatePrefix = trimmed.match(/^(\d{4}-\d{2}-\d{2})(?:$|[T\s])/u)?.[1];
   const parsed = Date.parse(trimmed);
   if (!Number.isFinite(parsed)) return undefined;
-  return new Date(parsed).toISOString().slice(0, 10);
+  return isoDatePrefix ?? new Date(parsed).toISOString().slice(0, 10);
 }
 
 export function recencyStartDateIso(

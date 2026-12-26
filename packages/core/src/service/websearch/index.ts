@@ -349,7 +349,8 @@ export function createWebSearchEngine(options: WebSearchEngineOptions): WebSearc
       triedAny = true;
       try {
         const rawResults = await adapter.search(normalized, ctx);
-        if (execOptions.sessionId) {
+        const deduped = deduplicateResults(rawResults, normalized.maxResults);
+        if (execOptions.sessionId && deduped.length > 0) {
           sessionAffinity.set(execOptions.sessionId, adapter.id);
         }
         return {
@@ -357,7 +358,7 @@ export function createWebSearchEngine(options: WebSearchEngineOptions): WebSearc
           providerName: adapter.name,
           query: normalized.query,
           cached: false,
-          results: deduplicateResults(rawResults, normalized.maxResults),
+          results: deduped,
         };
       } catch (error) {
         const providerError =

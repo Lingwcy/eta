@@ -4,6 +4,7 @@ import { createWebSearchEngine } from "../../../src/service/websearch/index.ts";
 import { parseExaMcpBlocks } from "../../../src/service/websearch/providers/exa.ts";
 import {
   extractCodexAccountId,
+  parseDeepSeekSearchBody,
   parseGeminiGroundingBody,
   parseResponsesSearchBody,
 } from "../../../src/service/websearch/providers/native.ts";
@@ -375,5 +376,66 @@ describe("WebSearchEngine routing, failover, and caching", () => {
     );
     expect(responsesItems).toHaveLength(1);
     expect(responsesItems[0]?.domain).toBe("api-docs.deepseek.com");
+
+    // Codex SSE sends response.output_item.done with citations, followed by response.completed with output: [].
+    const codexSse = [
+      `event: response.output_item.done\ndata: ${JSON.stringify({
+        type: "response.output_item.done",
+        item: {
+          type: "message",
+          content: [
+            {
+              type: "output_text",
+              text: "AMD 9800X3D is $429 at Best Buy.",
+              annotations: [
+                {
+                  type: "url_citation",
+                  url: "https://www.bestbuy.com/9800x3d",
+                  title: "Best Buy 9800X3D",
+                  start_index: 0,
+                  end_index: 32,
+                },
+              ],
+            },
+          ],
+        },
+      })}`,
+      `event: response.completed\ndata: ${JSON.stringify({
+        type: "response.completed",
+        response: { output: [] },
+      })}`,
+    ].join("\n\n");
+    const codexParsed = parseResponsesSearchBody(codexSse, 5);
+    expect(codexParsed).toHaveLength(1);
+    expect(codexParsed[0]).toMatchObject({
+      url: "https://www.bestbuy.com/9800x3d",
+      title: "Best Buy 9800X3D",
+      domain: "bestbuy.com",
+    });
+
+    // DeepSeek standalone /v1/tools/search JSON response.
+    const dsItems = parseDeepSeekSearchBody(
+      JSON.stringify({
+        type: "text",
+        results: [
+          {
+            title: "AMD 9800X3D 行情",
+            url: "https://www.163.com/dy/article/test.html",
+            date: "2026-11-09T00:00:00+08:00",
+            snippet: "实付约 2878 元",
+          },
+        ],
+      }),
+      5,
+    );
+    expect(dsItems).toEqual([
+      {
+        url: "https://www.163.com/dy/article/test.html",
+        title: "AMD 9800X3D 行情",
+        domain: "163.com",
+        snippet: "实付约 2878 元",
+        publishedAt: "2026-11-09",
+      },
+    ]);
   });
 });

@@ -88,6 +88,35 @@ function looksBinary(bytes: Uint8Array): boolean {
   return false;
 }
 
+function sniffCharset(rawContentType: string, bytes: Uint8Array): string {
+  const headerMatch = rawContentType.match(/charset\s*=\s*"?([a-zA-Z0-9._-]+)"?/iu);
+  let label = headerMatch?.[1]?.trim().toLowerCase();
+  if (!label) {
+    const head = new TextDecoder("latin1").decode(
+      bytes.subarray(0, Math.min(bytes.byteLength, 4096)),
+    );
+    const metaCharset = head.match(/<meta[^>]+charset\s*=\s*["']?\s*([a-zA-Z0-9._-]+)/iu)?.[1];
+    const metaContent = head.match(
+      /<meta[^>]+http-equiv\s*=\s*["']?content-type["']?[^>]+content\s*=\s*["'][^"']*charset\s*=\s*([a-zA-Z0-9._-]+)/iu,
+    )?.[1];
+    label = (metaCharset ?? metaContent)?.trim().toLowerCase();
+  }
+  if (!label || label === "utf8" || label === "utf-8") return "utf-8";
+  if (label === "gb2312" || label === "gbk" || label === "gb_2312" || label === "gb_2312-80") {
+    return "gb18030";
+  }
+  return label;
+}
+
+function decodeTextBytes(bytes: Uint8Array, rawContentType: string): string {
+  const charset = sniffCharset(rawContentType, bytes);
+  try {
+    return new TextDecoder(charset, { fatal: false }).decode(bytes);
+  } catch {
+    return new TextDecoder("utf-8", { fatal: false }).decode(bytes);
+  }
+}
+
 export function createWebFetchEngine(
   options: {
     readonly fetchImpl?: FetchImpl;
@@ -202,7 +231,7 @@ export function createWebFetchEngine(
         );
       }
 
-      const rawText = new TextDecoder("utf-8", { fatal: false }).decode(bytes);
+      const rawText = decodeTextBytes(bytes, rawContentType);
       const isHtml = mime === "text/html" || mime === "application/xhtml+xml";
       const title = isHtml ? extractHtmlTitle(rawText) : undefined;
       let rendered = rawText;

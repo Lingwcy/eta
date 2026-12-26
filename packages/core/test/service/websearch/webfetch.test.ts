@@ -107,4 +107,27 @@ describe("WebFetchEngine", () => {
     expect(md).toContain("omitted for length");
     expect(md.length).toBeLessThan(12_500);
   });
+
+  test("decodes GBK/GB18030 Chinese HTML pages and currency entities without mojibake", async () => {
+    // GBK bytes for "酷睿" (0xbf 0xe1 0xee 0xa3)
+    const prefix = Buffer.from(
+      '<html><head><meta charset="gbk"><title>CPU</title></head><body><p>Intel ',
+      "ascii",
+    );
+    const gbkKuRui = Buffer.from([0xbf, 0xe1, 0xee, 0xa3]);
+    const suffix = Buffer.from(" &yen;1619</p></body></html>", "ascii");
+    const body = Buffer.concat([prefix, gbkKuRui, suffix]);
+
+    const engine = createWebFetchEngine({
+      fetchImpl: async () =>
+        new Response(body, {
+          status: 200,
+          headers: { "content-type": "text/html" },
+        }),
+    });
+
+    const fetched = await engine.fetch({ url: "https://detail.zol.com.cn/cpu/test.html" });
+    const text = fetched.content[0]?.type === "text" ? fetched.content[0].text : "";
+    expect(text).toContain("Intel 酷睿 ¥1619");
+  });
 });

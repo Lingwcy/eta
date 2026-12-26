@@ -19,6 +19,17 @@ const NAMED_ENTITIES: Readonly<Record<string, string>> = {
   rdquo: "”",
   bull: "•",
   middot: "·",
+  yen: "¥",
+  euro: "€",
+  pound: "£",
+  cent: "¢",
+  sect: "§",
+  deg: "°",
+  plusmn: "±",
+  times: "×",
+  divide: "÷",
+  rarr: "→",
+  larr: "←",
 };
 
 export function decodeHtmlEntities(input: string): string {
