@@ -72,6 +72,10 @@ export async function createBotApplication(
       environment: {
         userAgent: "eta-bot",
         shutdown: "preserve",
+        credentials: {
+          store: credentials.store,
+          subscribe: (listener) => credentials.subscribe(listener),
+        },
         allowedSandboxModes: config.allowedSandboxModes ?? sandboxModes,
         sandboxWorkerPath: existsSync(worker) ? worker : undefined,
         codemodeAssets: existsSync(worker)

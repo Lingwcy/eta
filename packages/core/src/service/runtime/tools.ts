@@ -30,6 +30,7 @@ export function createRuntimeTools({
   plugins?: CoreEnvironment["plugins"];
 }) {
   const codingTools = registry.snapshot().extension("coding-tools")!;
+  const webTools = registry.snapshot().extension("web-tools");
   const codemode = registry.snapshot().extension("codemode")!.tools![0]!;
   let computer: Extension | undefined;
   const installedPlugins = new Set<string>();
@@ -56,6 +57,12 @@ export function createRuntimeTools({
       ...codingTools,
       tools: codingTools.tools?.filter((tool) => !disabled.has(tool.name)),
     });
+    if (webTools) {
+      registry.install({
+        ...webTools,
+        tools: webTools.tools?.filter((tool) => !disabled.has(tool.name)),
+      });
+    }
     const state =
       harness() && (await harness()!.snapshot(SkillsDoc, ROOT_CONVERSATION_ID, BACKGROUND_CONTEXT));
     skills = createSkillsExtension(
@@ -132,6 +139,7 @@ export function createRuntimeTools({
                   codemode,
                   subagents.tool,
                   schedule,
+                  ...(registry.snapshot().extension("web-tools")?.tools ?? []),
                   ...(registry.snapshot().extension("computer")?.tools ?? []),
                   ...(registry.snapshot().extension("compute")?.tools ?? []),
                   ...pluginTools,

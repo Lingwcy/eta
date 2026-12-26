@@ -9,6 +9,33 @@ export { ProjectService } from "./service/projects/index.ts";
 export { ThreadService } from "./service/threads/index.ts";
 export { WorkspaceService } from "./service/workspaces/index.ts";
 export { RuntimeSettingsService } from "./service/settings/index.ts";
+export { WebSearchService } from "./service/websearch/index.ts";
+export { WebFetchService } from "./service/webfetch/index.ts";
+export {
+  webSearchKeyedProviderIds,
+  webSearchNativeProviderIds,
+  webSearchProviderIds,
+  webSearchSelectionValues,
+  WebSearchSettingsSchema,
+  normalizeSearxngUrl,
+  webSearchCredentialKey,
+} from "./shared/web-search.ts";
+export type {
+  WebFetchFormat,
+  WebFetchToolDetails,
+  WebSearchKeyedProviderId,
+  WebSearchMode,
+  WebSearchNativeProviderId,
+  WebSearchProviderId,
+  WebSearchProviderStatus,
+  WebSearchRecency,
+  WebSearchResultItem,
+  WebSearchSelection,
+  WebSearchSettings,
+  WebSearchStatusSnapshot,
+  WebSearchTestResult,
+  WebSearchToolDetails,
+} from "./shared/web-search.ts";
 export { RuntimeSettingsSchema, runtimeSettings } from "./shared/runtime-settings.ts";
 export type { RuntimeSettings } from "./shared/runtime-settings.ts";
 export type { CoreEnvironment } from "./service/environment.ts";

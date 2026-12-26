@@ -4,7 +4,7 @@ import type { SandboxMode, SandboxPolicy } from "../shared/sandbox.ts";
 import { sandboxModes } from "../shared/sandbox.ts";
 import type { ExecutionEnv } from "@eta/agent/env";
 import type { Extension } from "@eta/agent";
-import type { Models } from "@earendil-works/pi-ai";
+import type { CredentialStore, Models } from "@earendil-works/pi-ai";
 import type { EtaSessionMetadata } from "../shared/sessions.ts";
 import type { GitHubAdapter } from "../platform/github.ts";
 import type { ComputerService } from "@eta/computer-use/service";
@@ -25,6 +25,10 @@ export interface CoreEnvironment {
     subscribe: (listener: () => void) => () => void;
   };
   readonly harnesses?: ExternalHarnessRegistry;
+  readonly credentials?: {
+    readonly store: CredentialStore;
+    readonly subscribe?: (listener: () => void) => () => void;
+  };
   readonly github?: GitHubAdapter;
   readonly userAgent: string;
   readonly authorizeScheduleWorkspace: (workspaceId: string) => Promise<void>;
@@ -64,6 +68,7 @@ export class CoreEnvironmentService extends Context.Service<
       compute: options.compute,
       plugins: options.plugins,
       harnesses: options.harnesses,
+      credentials: options.credentials,
       shutdown: options.shutdown ?? "preserve",
       allowedSandboxModes: options.allowedSandboxModes ?? sandboxModes,
       sandboxWorkerPath: options.sandboxWorkerPath,

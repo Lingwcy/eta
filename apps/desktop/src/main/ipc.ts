@@ -8,6 +8,10 @@ import { BotConnectionSchema } from "./bot-schema.ts";
 import { BotRequestError } from "../shared/bot-request-error.ts";
 import { SubagentCommandSchema, SubagentSettingsSchema } from "@eta/core/shared/subagent-schema";
 import { builtinToolNames } from "@eta/core/tools";
+import {
+  WebSearchKeyedProviderIdSchema,
+  WebSearchProviderIdSchema,
+} from "@eta/core/shared/web-search";
 import { agentThinkingVariants, seasonalThemes, themePreferences } from "../appearance.ts";
 import { Schema } from "effect";
 import type { DesktopApplication } from "./bootstrap.ts";
@@ -264,6 +268,7 @@ const Command = Schema.Union([
       ),
       activeThreadId: Schema.optionalKey(Id),
       disabledTools: Schema.optionalKey(Schema.Array(Schema.Literals(builtinToolNames))),
+      webSearch: RuntimeSettingsSchema.fields.webSearch,
       skillsEnabled: Schema.optionalKey(Schema.Boolean),
       skillDirectories: Schema.optionalKey(Schema.Array(Id)),
       disabledSkills: Schema.optionalKey(Schema.Array(Id)),
@@ -294,6 +299,20 @@ const Command = Schema.Union([
   Schema.Struct({ type: Schema.Literal("login-cancel"), id: Id }),
   Schema.Struct({ type: Schema.Literal("login-open"), id: Id, url: Id }),
   Schema.Struct({ type: Schema.Literal("logout"), provider: Id, method: Method }),
+  Schema.Struct({ type: Schema.Literal("web-search-status") }),
+  Schema.Struct({
+    type: Schema.Literal("web-search-set-key"),
+    providerId: WebSearchKeyedProviderIdSchema,
+    apiKey: Id,
+  }),
+  Schema.Struct({
+    type: Schema.Literal("web-search-remove-key"),
+    providerId: WebSearchKeyedProviderIdSchema,
+  }),
+  Schema.Struct({
+    type: Schema.Literal("web-search-test"),
+    providerId: WebSearchProviderIdSchema,
+  }),
 ]);
 const decode = Schema.decodeUnknownSync(Command, { onExcessProperty: "error" });
 
@@ -495,6 +514,14 @@ export async function dispatchCommand(application: DesktopApplication, raw: unkn
       return application.openLoginLink(command.id, command.url);
     case "logout":
       return application.removeCredential(command.provider, command.method);
+    case "web-search-status":
+      return application.webSearchStatus();
+    case "web-search-set-key":
+      return application.setWebSearchKey(command.providerId, command.apiKey);
+    case "web-search-remove-key":
+      return application.removeWebSearchKey(command.providerId);
+    case "web-search-test":
+      return application.testWebSearch(command.providerId);
   }
 }
 

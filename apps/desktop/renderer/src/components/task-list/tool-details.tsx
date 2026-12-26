@@ -1,9 +1,78 @@
 import { useTranslation } from "react-i18next";
 import { t } from "@/i18n";
 import type { ReactNode } from "react";
-import { FileCode2 } from "lucide-react";
+import { ExternalLink, FileCode2, Globe } from "lucide-react";
 import type { SnapshotTool } from "@eta/core/agent/protocol";
+import type {
+  WebFetchToolDetails,
+  WebSearchResultItem,
+  WebSearchToolDetails,
+} from "@eta/core/shared/web-search";
 import { cn } from "@/lib/utils";
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+function parseWebSearchDetails(raw: unknown): WebSearchToolDetails | undefined {
+  if (!isRecord(raw) || raw.kind !== "web_search") return undefined;
+  if (
+    typeof raw.provider !== "string" ||
+    typeof raw.providerName !== "string" ||
+    typeof raw.query !== "string" ||
+    !Array.isArray(raw.results)
+  ) {
+    return undefined;
+  }
+  const results: WebSearchResultItem[] = [];
+  for (const item of raw.results) {
+    if (!isRecord(item) || typeof item.url !== "string" || typeof item.title !== "string") continue;
+    if (!/^https?:\/\//iu.test(item.url)) continue;
+    results.push({
+      url: item.url,
+      title: item.title,
+      domain: typeof item.domain === "string" ? item.domain : item.url,
+      ...(typeof item.snippet === "string" ? { snippet: item.snippet } : {}),
+      ...(typeof item.publishedAt === "string" ? { publishedAt: item.publishedAt } : {}),
+    });
+  }
+  return {
+    kind: "web_search",
+    provider: raw.provider as WebSearchToolDetails["provider"],
+    providerName: raw.providerName,
+    query: raw.query,
+    cached: raw.cached === true,
+    resultCount: typeof raw.resultCount === "number" ? raw.resultCount : results.length,
+    results,
+  };
+}
+
+function parseWebFetchDetails(raw: unknown): WebFetchToolDetails | undefined {
+  if (!isRecord(raw) || raw.kind !== "web_fetch") return undefined;
+  if (typeof raw.finalUrl !== "string" || !/^https?:\/\//iu.test(raw.finalUrl)) return undefined;
+  return {
+    kind: "web_fetch",
+    url: typeof raw.url === "string" ? raw.url : raw.finalUrl,
+    finalUrl: raw.finalUrl,
+    status: typeof raw.status === "number" ? raw.status : 200,
+    contentType: typeof raw.contentType === "string" ? raw.contentType : "text/plain",
+    format: raw.format === "text" || raw.format === "html" ? raw.format : "markdown",
+    truncated: raw.truncated === true,
+    bytes: typeof raw.bytes === "number" ? raw.bytes : 0,
+    ...(typeof raw.title === "string" ? { title: raw.title } : {}),
+  };
+}
+
+function openExternalSafely(url: string) {
+  if (!/^https?:\/\//iu.test(url)) return;
+  void window.eta?.openExternalUrl?.(url).catch(() => {});
+}
+
+function formatBytes(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
 
 function ToolBranch({ children, continued = false }: { children: ReactNode; continued?: boolean }) {
   return (
@@ -36,6 +105,8 @@ export function ToolDetails({
   hideImages?: boolean;
 }) {
   useTranslation();
+  const webSearchDetails = !tool.isError ? parseWebSearchDetails(tool.result?.details) : undefined;
+  const webFetchDetails = !tool.isError ? parseWebFetchDetails(tool.result?.details) : undefined;
   const resource = typeof tool.args.path === "string" ? tool.args.path : undefined;
   const output = tool.result?.content
     .filter((part) => part.type === "text")
@@ -44,11 +115,84 @@ export function ToolDetails({
   const images = hideImages
     ? []
     : (tool.result?.content.filter((part) => part.type === "image") ?? []);
+
+  if (webSearchDetails) {
+    return (
+      <ul className="mt-0.5 ml-[15px] flex min-w-0 list-none flex-col p-0">
+        <ToolBranch continued={webSearchDetails.results.length > 0}>
+          <div className="flex flex-wrap items-center gap-1.5 text-xs">
+            <span className="inline-flex items-center gap-1 rounded-md border border-(--task-border)/50 bg-(--task-chip-bg) px-1.5 py-0.5 text-[11px]/[15px] font-medium text-(--task-primary)">
+              <Globe size={12} className="shrink-0" aria-hidden="true" />
+              <span>{webSearchDetails.providerName}</span>
+            </span>
+            <span className="min-w-0 truncate text-strong">{webSearchDetails.query}</span>
+            <span className="text-[11px] text-subtle">
+              {t("chat:toolDetails.webSearchCount", { count: webSearchDetails.resultCount })}
+              {webSearchDetails.cached ? ` · ${t("chat:toolDetails.webSearchCached")}` : ""}
+            </span>
+          </div>
+        </ToolBranch>
+        {webSearchDetails.results.length > 0 ? (
+          <ToolBranch>
+            <ul className="flex flex-col gap-1.5">
+              {webSearchDetails.results.map((item) => (
+                <li
+                  key={item.url}
+                  className="rounded-lg border border-(--task-border)/40 bg-(--task-chip-bg)/40 px-2.5 py-1.5 text-xs"
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <button
+                      type="button"
+                      onClick={() => openExternalSafely(item.url)}
+                      className="inline-flex min-w-0 cursor-pointer items-center gap-1 text-left font-medium text-heading hover:underline"
+                      title={item.url}
+                    >
+                      <span className="truncate">{item.title}</span>
+                      <ExternalLink size={11} className="shrink-0 text-subtle" aria-hidden="true" />
+                    </button>
+                    <span className="shrink-0 text-[11px] text-subtle">
+                      {item.publishedAt ? `${item.domain} · ${item.publishedAt}` : item.domain}
+                    </span>
+                  </div>
+                  {item.snippet && (
+                    <p className="mt-0.5 line-clamp-2 text-[11px]/4 text-subtle">{item.snippet}</p>
+                  )}
+                </li>
+              ))}
+            </ul>
+          </ToolBranch>
+        ) : (
+          <ToolBranch>
+            <span className="text-xs text-subtle">{t("chat:toolDetails.webSearchNoResults")}</span>
+          </ToolBranch>
+        )}
+      </ul>
+    );
+  }
+
   const hasOutput = Boolean(output || images.length);
   return (
     <ul className="mt-0.5 ml-[15px] flex min-w-0 list-none flex-col p-0">
       <ToolBranch continued={hasOutput}>
-        {resource ? (
+        {webFetchDetails ? (
+          <div className="flex flex-wrap items-center gap-1.5 text-xs">
+            <button
+              type="button"
+              onClick={() => openExternalSafely(webFetchDetails.finalUrl)}
+              title={webFetchDetails.finalUrl}
+              className="inline-flex min-w-0 max-w-full cursor-pointer items-center gap-1 rounded-md border border-(--task-border)/50 bg-(--task-chip-bg) px-1.5 py-0.5 text-[11px]/[15px] font-medium text-(--task-primary) hover:underline"
+            >
+              <Globe size={12} className="shrink-0" aria-hidden="true" />
+              <span className="truncate">{webFetchDetails.title ?? webFetchDetails.finalUrl}</span>
+              <ExternalLink size={11} className="shrink-0" aria-hidden="true" />
+            </button>
+            <span className="text-[11px] text-subtle">
+              HTTP {webFetchDetails.status} · {webFetchDetails.contentType} ·{" "}
+              {formatBytes(webFetchDetails.bytes)}
+              {webFetchDetails.truncated ? ` · ${t("chat:toolDetails.webFetchTruncated")}` : ""}
+            </span>
+          </div>
+        ) : resource ? (
           <div className="flex min-w-0 items-center gap-1">
             <span>{t("chat:toolDetails.file")}</span>
             <span
@@ -62,11 +206,13 @@ export function ToolDetails({
         ) : (
           <span>{t("chat:toolDetails.arguments")}</span>
         )}
-        <pre className="mt-1 font-mono text-xs/5 whitespace-pre-wrap break-words">
-          {tool.toolName === "codemode" && typeof tool.args.code === "string"
-            ? tool.args.code
-            : JSON.stringify(tool.args, null, 2)}
-        </pre>
+        {!webFetchDetails && (
+          <pre className="mt-1 font-mono text-xs/5 whitespace-pre-wrap break-words">
+            {tool.toolName === "codemode" && typeof tool.args.code === "string"
+              ? tool.args.code
+              : JSON.stringify(tool.args, null, 2)}
+          </pre>
+        )}
       </ToolBranch>
       {hasOutput && (
         <ToolBranch>

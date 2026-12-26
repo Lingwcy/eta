@@ -77,6 +77,12 @@ import { GitHubRepositoryService } from "@eta/core/service/git/github";
 import type { GitHubQuery } from "@eta/core/shared/github";
 import { WorktreeService } from "@eta/core/service/git/worktrees";
 import type { CreateWorktreeInput } from "@eta/core/service/git/worktrees";
+import { WebSearchService } from "@eta/core/service/websearch/index";
+import {
+  webSearchCredentialKey,
+  type WebSearchKeyedProviderId,
+  type WebSearchProviderId,
+} from "@eta/core/shared/web-search";
 import { makeAppPaths } from "@eta/core/platform/app-paths";
 import type { StorageTarget } from "../shared/storage.ts";
 import type { DesktopComputer } from "./computer/capability.ts";
@@ -140,6 +146,7 @@ async function createLocalDesktopApplication(
     const worktrees = await runtime.runPromise(WorktreeService);
     const catalog = await runtime.runPromise(CatalogService);
     const skills = await runtime.runPromise(SkillsService);
+    const webSearch = await runtime.runPromise(WebSearchService);
     const installationPath = join(dataRoot, "installation.json");
     const installation = await readJson(installationPath);
     const deviceId =
@@ -415,6 +422,18 @@ async function createLocalDesktopApplication(
       subscribeSettings: (listener: (settings: DesktopSettings) => void) =>
         settings.subscribe(listener),
       updateSettings: (patch: Partial<DesktopSettings>) => run(settings.update(patch)),
+      webSearchStatus: () => webSearch.status(),
+      setWebSearchKey: async (providerId: WebSearchKeyedProviderId, apiKey: string) => {
+        await run(credentials.setApiKey(webSearchCredentialKey(providerId), apiKey));
+        webSearch.invalidateCache();
+        return webSearch.status();
+      },
+      removeWebSearchKey: async (providerId: WebSearchKeyedProviderId) => {
+        await run(credentials.remove(webSearchCredentialKey(providerId)));
+        webSearch.invalidateCache();
+        return webSearch.status();
+      },
+      testWebSearch: (providerId: WebSearchProviderId) => webSearch.testProvider(providerId),
       computerStatus: async (): Promise<ComputerStatus> =>
         computer?.status() ?? { status: "unsupported" },
       openComputerPermissions: async (permission: ComputerPermission) => {

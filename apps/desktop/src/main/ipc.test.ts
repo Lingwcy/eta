@@ -113,6 +113,12 @@ test.each([
   { type: "ssh-list-dirs", binding: { target: "prod" }, path: "" },
   { type: "settings", patch: { sshConfigPath: "" } },
   { type: "settings", patch: { sshConfigPath: 123 } },
+  { type: "settings", patch: { webSearch: { provider: "unknown" } } },
+  { type: "settings", patch: { webSearch: { searxngUrl: "" } } },
+  { type: "web-search-set-key", providerId: "openai-codex", apiKey: "secret" },
+  { type: "web-search-set-key", providerId: "tavily", apiKey: "" },
+  { type: "web-search-remove-key", providerId: "unknown" },
+  { type: "web-search-test", providerId: "unknown" },
   {
     type: "create",
     workspaceId: null,
@@ -515,4 +521,62 @@ test("SSH commands validate bindings and forward snapshot, probe, and create req
     "list-dirs",
     "create",
   ]);
+});
+
+test("dispatches web-search IPC commands and webSearch settings patches", async () => {
+  const calls: Array<Record<string, unknown>> = [];
+  const sampleStatus = { mode: "auto" as const, providers: [] };
+  const application = {
+    webSearchStatus: async () => {
+      calls.push({ kind: "status" });
+      return sampleStatus;
+    },
+    setWebSearchKey: async (providerId: string, apiKey: string) => {
+      calls.push({ kind: "set-key", providerId, apiKey });
+      return sampleStatus;
+    },
+    removeWebSearchKey: async (providerId: string) => {
+      calls.push({ kind: "remove-key", providerId });
+      return sampleStatus;
+    },
+    testWebSearch: async (providerId: string) => {
+      calls.push({ kind: "test", providerId });
+      return {
+        ok: true,
+        provider: providerId,
+        providerName: providerId,
+        resultCount: 2,
+        durationMs: 120,
+      };
+    },
+    updateSettings: async (patch: Record<string, unknown>) => {
+      calls.push({ kind: "settings", patch });
+      return patch;
+    },
+  } as unknown as DesktopApplication;
+
+  await expect(dispatchCommand(application, { type: "web-search-status" })).resolves.toEqual(
+    sampleStatus,
+  );
+  await expect(
+    dispatchCommand(application, {
+      type: "web-search-set-key",
+      providerId: "tavily",
+      apiKey: "tvly-1",
+    }),
+  ).resolves.toEqual(sampleStatus);
+  await expect(
+    dispatchCommand(application, { type: "web-search-remove-key", providerId: "tavily" }),
+  ).resolves.toEqual(sampleStatus);
+  await expect(
+    dispatchCommand(application, { type: "web-search-test", providerId: "openai-codex" }),
+  ).resolves.toMatchObject({ ok: true, provider: "openai-codex" });
+  await expect(
+    dispatchCommand(application, {
+      type: "settings",
+      patch: { webSearch: { provider: "tavily", searxngUrl: "http://localhost:8080" } },
+    }),
+  ).resolves.toEqual({ webSearch: { provider: "tavily", searxngUrl: "http://localhost:8080" } });
+
+  expect(calls.map((c) => c.kind)).toEqual(["status", "set-key", "remove-key", "test", "settings"]);
 });

@@ -32,6 +32,8 @@ import { GitStoreService } from "./service/git/store.ts";
 import { WorktreeService } from "./service/git/worktrees.ts";
 import { WorkspaceAccessService } from "./service/git/workspace-access.ts";
 import { GitHubRepositoryService } from "./service/git/github.ts";
+import { WebSearchService } from "./service/websearch/index.ts";
+import { WebFetchService } from "./service/webfetch/index.ts";
 
 export function coreFoundation(
   dataRoot: string,
@@ -60,6 +62,8 @@ export function coreDomainServices(skillLayer: ReturnType<typeof SkillsService.l
     skillLayer,
     ThreadTitleService.layer,
     ScheduleService.layer.pipe(Layer.provideMerge(WorkspaceService.layer)),
+    WebSearchService.layer,
+    WebFetchService.layer,
   );
   const domain = Layer.mergeAll(
     ProjectService.layer,

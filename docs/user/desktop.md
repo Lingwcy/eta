@@ -119,6 +119,12 @@ Subagents let the main agent delegate work to child conversations. Once work is 
 
 Independent children receive their assigned task and project instructions. Forked children inherit the conversation history at creation.
 
+## Web search and web fetch
+
+Eta includes built-in `web_search` and `web_fetch` tools for looking up current documentation, releases, and web pages across Standard mode, Code mode, and subagents.
+
+In **Auto** routing mode, `web_search` uses configured standalone search providers first (**Tavily**, keyed **Exa**, **Brave Search**, or a self-hosted **SearXNG** instance), then reuses already signed-in model credentials (**Codex**, **DeepSeek**, **Google Gemini**, or **OpenAI**), and falls back to built-in keyless **Exa** when no keys are configured. Rate-limited or quota-exhausted providers enter cooldown and fail over automatically. Use **Settings → Tools** to toggle either tool, lock a specific search provider, save search API keys or a SearXNG URL, and test connectivity.
+
 Use **Settings → Subagents (设置 → 子智能体)** to create presets with instructions, thinking levels, and candidate models. Workers complete their assignments directly by default; enable further delegation for presets that coordinate other agents. The model scope follows the current main model by default; enable other models in the model picker. Nesting depth and concurrency are global settings; the concurrency limit applies separately to each session's agent tree, with extra children queued.
 
 | Mode          | How work is delegated                                                                        |

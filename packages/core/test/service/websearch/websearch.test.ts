@@ -1,0 +1,379 @@
+import { describe, expect, test } from "vite-plus/test";
+import type { Credential, CredentialStore } from "@earendil-works/pi-ai";
+import { createWebSearchEngine } from "../../../src/service/websearch/index.ts";
+import { parseExaMcpBlocks } from "../../../src/service/websearch/providers/exa.ts";
+import {
+  extractCodexAccountId,
+  parseGeminiGroundingBody,
+  parseResponsesSearchBody,
+} from "../../../src/service/websearch/providers/native.ts";
+import {
+  WebSearchProviderError,
+  type WebSearchAdapter,
+} from "../../../src/service/websearch/providers/types.ts";
+
+function memoryCredentials(initial: Record<string, Credential> = {}): CredentialStore {
+  const store = new Map<string, Credential>(Object.entries(initial));
+  return {
+    async read(provider) {
+      return store.get(provider);
+    },
+    async list() {
+      return [...store.entries()].map(([providerId, value]) => ({
+        providerId,
+        type: value.type,
+      }));
+    },
+    async modify(provider, fn) {
+      const next = await fn(store.get(provider));
+      if (next === undefined) return store.get(provider);
+      store.set(provider, next);
+      return next;
+    },
+    async delete(provider) {
+      store.delete(provider);
+    },
+  };
+}
+
+function makeFakeAdapter(
+  id: WebSearchAdapter["id"],
+  opts: {
+    name?: string;
+    category?: "search" | "native";
+    authSource?: "credential" | "env" | "keyless" | "url" | "none";
+    available?: boolean;
+    onSearch: WebSearchAdapter["search"];
+  },
+): WebSearchAdapter {
+  return {
+    id,
+    name: opts.name ?? id,
+    category: opts.category ?? "search",
+    requiresKey: opts.authSource !== "keyless",
+    async availability() {
+      return {
+        available: opts.available ?? true,
+        authSource: opts.authSource ?? "credential",
+      };
+    },
+    search: opts.onSearch,
+  };
+}
+
+describe("WebSearchEngine routing, failover, and caching", () => {
+  test("prioritizes configured search > matching native > other native > keyless fallback", async () => {
+    const calls: string[] = [];
+    const okResult = (domain: string) => [
+      { url: `https://${domain}/doc`, title: domain, domain, snippet: "ok" },
+    ];
+
+    const engine = createWebSearchEngine({
+      readSettings: async () => ({ provider: "auto" }),
+      adapters: [
+        makeFakeAdapter("exa", {
+          category: "search",
+          authSource: "keyless",
+          onSearch: async () => {
+            calls.push("exa-keyless");
+            return okResult("exa.ai");
+          },
+        }),
+        makeFakeAdapter("openai-codex", {
+          category: "native",
+          authSource: "credential",
+          onSearch: async () => {
+            calls.push("openai-codex");
+            return okResult("openai.com");
+          },
+        }),
+        makeFakeAdapter("deepseek", {
+          category: "native",
+          authSource: "credential",
+          onSearch: async () => {
+            calls.push("deepseek");
+            return okResult("deepseek.com");
+          },
+        }),
+      ],
+    });
+
+    // When chatting on deepseek with no standalone search keys, auto prefers matching native provider.
+    const r1 = await engine.search(
+      { query: "vite plus release" },
+      { sessionId: "s1", preferredModelProvider: "deepseek" },
+    );
+    expect(r1.provider).toBe("deepseek");
+    expect(calls).toEqual(["deepseek"]);
+
+    // When chatting on an unsupported model (e.g. local ollama), auto uses other logged-in native provider before keyless Exa.
+    const r2 = await engine.search(
+      { query: "effect v4 schema" },
+      { sessionId: "s2", preferredModelProvider: "ollama" },
+    );
+    expect(r2.provider).toBe("openai-codex");
+  });
+
+  test("fails over on 429 rate-limit with Retry-After cooldown and respects session affinity", async () => {
+    let clock = 1_000_000;
+    const hits: string[] = [];
+    const engine = createWebSearchEngine({
+      now: () => clock,
+      readSettings: async () => ({ provider: "auto" }),
+      adapters: [
+        makeFakeAdapter("tavily", {
+          name: "Tavily",
+          category: "search",
+          authSource: "credential",
+          onSearch: async () => {
+            hits.push("tavily");
+            if (hits.filter((h) => h === "tavily").length === 1) {
+              throw new WebSearchProviderError({
+                providerId: "tavily",
+                kind: "rate_limit",
+                status: 429,
+                retryAfterMs: 30_000,
+                message: "Tavily rate limited (HTTP 429)",
+              });
+            }
+            return [{ url: "https://tavily.com/a", title: "A", domain: "tavily.com" }];
+          },
+        }),
+        makeFakeAdapter("brave", {
+          name: "Brave",
+          category: "search",
+          authSource: "credential",
+          onSearch: async () => {
+            hits.push("brave");
+            return [
+              { url: "https://example.com/p?utm_source=1", title: "Dup 1", domain: "example.com" },
+              { url: "https://www.example.com/p/", title: "Dup 2", domain: "example.com" },
+            ];
+          },
+        }),
+      ],
+    });
+
+    const first = await engine.search({ query: "query 1" }, { sessionId: "thread-1" });
+    expect(first.provider).toBe("brave");
+    expect(first.results).toHaveLength(1); // deduplicated
+
+    // Tavily is cooling down and session-1 stays sticky on Brave.
+    const status = await engine.status();
+    expect(status.providers.find((p) => p.id === "tavily")?.coolingDownUntil).toBe(1_030_000);
+
+    const second = await engine.search({ query: "query 2" }, { sessionId: "thread-1" });
+    expect(second.provider).toBe("brave");
+    expect(hits).toEqual(["tavily", "brave", "brave"]);
+
+    // After cooldown expires & session clears, Tavily recovers.
+    clock += 31_000;
+    engine.clearSession("thread-1");
+    const third = await engine.search({ query: "query 3" }, { sessionId: "thread-1" });
+    expect(third.provider).toBe("tavily");
+  });
+
+  test("never fails over a pinned provider and surfaces auth errors clearly", async () => {
+    const engine = createWebSearchEngine({
+      readSettings: async () => ({ provider: "tavily" }),
+      adapters: [
+        makeFakeAdapter("tavily", {
+          name: "Tavily",
+          onSearch: async () => {
+            throw new WebSearchProviderError({
+              providerId: "tavily",
+              kind: "auth",
+              status: 401,
+              message: "Tavily authentication failed (HTTP 401)",
+            });
+          },
+        }),
+        makeFakeAdapter("exa", {
+          name: "Exa",
+          authSource: "keyless",
+          onSearch: async () => [{ url: "https://exa.ai/1", title: "Exa", domain: "exa.ai" }],
+        }),
+      ],
+    });
+
+    await expect(engine.search({ query: "hello" })).rejects.toThrow("HTTP 401");
+  });
+
+  test("coalesces concurrent identical queries and serves cached entries until invalidated", async () => {
+    let calls = 0;
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const engine = createWebSearchEngine({
+      readSettings: async () => ({ provider: "exa" }),
+      adapters: [
+        makeFakeAdapter("exa", {
+          authSource: "keyless",
+          onSearch: async () => {
+            calls++;
+            await gate;
+            return [{ url: "https://eta.dev", title: "Eta", domain: "eta.dev" }];
+          },
+        }),
+      ],
+    });
+
+    const p1 = engine.search({ query: "Eta docs" });
+    const p2 = engine.search({ query: "eta   docs" });
+    release();
+    const [r1, r2] = await Promise.all([p1, p2]);
+    expect(calls).toBe(1);
+    expect(r1.results).toHaveLength(1);
+    expect(r2.results).toHaveLength(1);
+
+    const r3 = await engine.search({ query: "Eta docs" });
+    expect(calls).toBe(1);
+    expect(r3.cached).toBe(true);
+
+    engine.invalidateCache();
+    const r4 = await engine.search({ query: "Eta docs" });
+    expect(calls).toBe(2);
+    expect(r4.cached).toBe(false);
+  });
+
+  test("reuses stored Codex/DeepSeek/Gemini credentials end-to-end and parses provider payloads", async () => {
+    const jwtPayload = Buffer.from(
+      JSON.stringify({ "https://api.openai.com/auth": { chatgpt_account_id: "acct_123" } }),
+    ).toString("base64url");
+    const fakeCodexJwt = `hdr.${jwtPayload}.sig`;
+    expect(extractCodexAccountId(fakeCodexJwt)).toBe("acct_123");
+
+    const creds = memoryCredentials({
+      "openai-codex": {
+        type: "oauth",
+        access: fakeCodexJwt,
+        refresh: "ref",
+        expires: Date.now() + 60_000,
+      },
+      deepseek: { type: "api_key", key: "ds-test-key" },
+    });
+
+    let requestedUrl = "";
+    let requestedAccount = "";
+    const engine = createWebSearchEngine({
+      credentials: creds,
+      env: {},
+      readSettings: async () => ({ provider: "auto" }),
+      fetchImpl: async (input, init) => {
+        requestedUrl = String(input);
+        requestedAccount = new Headers(init?.headers).get("chatgpt-account-id") ?? "";
+        const sseBody = [
+          `event: response.completed\ndata: ${JSON.stringify({
+            type: "response.completed",
+            response: {
+              output: [
+                {
+                  type: "message",
+                  content: [
+                    {
+                      type: "output_text",
+                      text: "Vite+ unifies Vite, Vitest, and Oxlint into one CLI.",
+                      annotations: [
+                        {
+                          type: "url_citation",
+                          url: "https://viteplus.dev/guide/",
+                          title: "Vite+ Guide",
+                          start_index: 0,
+                          end_index: 50,
+                        },
+                      ],
+                    },
+                  ],
+                },
+              ],
+            },
+          })}`,
+        ].join("\n\n");
+        return new Response(sseBody, {
+          status: 200,
+          headers: { "content-type": "text/event-stream" },
+        });
+      },
+    });
+
+    const result = await engine.search(
+      { query: "Vite+ guide" },
+      { preferredModelProvider: "openai-codex" },
+    );
+    expect(result.provider).toBe("openai-codex");
+    expect(requestedUrl).toBe("https://chatgpt.com/backend-api/codex/responses");
+    expect(requestedAccount).toBe("acct_123");
+    expect(result.results[0]).toMatchObject({
+      url: "https://viteplus.dev/guide/",
+      title: "Vite+ Guide",
+      domain: "viteplus.dev",
+    });
+  });
+
+  test("parses Exa MCP blocks, Responses JSON, and Gemini grounding chunks cleanly", () => {
+    const exaText = [
+      "Title: Effect v4\nURL: https://effect.website/docs\nPublished: 2026-06-01\nHighlights:\nTyped errors and layers.",
+      "Title: Ignored JS\nURL: javascript:alert(1)\nText: bad",
+    ].join("\n\n---\n\n");
+    const exaItems = parseExaMcpBlocks(exaText);
+    expect(exaItems).toEqual([
+      {
+        url: "https://effect.website/docs",
+        title: "Effect v4",
+        domain: "effect.website",
+        snippet: "Typed errors and layers.",
+        publishedAt: "2026-06-01",
+      },
+    ]);
+
+    const geminiItems = parseGeminiGroundingBody(
+      JSON.stringify({
+        candidates: [
+          {
+            content: { parts: [{ text: "Bun 1.3 adds built-in tools." }] },
+            groundingMetadata: {
+              groundingChunks: [
+                { web: { uri: "https://bun.sh/blog/bun-v1.3", title: "Bun v1.3" } },
+              ],
+              groundingSupports: [
+                { segment: { text: "Bun 1.3 adds built-in tools." }, groundingChunkIndices: [0] },
+              ],
+            },
+          },
+        ],
+      }),
+      5,
+    );
+    expect(geminiItems).toEqual([
+      {
+        url: "https://bun.sh/blog/bun-v1.3",
+        title: "Bun v1.3",
+        domain: "bun.sh",
+        snippet: "Bun 1.3 adds built-in tools.",
+      },
+    ]);
+
+    const responsesItems = parseResponsesSearchBody(
+      JSON.stringify({
+        output: [
+          {
+            type: "web_search_call",
+            action: {
+              sources: [
+                {
+                  url: "https://api-docs.deepseek.com/",
+                  title: "DeepSeek API Docs",
+                  snippet: "Supports server-side web search.",
+                },
+              ],
+            },
+          },
+        ],
+      }),
+      5,
+    );
+    expect(responsesItems).toHaveLength(1);
+    expect(responsesItems[0]?.domain).toBe("api-docs.deepseek.com");
+  });
+});

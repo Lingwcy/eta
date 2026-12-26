@@ -343,4 +343,8 @@ export default {
   "markdownLink.copyLink": "复制链接",
   "markdownLink.cannotOpenFile": "无法打开文件",
   "markdownLink.cannotOpenLink": "无法打开链接",
+  "toolDetails.webSearchCount_other": "{{count}} 条结果",
+  "toolDetails.webSearchCached": "缓存",
+  "toolDetails.webSearchNoResults": "未返回结果。",
+  "toolDetails.webFetchTruncated": "已截断",
 } as const;

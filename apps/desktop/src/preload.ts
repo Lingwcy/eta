@@ -187,6 +187,12 @@ const bridge: DesktopBridge = {
   resume: (id) => invoke("eta:command", { type: "resume", id }),
   compact: (id) => invoke("eta:command", { type: "compact", id }),
   updateSettings: (patch) => invoke("eta:command", { type: "settings", patch }),
+  webSearchStatus: () => invoke("eta:command", { type: "web-search-status" }),
+  setWebSearchKey: (providerId, apiKey) =>
+    invoke("eta:command", { type: "web-search-set-key", providerId, apiKey }),
+  removeWebSearchKey: (providerId) =>
+    invoke("eta:command", { type: "web-search-remove-key", providerId }),
+  testWebSearch: (providerId) => invoke("eta:command", { type: "web-search-test", providerId }),
   computerStatus: () => invoke("eta:command", { type: "computer-status" }),
   openComputerPermissions: (permission) =>
     invoke("eta:command", { type: "computer-permission", permission }),

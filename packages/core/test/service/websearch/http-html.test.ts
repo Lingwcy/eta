@@ -1,0 +1,175 @@
+import { describe, expect, test } from "vite-plus/test";
+import {
+  BoundedResponseError,
+  McpToolError,
+  applyDomainOperators,
+  canonicalizeResultUrl,
+  fetchWithSafeRedirects,
+  normalizeDomainFilters,
+  parseMcpToolResult,
+  parseRetryAfterMs,
+  readBoundedBytes,
+  sanitizeResultUrl,
+} from "../../../src/service/websearch/http.ts";
+import {
+  extractHtmlTitle,
+  htmlToMarkdown,
+  htmlToText,
+} from "../../../src/service/websearch/html.ts";
+import { normalizeSearxngUrl } from "../../../src/shared/web-search.ts";
+
+describe("websearch http & url hygiene", () => {
+  test("validates Retry-After numeric and date deadlines without producing Infinity", () => {
+    const now = Date.UTC(2026, 11, 26, 12, 0, 0);
+    expect(parseRetryAfterMs("30", now)).toBe(30_000);
+    expect(parseRetryAfterMs("0", now)).toBe(1_000);
+    // Oversized all-digit Retry-After falls back safely, while large finite seconds clamp to MAX_COOLDOWN_MS.
+    expect(parseRetryAfterMs("9".repeat(400), now)).toBe(60_000);
+    expect(parseRetryAfterMs("999999", now)).toBe(15 * 60_000);
+    expect(parseRetryAfterMs("not-a-date", now)).toBe(60_000);
+    const futureDate = new Date(now + 120_000).toUTCString();
+    expect(parseRetryAfterMs(futureDate, now)).toBe(120_000);
+  });
+
+  test("streams bounded responses and cancels immediately when exceeding maxBytes", async () => {
+    const encoder = new TextEncoder();
+    let cancelled = false;
+    let pulls = 0;
+    const stream = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        pulls++;
+        controller.enqueue(encoder.encode("a".repeat(60)));
+        if (pulls >= 5) controller.close();
+      },
+      cancel() {
+        cancelled = true;
+      },
+    });
+    const response = new Response(stream);
+    await expect(readBoundedBytes(response, 100, "test")).rejects.toBeInstanceOf(
+      BoundedResponseError,
+    );
+    expect(cancelled).toBe(true);
+
+    const declaredTooBig = new Response("ok", { headers: { "content-length": "500" } });
+    await expect(readBoundedBytes(declaredTooBig, 100, "test")).rejects.toBeInstanceOf(
+      BoundedResponseError,
+    );
+  });
+
+  test("follows safe redirects, strips cross-origin auth headers, rejects unsafe redirects, and retries Cloudflare challenge", async () => {
+    const seen: Array<{ url: string; auth: string | null; ua: string | null }> = [];
+    const fetchImpl = async (input: string | URL, init?: RequestInit) => {
+      const url = String(input);
+      const headers = new Headers(init?.headers);
+      seen.push({ url, auth: headers.get("authorization"), ua: headers.get("user-agent") });
+      if (url === "https://a.example/start") {
+        return new Response(null, {
+          status: 302,
+          headers: { location: "https://b.example/final" },
+        });
+      }
+      if (url === "https://b.example/final" && headers.get("user-agent") === "Mozilla/test") {
+        return new Response("blocked", {
+          status: 403,
+          headers: { "cf-mitigated": "challenge" },
+        });
+      }
+      if (url === "https://bad.example/file-redirect") {
+        return new Response(null, {
+          status: 302,
+          headers: { location: "file:///etc/passwd" },
+        });
+      }
+      return new Response("hello", { status: 200 });
+    };
+
+    const ok = await fetchWithSafeRedirects(
+      "https://a.example/start",
+      {
+        method: "GET",
+        headers: { Authorization: "Bearer secret", "User-Agent": "Mozilla/test" },
+      },
+      { fetchImpl, timeoutMs: 5_000, cloudflareFallbackUserAgent: "eta" },
+    );
+    expect(ok.finalUrl).toBe("https://b.example/final");
+    expect(ok.response.status).toBe(200);
+    // Cross-origin redirect stripped Authorization header.
+    expect(seen[1]?.auth).toBeNull();
+
+    await expect(
+      fetchWithSafeRedirects(
+        "https://bad.example/file-redirect",
+        { method: "GET" },
+        { fetchImpl, timeoutMs: 5_000 },
+      ),
+    ).rejects.toThrow("unsupported protocol");
+  });
+
+  test("parses JSON-RPC and SSE MCP responses, ignoring notifications and throwing on isError", () => {
+    const sse = [
+      `event: message\ndata: {"jsonrpc":"2.0","method":"notifications/progress","params":{}}`,
+      `event: message\ndata: {"jsonrpc":"2.0","id":1,"result":{"content":[{"type":"text","text":"ok"}]}}`,
+    ].join("\n\n");
+    expect(parseMcpToolResult(sse, "web_search_exa")).toEqual({
+      content: [{ type: "text", text: "ok" }],
+    });
+
+    const mcpError = JSON.stringify({
+      jsonrpc: "2.0",
+      id: 1,
+      result: { isError: true, content: [{ type: "text", text: "quota exceeded" }] },
+    });
+    expect(() => parseMcpToolResult(mcpError, "web_search_exa")).toThrow(McpToolError);
+  });
+
+  test("sanitizes URLs, deduplicates tracking params, and builds domain operators", () => {
+    expect(sanitizeResultUrl("javascript:alert(1)")).toBeUndefined();
+    expect(sanitizeResultUrl("https://user:pass@example.com/a")).toBeUndefined();
+    expect(sanitizeResultUrl("https://www.Example.com/docs/")).toEqual({
+      url: "https://www.example.com/docs/",
+      domain: "example.com",
+    });
+    expect(canonicalizeResultUrl("https://www.example.com/docs/?utm_source=x&a=1#sec")).toBe(
+      canonicalizeResultUrl("https://example.com/docs?a=1&fbclid=abc"),
+    );
+
+    const inc = normalizeDomainFilters(["https://docs.python.org/3/", "github.com", "bad"]);
+    expect(inc).toEqual(["docs.python.org", "github.com"]);
+    expect(applyDomainOperators("asyncio", inc, ["w3schools.com"])).toBe(
+      "asyncio (site:docs.python.org OR site:github.com) -site:w3schools.com",
+    );
+
+    expect(normalizeSearxngUrl("http://localhost:8080/")).toBe("http://localhost:8080");
+    expect(normalizeSearxngUrl("http://user:pass@localhost:8080")).toBeUndefined();
+    expect(normalizeSearxngUrl("file:///tmp/searxng")).toBeUndefined();
+  });
+});
+
+describe("html conversion", () => {
+  test("converts HTML to readable Markdown with fenced code, resolved links, and stripped scripts", () => {
+    const html = `<!doctype html>
+      <html>
+        <head><title>Eta &amp; Docs</title><style>.x{color:red}</style></head>
+        <body>
+          <script>alert("xss")</script>
+          <h1>Getting Started</h1>
+          <p>Read the <a href="/guide/install">install guide</a> or <a href="javascript:void(0)">ignore</a>.</p>
+          <pre><code class="language-ts">const x = 1 &lt; 2;\nconsole.log(x);</code></pre>
+          <ul><li>First &mdash; item</li><li>Second item</li></ul>
+        </body>
+      </html>`;
+    expect(extractHtmlTitle(html)).toBe("Eta & Docs");
+    const md = htmlToMarkdown(html, "https://eta.dev/docs/index.html");
+    expect(md).toContain("# Getting Started");
+    expect(md).toContain("[install guide](https://eta.dev/guide/install)");
+    expect(md).not.toContain("javascript:");
+    expect(md).not.toContain("alert(");
+    expect(md).toContain("```ts\nconst x = 1 < 2;\nconsole.log(x);\n```");
+    expect(md).toContain("- First — item");
+
+    const plain = htmlToText(html);
+    expect(plain).toContain("Getting Started");
+    expect(plain).not.toContain("alert(");
+  });
+});

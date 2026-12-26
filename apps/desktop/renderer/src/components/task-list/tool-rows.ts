@@ -20,6 +20,8 @@ const icons = new Map<string, LucideIcon>([
   ["write", FileCode2],
   ["bash", Terminal],
   ["web", Globe],
+  ["web_search", Globe],
+  ["web_fetch", Globe],
   ["subagent", Bot],
   ["mcp", Plug],
   ["computer", Monitor],

@@ -53,6 +53,9 @@ import { pathToFileURL } from "node:url";
 import { createComputerRuntime } from "../../computer/runtime.ts";
 import { createComputeExtension } from "../../compute/extension.ts";
 import { FileChangeService } from "../file-changes/index.ts";
+import { WebSearchService } from "../websearch/index.ts";
+import { WebFetchService } from "../webfetch/index.ts";
+import { createWebToolsExtension } from "../../agent/extension/websearch/index.ts";
 
 export interface ThreadRuntime {
   readonly hasWork: () => Promise<boolean>;
@@ -109,6 +112,8 @@ export class RuntimeRegistryService extends Context.Service<
       const paths = yield* AppPathsService;
       const catalog = yield* CatalogService;
       const schedules = yield* ScheduleService;
+      const webSearch = yield* WebSearchService;
+      const webFetch = yield* WebFetchService;
       const serviceContext = yield* Effect.context<never>();
       const run = Effect.runPromiseWith(serviceContext);
       const opening = new Map<string, Promise<ThreadRuntime>>();
@@ -232,6 +237,14 @@ export class RuntimeRegistryService extends Context.Service<
           registry.install({ name: "desktop-thread-title", tasks: [titleTask] });
           const scheduled = createScheduleExtension({ ref, catalog, schedules, environment, run });
           registry.install(scheduled.extension);
+          const webTools = createWebToolsExtension({
+            sessionId: ref.metadata.id,
+            webSearch,
+            webFetch,
+            models,
+            processImage: resources.processImage,
+          });
+          registry.install(webTools.extension);
           const excludedChildTools: ToolRegistration[] = [scheduled.tool];
           const orchestratorTools: ToolRegistration[] = [];
           const subagents = createSubagentsExtension({
@@ -646,6 +659,7 @@ export class RuntimeRegistryService extends Context.Service<
               () => closeAll([...environments].map((env) => () => env.cleanup(BACKGROUND_CONTEXT))),
               () => rm(scratchRoot, { recursive: true, force: true }),
               () => fileChanges.release(ref),
+              () => webSearch.clearSession(ref.metadata.id),
             ]);
           });
           // Only the title task may resume silently; foreground work still requires explicit recovery.
@@ -666,6 +680,7 @@ export class RuntimeRegistryService extends Context.Service<
               () => closeAll([...environments].map((env) => () => env.cleanup(BACKGROUND_CONTEXT))),
               () => rm(scratchRoot, { recursive: true, force: true }),
               () => fileChanges.release(ref),
+              () => webSearch.clearSession(ref.metadata.id),
             ],
             [error],
           );
