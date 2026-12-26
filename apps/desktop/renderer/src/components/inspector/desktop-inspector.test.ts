@@ -387,7 +387,7 @@ test("outer width and file-list width resize and persist independently, with a f
   await dispatch(inner, pointer("pointercancel", 450));
   expect(inner.getAttribute("aria-valuenow")).toBe("256");
   await key(outer, "Home");
-  expect(width()).toBe(340.5);
+  expect(width()).toBe(343);
   expect(inner.getAttribute("aria-valuenow")).toBe("256");
   await render(true);
   await key(divider(), "Home");
@@ -507,4 +507,25 @@ test("width transition applies on open toggle and disables immediately on drag o
   expect(sidebar().className).not.toContain("transition-[width]");
   await render(false);
   expect(sidebar().className).toContain("transition-[width]");
+});
+
+test("subpixel anchor fluctuations do not cancel an active fast drag", async () => {
+  available = 1600;
+  let right = 1600;
+  host.getBoundingClientRect = () => new DOMRect(0, 0, right, 800);
+  await render(true, undefined, 520);
+  const separator = divider();
+  await dispatch(separator, pointer("pointerdown", 1080));
+  await dispatch(separator, pointer("pointermove", 880));
+  await flushFrame();
+  expect(width()).toBe(720);
+  // Subpixel DPI jitter (<= 1px) must NOT abort and snap back the drag.
+  right = 1600.5;
+  await dispatch(window, new Event("resize"));
+  expect(captured.has(1)).toBe(true);
+  expect(width()).toBe(720);
+  await dispatch(separator, pointer("pointermove", 820));
+  await dispatch(separator, pointer("pointerup", 820));
+  expect(width()).toBe(780);
+  expect(localStorage.getItem(STORAGE_KEY)).toBe("780");
 });

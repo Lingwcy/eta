@@ -1,17 +1,12 @@
-import { useCallback, useLayoutEffect, useMemo, useRef, type ReactNode } from "react";
+import { useCallback, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { getTools, indexTools, toolsForMessage } from "@/agent/selectors";
 import type { AgentSnapshot } from "@eta/core/agent/protocol";
 import { cn } from "@/lib/utils";
 import { ChatMessage } from "./chat-message";
 import { ChatMessageState } from "./chat-message-state";
-import {
-  endsWithActivity,
-  getChatMessages,
-  isActivityMessage,
-  messageToolCallIds,
-  startsWithActivity,
-} from "./chat-messages";
+import { getChatMessages, isActivityMessage, messageToolCallIds } from "./chat-messages";
+import { foldActivity, thinkingStep } from "./activity-chains";
 import { ChatNavigation } from "./chat-navigation";
 import { getChatTurns } from "./chat-turns";
 import {
@@ -38,11 +33,27 @@ export function ChatTranscript({
   children: ReactNode;
 }) {
   const viewport = useRef<HTMLDivElement>(null);
-  const messages = useMemo(
+  const transcript = useMemo(
     () => getChatMessages(snapshot, submittedInputs),
     [snapshot, submittedInputs],
   );
   const tools = useMemo(() => indexTools(snapshot ? getTools(snapshot) : []), [snapshot]);
+  const expanded = useRef(new Set<string>());
+  const [openChains, setOpenChains] = useState<ReadonlySet<string>>(() => new Set());
+  // Folded steps leave the virtual list entirely, so a long chain stays cheap either way.
+  const { entries: messages, views } = useMemo(
+    () =>
+      foldActivity(
+        transcript,
+        (entry) => toolsForMessage(tools, messageToolCallIds(entry.message)),
+        {
+          openChains,
+          isExpanded: (id, step) =>
+            expanded.current.has(`${id}:${step === thinkingStep ? step : `tool:${step}`}`),
+        },
+      ),
+    [transcript, tools, openChains],
+  );
   const turns = useMemo(() => getChatTurns(messages), [messages]);
   const turnIndices = useMemo(
     () => messages.flatMap((entry, index) => (entry.message.role === "user" ? [index] : [])),
@@ -50,8 +61,9 @@ export function ChatTranscript({
   );
   const seen = useRef<Set<string> | undefined>(undefined);
   // Restored history has no entrance; a new row animates only on its first mount.
-  if (snapshot && !seen.current) seen.current = new Set(messages.map((entry) => entry.id));
-  const expanded = useRef(new Set<string>());
+  // Messages without a snapshot can only be a new chat's first one, which does enter.
+  if (!seen.current && (snapshot || transcript.length))
+    seen.current = new Set(snapshot ? transcript.map((entry) => entry.id) : []);
   const started = useRef(false);
   const getItemKey = useCallback(
     // The tail key changes on append so the virtualizer recognizes new output after the last row.
@@ -86,6 +98,54 @@ export function ChatTranscript({
       if (entry) seen.current?.add(entry.id);
     }
   });
+  const tail = messages.at(-1)?.id;
+  const footer = useRef<HTMLDivElement>(null);
+  // The footer keeps its element while its key follows the tail, so its indicator never restarts.
+  useLayoutEffect(() => {
+    if (tail) virtualizer.measureElement(footer.current);
+  }, [tail, virtualizer]);
+  const list = useRef<HTMLDivElement>(null);
+  const settledTop = useRef(0);
+  const lastTurn = turns.at(-1)?.id;
+  const previousTurn = useRef(lastTurn);
+  // Sending scrolls the history up in one step; glide it instead of cutting to the new position.
+  useLayoutEffect(() => {
+    const from = settledTop.current;
+    settledTop.current = viewport.current?.scrollTop ?? 0;
+    if (previousTurn.current === lastTurn) return;
+    const first = previousTurn.current === undefined;
+    previousTurn.current = lastTurn;
+    if (first || !active) return;
+    if (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return;
+    // The new row is measured after this commit but before paint; only then is the shift final.
+    requestAnimationFrame(() => {
+      const element = viewport.current;
+      const shift = (element?.scrollTop ?? 0) - from;
+      if (!element || shift <= 0 || shift > element.clientHeight) return;
+      list.current?.animate?.(
+        [{ transform: `translateY(${shift}px)` }, { transform: "translateY(0)" }],
+        { duration: 280, easing: "cubic-bezier(0.22, 1, 0.36, 1)" },
+      );
+    });
+  });
+  const toggled = useRef<{ id: string; top: number } | undefined>(undefined);
+  const toggleChain = useCallback((id: string) => {
+    const top = summaryTop(viewport.current, id);
+    if (top !== undefined) toggled.current = { id, top };
+    setOpenChains((current) => {
+      const next = new Set(current);
+      if (!next.delete(id)) next.add(id);
+      return next;
+    });
+  }, []);
+  // The clicked summary stays under the pointer, even when the list was following its end.
+  useLayoutEffect(() => {
+    const anchor = toggled.current;
+    toggled.current = undefined;
+    const top = anchor && summaryTop(viewport.current, anchor.id);
+    if (!anchor || top === undefined || !viewport.current) return;
+    viewport.current.scrollTop += top - anchor.top;
+  }, [openChains]);
   const readingIndex = virtualizer.isAtEnd()
     ? messages.length - 1
     : (virtualizer.getVirtualItemForOffset((virtualizer.scrollOffset ?? 0) + 48)?.index ?? 0);
@@ -102,17 +162,25 @@ export function ChatTranscript({
   const empty = !messages.length && !running;
   return (
     <ScrollAreaRoot className="flex-1">
-      <ScrollAreaViewport ref={viewport} className="[overflow-anchor:none]">
+      <ScrollAreaViewport
+        ref={viewport}
+        className="[overflow-anchor:none]"
+        onScroll={(event) => {
+          settledTop.current = event.currentTarget.scrollTop;
+        }}
+      >
         <ScrollAreaContent
           className={cn(
-            "px-5 min-[901px]:px-8",
+            // Clipped so entering content cannot extend the scroll range and lose the end.
+            "overflow-clip px-5 min-[901px]:px-8",
             !messages.length && "pt-5 pb-10 min-[901px]:pt-6",
-            empty && "flex min-h-full flex-col",
+            empty && "flex min-h-full flex-col pb-3",
           )}
         >
           <div
+            ref={list}
             className={cn(
-              "relative mx-auto w-full max-w-[960px]",
+              "relative mx-auto w-full max-w-[760px]",
               empty && "flex flex-1 flex-col gap-5",
             )}
             style={messages.length ? { height: virtualizer.getTotalSize() } : undefined}
@@ -123,18 +191,15 @@ export function ChatTranscript({
               const entryTools = entry
                 ? toolsForMessage(tools, messageToolCallIds(entry.message))
                 : [];
-              const previousTools = previous
-                ? toolsForMessage(tools, messageToolCallIds(previous.message))
-                : [];
+              const activity = entry && views.get(entry.id);
               const compact =
-                entry &&
+                activity?.startsWithActivity &&
                 previous &&
-                startsWithActivity(entry.message, entryTools.length > 0) &&
-                endsWithActivity(previous.message, previousTools.length > 0);
+                views.get(previous.id)?.endsWithActivity;
               return (
                 <div
-                  key={row.key}
-                  ref={virtualizer.measureElement}
+                  key={entry ? row.key : "chat-footer"}
+                  ref={entry ? virtualizer.measureElement : footer}
                   data-index={row.index}
                   data-chat-message={entry?.id}
                   data-chat-turn={entry?.message.role === "user" ? entry.id : undefined}
@@ -156,6 +221,8 @@ export function ChatTranscript({
                         message={entry.message}
                         tools={entryTools}
                         streaming={entry.streaming}
+                        activity={activity}
+                        onToggleChain={toggleChain}
                         animate={Boolean(seen.current && !seen.current.has(entry.id))}
                       />
                     </ChatMessageState>
@@ -175,6 +242,12 @@ export function ChatTranscript({
       <ChatNavigation turns={turns} activeId={turns[turnIndex]?.id} onNavigate={navigate} />
     </ScrollAreaRoot>
   );
+}
+
+function summaryTop(viewport: HTMLElement | null, id: string) {
+  return [...(viewport?.querySelectorAll<HTMLElement>("[data-activity-summary]") ?? [])]
+    .find((element) => element.dataset.activitySummary === id)
+    ?.getBoundingClientRect().top;
 }
 
 function findTurnIndex(indices: readonly number[], messageIndex: number) {

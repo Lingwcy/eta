@@ -234,7 +234,7 @@ describe("project-expansion storage", () => {
 });
 
 describe("DesktopSidebar project expansion and active-thread reveal", () => {
-  test("auto-reveals the active thread's project when library loads and expands beyond 5 threads", async () => {
+  test("auto-reveals the active thread's project when library loads and keeps older active thread visible", async () => {
     setupDom();
     const scrollIntoView = vi.fn();
     HTMLElement.prototype.scrollIntoView = scrollIntoView;
@@ -260,7 +260,7 @@ describe("DesktopSidebar project expansion and active-thread reveal", () => {
     expect(scrollIntoView).toHaveBeenCalledWith({ block: "nearest" });
   });
 
-  test("respects manual collapse and show-less, highlights the collapsed folder, and re-reveals on thread switch", async () => {
+  test("respects manual collapse, highlights the collapsed folder, and re-reveals on thread switch", async () => {
     setupDom();
     const library = makeLibrary();
     const container = document.createElement("div");
@@ -271,21 +271,29 @@ describe("DesktopSidebar project expansion and active-thread reveal", () => {
       root!.render(renderSidebar({ library, workspaceId: "ws-b", threadId: "t-b7" })),
     );
     expect(projectButton("/repo/beta").getAttribute("aria-expanded")).toBe("true");
-    expect(projectButton("/repo/beta").className).not.toContain("bg-surface-hover/70");
+    expect(projectButton("/repo/beta").className).not.toContain("bg-contrast/[0.08]");
+    expect(threadButton("Beta 7")).toBeDefined();
+    expect(threadButton("Beta 6")).toBeUndefined();
 
-    // Click "Show less": active thread (index 6) becomes hidden, folder picks up the selected style.
+    // Expand and collapse "Show more": Beta 6 toggles while active Beta 7 remains visible.
+    const showMore = [...document.querySelectorAll<HTMLButtonElement>("button")].find((button) =>
+      button.textContent?.includes(i18n.t("navigation:projectGroup.showMore")),
+    )!;
+    await act(async () => showMore.click());
+    expect(threadButton("Beta 6")).toBeDefined();
+
     const showLess = [...document.querySelectorAll<HTMLButtonElement>("button")].find((button) =>
       button.textContent?.includes(i18n.t("navigation:projectGroup.showLess")),
     )!;
     await act(async () => showLess.click());
-    expect(threadButton("Beta 7")).toBeUndefined();
-    expect(projectButton("/repo/beta").className).toContain("bg-surface-hover/70");
-    expect(projectButton("/repo/beta").getAttribute("aria-current")).toBeNull();
+    expect(threadButton("Beta 6")).toBeUndefined();
+    expect(threadButton("Beta 7")).toBeDefined();
 
-    // Manually collapse Beta folder.
+    // Manually collapse Beta folder: active thread hides and folder picks up the selected style.
     await act(async () => projectButton("/repo/beta").click());
     expect(projectButton("/repo/beta").getAttribute("aria-expanded")).toBe("false");
-    expect(projectButton("/repo/beta").className).toContain("bg-surface-hover/70");
+    expect(projectButton("/repo/beta").className).toContain("bg-contrast/[0.08]");
+    expect(projectButton("/repo/beta").getAttribute("aria-current")).toBeNull();
 
     // Round-trip through Settings (threadId temporarily null) must not force Beta open again.
     await act(async () =>
@@ -296,7 +304,7 @@ describe("DesktopSidebar project expansion and active-thread reveal", () => {
     );
     expect(projectButton("/repo/beta").getAttribute("aria-expanded")).toBe("false");
 
-    // Switching to another thread (Alpha 1) and back to Beta 7 re-reveals Beta and expands to Beta 7.
+    // Switching to another thread (Alpha 1) and back to Beta 7 re-reveals Beta and Beta 7.
     await act(async () =>
       root!.render(renderSidebar({ library, workspaceId: "ws-a", threadId: "t-a1" })),
     );
@@ -449,7 +457,65 @@ describe("DesktopSidebar project expansion and active-thread reveal", () => {
     );
 
     expect(projectButton("/repo/alpha").getAttribute("aria-expanded")).toBe("true");
-    expect(projectButton("/repo/alpha-wt").getAttribute("aria-expanded")).toBe("false");
+    expect(projectButton("/repo/alpha-wt")).toBeUndefined();
     expect(threadButton("Worktree chat")?.getAttribute("aria-current")).toBe("page");
+  });
+
+  test("reveals and persists both parent project and nested worktree checkout for a worktree-owned thread", async () => {
+    setupDom();
+    const worktreeThread: DesktopLibrary["threads"][number] = {
+      ...makeThread("t-wt-nested", "proj-a", "ws-wt", "Nested worktree chat", 100),
+      projectId: undefined,
+    };
+    const library = makeLibrary({
+      projects: [
+        {
+          id: "proj-a",
+          environmentId: "local",
+          name: "Alpha",
+          rootPath: "/repo/alpha",
+          createdAt: 1,
+        },
+      ],
+      workspaces: [
+        {
+          id: "ws-root",
+          projectId: "proj-a",
+          cwd: "/repo/alpha",
+          kind: "project-root",
+          createdAt: 1,
+        },
+        {
+          id: "ws-wt",
+          projectId: "proj-a",
+          cwd: "/repo/alpha-wt",
+          kind: "worktree",
+          createdAt: 2,
+        },
+      ],
+      threads: [worktreeThread],
+    });
+    const container = document.createElement("div");
+    document.body.append(container);
+    root = createRoot(container);
+
+    await act(async () =>
+      root!.render(renderSidebar({ library, workspaceId: "ws-wt", threadId: "t-wt-nested" })),
+    );
+
+    expect(projectButton("/repo/alpha").getAttribute("aria-expanded")).toBe("true");
+    expect(projectButton("/repo/alpha-wt").getAttribute("aria-expanded")).toBe("true");
+    expect(threadButton("Nested worktree chat")?.getAttribute("aria-current")).toBe("page");
+
+    // Collapsing the nested worktree highlights the worktree row, not the open parent project.
+    await act(async () => projectButton("/repo/alpha-wt").click());
+    expect(projectButton("/repo/alpha-wt").getAttribute("aria-expanded")).toBe("false");
+    expect(projectButton("/repo/alpha-wt").className).toContain("bg-contrast/[0.08]");
+    expect(projectButton("/repo/alpha").className).not.toContain("bg-contrast/[0.08]");
+
+    // Collapsing the parent project highlights the parent project folder.
+    await act(async () => projectButton("/repo/alpha").click());
+    expect(projectButton("/repo/alpha").getAttribute("aria-expanded")).toBe("false");
+    expect(projectButton("/repo/alpha").className).toContain("bg-contrast/[0.08]");
   });
 });

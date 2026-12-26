@@ -2,9 +2,9 @@ import { useTranslation } from "react-i18next";
 import { t } from "@/i18n";
 import { createContext, useContext, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { Bot, FileCode2, FileDiff, Github } from "lucide-react";
+import { Bot, FileCode2, FileDiff, Github, Terminal } from "lucide-react";
 
-export type InspectorContent = "files" | "github" | "subagents" | "diff";
+export type InspectorContent = "files" | "github" | "subagents" | "diff" | "terminal";
 import { Tabs, TabsList, TabsTrigger, TabsPanel } from "@/components/ui/tabs";
 import { cn } from "@/lib/utils";
 
@@ -22,6 +22,7 @@ export function InspectorTabs({
   github,
   subagents,
   diff,
+  terminal,
 }: {
   value: InspectorContent;
   onChange: (value: InspectorContent) => void;
@@ -29,6 +30,7 @@ export function InspectorTabs({
   github?: ReactNode;
   subagents?: ReactNode;
   diff?: ReactNode;
+  terminal?: ReactNode;
 }) {
   useTranslation();
   const [toolbar, setToolbar] = useState<HTMLDivElement | null>(null);
@@ -41,18 +43,28 @@ export function InspectorTabs({
           ? "subagents"
           : value === "diff" && diff
             ? "diff"
-            : files
-              ? "files"
-              : subagents
-                ? "subagents"
-                : github
-                  ? "github"
-                  : "diff";
+            : value === "terminal" && terminal
+              ? "terminal"
+              : files
+                ? "files"
+                : subagents
+                  ? "subagents"
+                  : github
+                    ? "github"
+                    : diff
+                      ? "diff"
+                      : "terminal";
   return (
     <Tabs
       value={active}
       onValueChange={(next) => {
-        if (next === "files" || next === "github" || next === "subagents" || next === "diff")
+        if (
+          next === "files" ||
+          next === "github" ||
+          next === "subagents" ||
+          next === "diff" ||
+          next === "terminal"
+        )
           onChange(next);
       }}
       render={<div className="relative flex min-h-0 flex-1 flex-col" />}
@@ -104,6 +116,16 @@ export function InspectorTabs({
               <Bot aria-hidden="true" />
             </TabsTrigger>
           )}
+          {terminal && (
+            <TabsTrigger
+              variant="inspector"
+              value="terminal"
+              aria-label={t("inspector:inspectorTabs.terminal")}
+              title={t("inspector:inspectorTabs.terminal")}
+            >
+              <Terminal aria-hidden="true" />
+            </TabsTrigger>
+          )}
         </TabsList>
       </div>
       {files && (
@@ -131,6 +153,13 @@ export function InspectorTabs({
         <TabsPanel value="subagents" keepMounted className="flex min-h-0 flex-1 flex-col">
           <ToolbarContext.Provider value={active === "subagents" ? toolbar : null}>
             {subagents}
+          </ToolbarContext.Provider>
+        </TabsPanel>
+      )}
+      {terminal && (
+        <TabsPanel value="terminal" keepMounted className="flex min-h-0 flex-1 flex-col">
+          <ToolbarContext.Provider value={active === "terminal" ? toolbar : null}>
+            {terminal}
           </ToolbarContext.Provider>
         </TabsPanel>
       )}

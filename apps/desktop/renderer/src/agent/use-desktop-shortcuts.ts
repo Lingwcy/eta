@@ -3,10 +3,19 @@ import type { DesktopTabs } from "./desktop-tabs";
 import { desktopShortcut } from "../../../src/browser/protocol.ts";
 import type { DesktopShortcut } from "../../../src/browser/protocol.ts";
 
+function isEditableTarget(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) return false;
+  if (target.isContentEditable) return true;
+  const tag = target.tagName;
+  return tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT";
+}
+
 export function useDesktopShortcuts(
   tabs: DesktopTabs,
   toggleSidebar: () => void,
   toggleInspector: () => void,
+  openSearch: () => void,
+  toggleTerminal?: () => void,
 ) {
   const run = useCallback(
     (action: DesktopShortcut) => {
@@ -32,11 +41,17 @@ export function useDesktopShortcuts(
         case "settings":
           tabs.openSettings();
           break;
+        case "search":
+          openSearch();
+          break;
         case "toggle-sidebar":
           toggleSidebar();
           break;
         case "toggle-inspector":
           toggleInspector();
+          break;
+        case "toggle-terminal":
+          toggleTerminal?.();
           break;
         case "next-tab":
           tabs.cycle(1);
@@ -58,19 +73,22 @@ export function useDesktopShortcuts(
         }
       }
     },
-    [tabs, toggleSidebar, toggleInspector],
+    [tabs, toggleSidebar, toggleInspector, openSearch, toggleTerminal],
   );
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.defaultPrevented || event.isComposing) return;
       const action = desktopShortcut({
         key: event.key,
+        code: event.code,
         meta: event.metaKey,
         control: event.ctrlKey,
         shift: event.shiftKey,
         alt: event.altKey,
+        mac: navigator.userAgent.includes("Mac"),
       });
       if (action) {
+        if (action === "toggle-inspector" && isEditableTarget(event.target)) return;
         event.preventDefault();
         run(action);
       }

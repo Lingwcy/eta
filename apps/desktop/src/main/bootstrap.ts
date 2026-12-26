@@ -11,12 +11,21 @@ import {
   type UpdateComputeAccountInput,
 } from "@eta/compute";
 import { ExternalHarnessRegistry } from "@eta/harness";
+import {
+  listSshRemoteDirectories,
+  probeSshTarget,
+  scanSshConfigHosts,
+  SshConnectManager,
+  type SshBinding,
+  type SshDiscoverySnapshot,
+} from "@eta/ssh";
 import { DesktopPluginManager } from "./plugins/index.ts";
 import { LocalizedError } from "../shared/i18n/messages.ts";
 import type { CreateThreadConfiguration } from "@eta/core/agent/protocol";
 import { DesktopBot, withBot } from "./bot.ts";
 import type { SubagentCommand } from "@eta/core/shared/subagents";
 import { readFile, stat } from "node:fs/promises";
+import { homedir } from "node:os";
 import { resolve, basename } from "node:path";
 import type { ImageAttachment, ImageSource, ImageProcessor } from "@eta/core/images/types";
 import { randomUUID } from "node:crypto";
@@ -73,7 +82,15 @@ import type { StorageTarget } from "../shared/storage.ts";
 import type { DesktopComputer } from "./computer/capability.ts";
 import type { ComputerPermission, ComputerStatus } from "../shared/computer.ts";
 import type { WorkspaceFilePreviewInput } from "../shared/workspace-files.ts";
+import type {
+  PrepareAttachmentInput,
+  WorkspaceFileSearchInput,
+  WorkspaceFileSearchResult,
+} from "../shared/composer-context.ts";
 import { readWorkspaceFilePreview, resolveWorkspaceFilePath } from "./platform/workspace-file.ts";
+import { searchWorkspaceFiles as searchLocalWorkspaceFiles } from "./platform/workspace-search.ts";
+import { prepareComposerAttachment } from "./platform/attachments.ts";
+import type { ResolvedTerminalContext } from "./terminal/registry.ts";
 
 async function createLocalDesktopApplication(
   root: string,
@@ -94,6 +111,7 @@ async function createLocalDesktopApplication(
   registerBundledOAuthFlows();
   await loadProjectEnvironment(root);
   const compute = new ComputeManager({ dataRoot });
+  const sshConnect = new SshConnectManager();
   const plugins = new DesktopPluginManager({ root, dataRoot });
   const harnesses = new ExternalHarnessRegistry({
     dataRoot,
@@ -184,6 +202,11 @@ async function createLocalDesktopApplication(
     const workspaceCwdFor = async (workspaceId?: string) =>
       workspaceId ? (await run(workspaces.get(workspaceId))).cwd : undefined;
     let closing: Promise<void> | undefined;
+    const sshSnapshot = async (configPath?: string): Promise<SshDiscoverySnapshot> => {
+      const current = await run(settings.read);
+      const effectivePath = configPath ?? current.sshConfigPath ?? undefined;
+      return scanSshConfigHosts(effectivePath ? { configPath: effectivePath } : undefined);
+    };
     const selectThread = async (action: ReturnType<typeof threads.open>) => {
       const opened = await run(action);
       await run(settings.update({ activeThreadId: opened.id }));
@@ -241,6 +264,14 @@ async function createLocalDesktopApplication(
       computeRunPlugin: (input: RunComputePluginInput) => compute.runPlugin(input),
       computeSaveCustomPlugin: (input: SaveCustomPluginInput) => compute.saveCustomPlugin(input),
       computeRemoveCustomPlugin: (pluginId: string) => compute.removeCustomPlugin(pluginId),
+      sshSnapshot,
+      sshProbe: (binding: SshBinding) => probeSshTarget(binding),
+      sshConnectStart: (binding: SshBinding) => sshConnect.start(binding),
+      sshConnectState: (id: string) => sshConnect.read(id) ?? null,
+      sshConnectAnswer: (id: string, promptId: string, value: string) =>
+        sshConnect.answer(id, promptId, value),
+      sshConnectCancel: (id: string) => sshConnect.cancel(id) ?? null,
+      sshListDirs: (binding: SshBinding, path?: string) => listSshRemoteDirectories(binding, path),
       subscribePlugins: (listener: () => void) => plugins.subscribe(listener),
       pluginsSnapshot: () => plugins.snapshot(),
       pluginsRefresh: () => plugins.refresh(),
@@ -346,8 +377,75 @@ async function createLocalDesktopApplication(
       },
       readWorkspaceFile: async (input: WorkspaceFilePreviewInput) =>
         readWorkspaceFilePreview(input.path, await workspaceCwdFor(input.workspaceId)),
+      searchWorkspaceFiles: async (
+        input: WorkspaceFileSearchInput,
+      ): Promise<WorkspaceFileSearchResult> => {
+        let targetCwd: string | undefined;
+        if (input.threadId) {
+          let thread;
+          try {
+            thread = await run(threads.get(input.threadId));
+          } catch {
+            return { status: "unavailable", reason: "missing" };
+          }
+          if (thread.ssh) {
+            return { status: "unavailable", reason: "ssh-unsupported" };
+          }
+          try {
+            targetCwd = (await run(workspaces.get(thread.workspaceId))).cwd;
+          } catch {
+            return { status: "unavailable", reason: "missing" };
+          }
+        } else if (input.workspaceId) {
+          try {
+            targetCwd = (await run(workspaces.get(input.workspaceId))).cwd;
+          } catch {
+            return { status: "unavailable", reason: "missing" };
+          }
+        }
+        if (!targetCwd) {
+          return { status: "unavailable", reason: "missing" };
+        }
+        return searchLocalWorkspaceFiles(targetCwd, input.query, {
+          limit: input.limit,
+          includeDirs: input.includeDirs,
+        });
+      },
+      prepareAttachment: async (input: PrepareAttachmentInput) => {
+        const workspaceCwd = input.workspaceId
+          ? await workspaceCwdFor(input.workspaceId).catch(() => input.cwd)
+          : input.cwd;
+        const model =
+          input.provider && input.modelId
+            ? models.models.getModel(input.provider, input.modelId)
+            : undefined;
+        return prepareComposerAttachment({
+          ...input,
+          workspaceCwd,
+          processImage,
+          imageResize: model?.inputLimits?.images?.resize,
+        });
+      },
       resolveWorkspaceFilePath: async (path: string, workspaceId?: string) =>
         resolveWorkspaceFilePath(path, await workspaceCwdFor(workspaceId)),
+      resolveTerminalContext: async (input: {
+        threadId?: string;
+        workspaceId?: string;
+      }): Promise<ResolvedTerminalContext> => {
+        if (input.threadId) {
+          const thread = await run(threads.get(input.threadId));
+          if (thread.ssh) {
+            return { kind: "ssh", binding: thread.ssh };
+          }
+          const workspace = await run(workspaces.get(thread.workspaceId));
+          return { kind: "local", cwd: workspace.cwd };
+        }
+        if (input.workspaceId) {
+          const workspace = await run(workspaces.get(input.workspaceId));
+          return { kind: "local", cwd: workspace.cwd };
+        }
+        return { kind: "local", cwd: homedir() };
+      },
       moveThread: (id: string, projectId: string | null) => run(threads.move(id, projectId)),
       deleteThread: (id: string) => run(threads.remove(id)),
       renameThread: (id: string, title: string) => run(threads.rename(id, title)),
@@ -398,6 +496,7 @@ async function createLocalDesktopApplication(
       ) => run(threads.subscribe(id, onSnapshot, onError, path)),
       close: () =>
         (closing ??= (async () => {
+          await sshConnect.dispose();
           compute.dispose();
           stopQuotaInvalidation();
           quotas.close();
@@ -413,6 +512,7 @@ async function createLocalDesktopApplication(
         })()),
     };
   } catch (error) {
+    await sshConnect.dispose();
     compute.dispose();
     await runtime.dispose();
     throw error;

@@ -26,13 +26,13 @@ export function ProjectSidebar({
 }: Props) {
   useTranslation();
   return (
-    <aside className="flex w-[var(--sidebar-width)] shrink-0 flex-col rounded-l-[14px] border-r border-border-soft bg-panel px-2 pt-2 pb-2">
-      <div className="flex items-center gap-1 pb-2">
+    <aside className="flex w-[var(--sidebar-width)] shrink-0 flex-col px-2 pt-1 pb-2">
+      <div className="flex items-center gap-0.5 pb-1">
         <div className="min-w-0 flex-1">
           <Button variant="ghost" size="row-compact" onClick={onNew} disabled={!canCreate}>
-            <SquarePen size={19} aria-hidden="true" />
+            <SquarePen size={16} aria-hidden="true" />
             <span className="min-w-0 truncate">{t("navigation:projectSidebar.newChat")}</span>
-            <span className="ml-auto hidden shrink-0 whitespace-nowrap min-[1600px]:block">
+            <span className="ml-auto hidden shrink-0 whitespace-nowrap min-[901px]:block">
               <Kbd>⌘ N</Kbd>
             </span>
           </Button>
@@ -51,13 +51,13 @@ export function ProjectSidebar({
         )}
         {search}
       </div>
-      <div className="px-2 pt-2 pb-1.5 text-xs font-medium text-subtle">
-        {recent
-          ? t("navigation:projectSidebar.recentChats")
-          : archived
-            ? t("navigation:projectSidebar.archived")
-            : t("navigation:projectSidebar.projects")}
-      </div>
+      {(recent || archived) && (
+        <div className="px-2 pt-2 pb-1.5 text-xs font-medium text-subtle">
+          {recent
+            ? t("navigation:projectSidebar.recentChats")
+            : t("navigation:projectSidebar.archived")}
+        </div>
+      )}
       <ScrollArea className="-mr-2 flex-1">
         <nav
           aria-label={

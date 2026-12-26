@@ -5,7 +5,9 @@ import { join } from "node:path";
 import { createSubagentsExtension, SubagentsDoc } from "../../agent/extension/subagent/index.ts";
 import { RuntimeSettingsService } from "../settings/index.ts";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
-import { Harness, ROOT_CONVERSATION_ID } from "@eta/agent";
+import { defineExtension, Harness, ProviderDoc, ROOT_CONVERSATION_ID, section } from "@eta/agent";
+import { validateSshBinding } from "@eta/ssh";
+import { sshBindingEquals, type SshBinding } from "../../shared/ssh.ts";
 import type {
   AgentChange,
   Conversation,
@@ -64,6 +66,7 @@ export interface ThreadRuntime {
   readonly conversation: Conversation;
   readonly titleTask: ReturnType<typeof createTitleTask>;
   readonly ref: EtaSessionMetadata;
+  readonly ssh?: SshBinding;
   readonly watches: Set<ConversationWatch>;
   recoveryRequired: boolean;
   running: boolean;
@@ -84,6 +87,7 @@ export class RuntimeRegistryService extends Context.Service<
       ref: EtaSessionMetadata,
       initial?: AgentChange,
       sandboxMode?: SandboxMode,
+      ssh?: SshBinding,
     ): Effect.Effect<ThreadRuntime, CoreError>;
     peek(ref: EtaSessionMetadata): Effect.Effect<ThreadRuntime | undefined, CoreError>;
     busy(ref: EtaSessionMetadata): Effect.Effect<boolean, CoreError>;
@@ -115,7 +119,9 @@ export class RuntimeRegistryService extends Context.Service<
         ref: EtaSessionMetadata,
         initial?: AgentChange,
         requestedSandboxMode?: SandboxMode,
+        ssh?: SshBinding,
       ): Promise<ThreadRuntime> => {
+        const validatedSsh = ssh ? validateSshBinding(ssh) : undefined;
         const storage = await Effect.runPromise(repository.open(ref, initial !== undefined));
         const scratchRoot = await mkdtemp(join(tmpdir(), "eta-thread-sandbox-"));
         const environments = new Set<ExecutionEnv>();
@@ -209,7 +215,9 @@ export class RuntimeRegistryService extends Context.Service<
               },
             },
           );
-          registry.install(approvals.extension);
+          // SSH threads execute remotely with no local sandbox root; local path approvals would
+          // mis-resolve remote POSIX paths against the empty temporary workspace and local $HOME.
+          if (!validatedSsh) registry.install(approvals.extension);
           const initialSandboxMode = initial
             ? (requestedSandboxMode ??
               (await Effect.runPromise(preferences.read)).defaultSandboxMode ??
@@ -262,6 +270,31 @@ export class RuntimeRegistryService extends Context.Service<
           await refreshTools();
           for (const extension of await environment.extensions(ref, models))
             registry.install(extension);
+          if (validatedSsh) {
+            const sshDetails = [
+              `Target: ${validatedSsh.target}`,
+              ...(validatedSsh.label && validatedSsh.label !== validatedSsh.target
+                ? [`Label: ${validatedSsh.label}`]
+                : []),
+              ...(validatedSsh.host ? [`Host: ${validatedSsh.host}`] : []),
+              ...(validatedSsh.user ? [`User: ${validatedSsh.user}`] : []),
+              ...(validatedSsh.port !== undefined ? [`Port: ${validatedSsh.port}`] : []),
+              `Remote working directory: ${validatedSsh.remoteCwd ?? "~"}`,
+            ].join("\n");
+            registry.install(
+              defineExtension({
+                name: "ssh-environment",
+                sections: [
+                  section("ssh-environment", () =>
+                    [
+                      "Remote SSH execution environment is active. All shell commands and file tools operate on this remote SSH host rather than the local desktop machine. Use relative paths or remote POSIX paths (such as `~` or absolute paths on the remote host).",
+                      sshDetails,
+                    ].join("\n"),
+                  ),
+                ],
+              }),
+            );
+          }
           harness = await Harness.open(
             storage,
             {
@@ -289,6 +322,25 @@ export class RuntimeRegistryService extends Context.Service<
               },
               env: async ({ cwd, read, taskId, taskKind }, context) => {
                 const scope = environmentScope;
+                if (validatedSsh) {
+                  const remoteCwd =
+                    cwd !== undefined && cwd !== ref.metadata.cwd
+                      ? cwd
+                      : (validatedSsh.remoteCwd ?? "~");
+                  const sshKey = `ssh:${remoteCwd}`;
+                  let pendingSsh = sandboxEnvironments.get(sshKey);
+                  if (!pendingSsh) {
+                    pendingSsh = Promise.resolve(
+                      environment.sshExecutionEnvironment(validatedSsh, remoteCwd),
+                    ).then((env) => adoptEnvironment(env, scope));
+                    sandboxEnvironments.set(sshKey, pendingSsh);
+                    void pendingSsh.catch(() => {
+                      if (sandboxEnvironments.get(sshKey) === pendingSsh)
+                        sandboxEnvironments.delete(sshKey);
+                    });
+                  }
+                  return pendingSsh;
+                }
                 const state = await read.snapshot(SandboxDoc, context);
                 const mode = state?.mode ?? defaultSandboxMode;
                 if (!environment.allowedSandboxModes.includes(mode))
@@ -360,6 +412,15 @@ export class RuntimeRegistryService extends Context.Service<
                 const state = await activeHarness.snapshot(SandboxDoc, BACKGROUND_CONTEXT);
                 return state?.mode ?? defaultSandboxMode;
               },
+              getRootSessionId: async () => {
+                const provider = await activeHarness.snapshot(
+                  ProviderDoc,
+                  ROOT_CONVERSATION_ID,
+                  BACKGROUND_CONTEXT,
+                );
+                return provider?.sessionId;
+              },
+              ...(validatedSsh ? { sshTarget: validatedSsh.target } : {}),
             });
           }
           if (environment.computer) {
@@ -411,12 +472,21 @@ export class RuntimeRegistryService extends Context.Service<
             titleTask,
             storage,
             ref,
+            ...(validatedSsh ? { ssh: validatedSsh } : {}),
             watches: new Set(),
             changes: new Set(),
             sandbox: async () => {
               const scope = environmentScope;
               const state = await harness!.snapshot(SandboxDoc, BACKGROUND_CONTEXT);
               const mode = state?.mode ?? defaultSandboxMode;
+              if (validatedSsh) {
+                return {
+                  mode,
+                  backend: "none",
+                  available: true,
+                  allowedModes: environment.allowedSandboxModes,
+                };
+              }
               if (!environment.allowedSandboxModes.includes(mode))
                 return {
                   mode,
@@ -638,7 +708,7 @@ export class RuntimeRegistryService extends Context.Service<
         shutdown.pipe(Effect.catch((error) => Effect.logError(error.message))),
       );
       return RuntimeRegistryService.of({
-        acquire: (ref, initial, sandboxMode) =>
+        acquire: (ref, initial, sandboxMode, ssh) =>
           adapter("无法打开持久会话", () => {
             if (closing) throw new CoreError({ code: "RuntimeClosing", message: "服务正在关闭" });
             if (releasing.has(key(ref)))
@@ -648,7 +718,7 @@ export class RuntimeRegistryService extends Context.Service<
               });
             let pending = opening.get(key(ref));
             if (!pending) {
-              pending = open(ref, initial, sandboxMode);
+              pending = open(ref, initial, sandboxMode, ssh);
               opening.set(key(ref), pending);
               void pending.catch(() => {
                 if (opening.get(key(ref)) === pending) opening.delete(key(ref));
@@ -658,7 +728,8 @@ export class RuntimeRegistryService extends Context.Service<
               if (
                 record.ref.metadata.cwd !== ref.metadata.cwd ||
                 record.ref.metadata.path !== ref.metadata.path ||
-                record.ref.metadata.storageVersion !== ref.metadata.storageVersion
+                record.ref.metadata.storageVersion !== ref.metadata.storageVersion ||
+                !sshBindingEquals(record.ssh, ssh)
               )
                 throw new CoreError({
                   code: "StorageCorrupt",

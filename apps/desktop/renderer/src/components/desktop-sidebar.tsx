@@ -14,16 +14,12 @@ import { SlidingLabel } from "./sidebar/sliding-label";
 import { ThreadItemStatus } from "./sidebar/thread-item-status";
 import { browserStorage } from "@/agent/browser-storage";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Search } from "lucide-react";
 import type { DesktopLibrary } from "../../../src/bridge.ts";
 import { NavigationRail } from "./sidebar/navigation-rail";
 import { ProjectSidebar } from "./sidebar/project-sidebar";
 import { ProjectGroup } from "./sidebar/project-group";
-import {
-  readOpenProjects,
-  setProjectOpen,
-  SIDEBAR_INITIAL_VISIBLE_THREADS,
-  writeOpenProjects,
-} from "./sidebar/project-expansion";
+import { readOpenProjects, setProjectOpen, writeOpenProjects } from "./sidebar/project-expansion";
 import { ThreadSearchDialog } from "./sidebar/thread-search-dialog";
 import { RunningAnimation } from "./ui/running-indicator";
 import { cn } from "@/lib/utils";
@@ -45,12 +41,15 @@ interface Props {
   collapsed: boolean;
   onExpand: () => void;
   onSelect: (id: string) => void;
-  onNew: () => void;
+  searchOpen?: boolean;
+  onSearch?: (open: boolean) => void;
+  onNew: (workspaceId?: string) => void;
   onChoose: () => void;
   onCompute?: () => void;
   onPlugins?: () => void;
   onSettings: (category?: string) => void;
   onSkills: () => void;
+  onToggleTerminal?: () => void;
 }
 
 export function DesktopSidebar(props: Props) {
@@ -99,7 +98,9 @@ export function DesktopSidebar(props: Props) {
         const project = props.library?.projects.find(
           (project) => project.id === workspace.projectId,
         );
-        const name = `${project?.name ?? t("navigation:desktopSidebar.projects")}${workspace.kind === "worktree" ? ` · ${workspace.cwd.split("/").at(-1)}` : ""}`;
+        const name =
+          (workspace.kind === "worktree" ? workspace.cwd.split("/").at(-1) : project?.name) ??
+          t("navigation:desktopSidebar.projects");
         const threads =
           props.library?.threads
             .filter(
@@ -116,30 +117,55 @@ export function DesktopSidebar(props: Props) {
           ) ?? false;
         return { workspace, name, threads, running };
       }) ?? [];
+  const root = (group: (typeof groups)[number]) =>
+    group.workspace.kind === "worktree"
+      ? groups.find(
+          ({ workspace }) =>
+            workspace.kind !== "worktree" && workspace.projectId === group.workspace.projectId,
+        )
+      : undefined;
+  // A worktree is a detail of its project, never a peer of it.
+  const projectGroups = groups
+    .filter((group) => !root(group))
+    .map((group) => ({
+      ...group,
+      worktrees: groups.filter((candidate) => root(candidate) === group),
+    }));
+  const cloudProjects = projectGroups.some((group) => isCloudId(group.workspace.id));
   const storage = useMemo(() => browserStorage("localStorage"), []);
-  const activeGroup = props.threadId
-    ? groups.find((group) => group.threads.some((thread) => thread.id === props.threadId))
+  const activeProjectGroup = props.threadId
+    ? projectGroups.find(
+        (group) =>
+          group.threads.some((thread) => thread.id === props.threadId) ||
+          group.worktrees.some((worktree) =>
+            worktree.threads.some((thread) => thread.id === props.threadId),
+          ),
+      )
     : undefined;
-  const activeWorkspaceId = activeGroup?.workspace.id;
-  const activeThreadIndex = activeGroup
-    ? activeGroup.threads.findIndex((thread) => thread.id === props.threadId)
-    : -1;
+  const activeWorktreeGroup =
+    props.threadId && activeProjectGroup
+      ? activeProjectGroup.worktrees.find((worktree) =>
+          worktree.threads.some((thread) => thread.id === props.threadId),
+        )
+      : undefined;
+  const activeProjectId = activeProjectGroup?.workspace.id;
+  const activeWorktreeId = activeWorktreeGroup?.workspace.id;
   const activeKey =
-    activeWorkspaceId && props.threadId ? `${activeWorkspaceId}\0${props.threadId}` : undefined;
+    activeProjectId && props.threadId
+      ? `${activeProjectId}\0${activeWorktreeId ?? ""}\0${props.threadId}`
+      : undefined;
   const [initialExpansion] = useState(() => {
     const saved = readOpenProjects(storage);
-    const open = activeWorkspaceId ? setProjectOpen(saved, activeWorkspaceId, true) : saved;
+    let open = saved;
+    if (activeProjectId) open = setProjectOpen(open, activeProjectId, true);
+    if (activeWorktreeId) open = setProjectOpen(open, activeWorktreeId, true);
     return { open, dirty: open !== saved };
   });
   const [openProjects, setOpenProjects] = useState<ReadonlySet<string>>(initialExpansion.open);
   const openProjectsRef = useRef(openProjects);
   openProjectsRef.current = openProjects;
   const dirtyInitialRef = useRef(initialExpansion.dirty);
-  const [expandedProjects, setExpandedProjects] = useState<ReadonlySet<string>>(() =>
-    activeWorkspaceId && activeThreadIndex >= SIDEBAR_INITIAL_VISIBLE_THREADS
-      ? new Set([activeWorkspaceId])
-      : new Set(),
-  );
+  const [expandedProjects, setExpandedProjects] = useState<ReadonlySet<string>>(() => new Set());
   const revealedRef = useRef<string | undefined>(activeKey);
   const commitOpenProject = useCallback(
     (workspaceId: string, open: boolean) => {
@@ -166,13 +192,11 @@ export function DesktopSidebar(props: Props) {
     writeOpenProjects(storage, openProjectsRef.current);
   }, [storage]);
   useEffect(() => {
-    if (!activeKey || !activeWorkspaceId || revealedRef.current === activeKey) return;
+    if (!activeKey || !activeProjectId || revealedRef.current === activeKey) return;
     revealedRef.current = activeKey;
-    commitOpenProject(activeWorkspaceId, true);
-    if (activeThreadIndex >= SIDEBAR_INITIAL_VISIBLE_THREADS) {
-      commitExpandedProject(activeWorkspaceId, true);
-    }
-  }, [activeKey, activeWorkspaceId, activeThreadIndex, commitOpenProject, commitExpandedProject]);
+    commitOpenProject(activeProjectId, true);
+    if (activeWorktreeId) commitOpenProject(activeWorktreeId, true);
+  }, [activeKey, activeProjectId, activeWorktreeId, commitOpenProject]);
   return (
     <>
       <NavigationRail
@@ -225,24 +249,18 @@ export function DesktopSidebar(props: Props) {
                 archived={false}
                 canCreate={!!props.library}
                 search={
-                  <ThreadSearchDialog
-                    library={props.library}
-                    archived={false}
-                    busy={props.busy}
-                    canCreate={!!props.library}
-                    runningThreadIds={props.runningThreadIds}
-                    scheduledThreadIds={scheduledThreadIds}
-                    onSelect={props.onSelect}
-                    onNew={props.onNew}
-                    onChoose={props.onChoose}
-                    onSkills={props.onSkills}
-                    onSchedules={() => {
-                      setScheduleView(true);
-                      props.onExpand();
-                    }}
-                  />
+                  <Button
+                    variant="ghost-muted"
+                    size="icon-xs"
+                    title={`${t("navigation:threadSearchDialog.searchChats")} (⌘K)`}
+                    aria-label={t("navigation:threadSearchDialog.searchChats")}
+                    aria-haspopup="dialog"
+                    onClick={() => props.onSearch?.(true)}
+                  >
+                    <Search size={16} aria-hidden="true" />
+                  </Button>
                 }
-                onNew={props.onNew}
+                onNew={() => props.onNew()}
               >
                 {recent ? (
                   <RecentThreads
@@ -260,7 +278,7 @@ export function DesktopSidebar(props: Props) {
                   <>
                     {[false, true].map((cloud) => (
                       <div key={String(cloud)}>
-                        {groups.some((group) => isCloudId(group.workspace.id) === cloud) && (
+                        {projectGroups.some((group) => isCloudId(group.workspace.id) === cloud) && (
                           <p className="px-2 pt-2 pb-1 text-xs font-medium text-subtle">
                             {cloud
                               ? t("navigation:desktopSidebar.cloudProjects", {
@@ -269,22 +287,22 @@ export function DesktopSidebar(props: Props) {
                                       ? t("navigation:desktopSidebar.offline")
                                       : "",
                                 })
-                              : t("navigation:desktopSidebar.localProjects")}
+                              : cloudProjects
+                                ? t("navigation:desktopSidebar.localProjects")
+                                : t("navigation:desktopSidebar.projects")}
                           </p>
                         )}
-                        {groups
+                        {projectGroups
                           .filter((group) => isCloudId(group.workspace.id) === cloud)
                           .map((group) => (
                             <ProjectGroup
                               key={group.workspace.id}
                               {...group}
-                              open={openProjects.has(group.workspace.id)}
-                              onOpenChange={(open) => commitOpenProject(group.workspace.id, open)}
-                              expanded={expandedProjects.has(group.workspace.id)}
-                              onExpandedChange={(expanded) =>
-                                commitExpandedProject(group.workspace.id, expanded)
-                              }
-                              selected={props.workspaceId === group.workspace.id}
+                              openWorkspaces={openProjects}
+                              onWorkspaceOpenChange={commitOpenProject}
+                              expandedWorkspaces={expandedProjects}
+                              onWorkspaceExpandedChange={commitExpandedProject}
+                              workspaceId={props.workspaceId}
                               threadId={props.threadId}
                               runningThreadIds={props.runningThreadIds}
                               scheduledThreadIds={scheduledThreadIds}
@@ -292,6 +310,7 @@ export function DesktopSidebar(props: Props) {
                               archived={false}
                               sidebarCollapsed={props.collapsed}
                               onSelect={props.onSelect}
+                              onNew={props.onNew}
                             />
                           ))}
                       </div>
@@ -332,6 +351,26 @@ export function DesktopSidebar(props: Props) {
           </div>
         </RunningAnimation.Provider>
       </div>
+      {/* Outside the collapsible column: the shortcut works from every tab and sidebar state. */}
+      <ThreadSearchDialog
+        open={props.searchOpen ?? false}
+        onOpenChange={props.onSearch}
+        library={props.library}
+        archived={false}
+        busy={props.busy}
+        canCreate={!!props.library}
+        runningThreadIds={props.runningThreadIds}
+        scheduledThreadIds={scheduledThreadIds}
+        onSelect={props.onSelect}
+        onNew={() => props.onNew()}
+        onChoose={props.onChoose}
+        onSkills={props.onSkills}
+        onToggleTerminal={props.onToggleTerminal}
+        onSchedules={() => {
+          setScheduleView(true);
+          props.onExpand();
+        }}
+      />
     </>
   );
 }

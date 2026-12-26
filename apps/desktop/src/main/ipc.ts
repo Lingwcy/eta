@@ -8,7 +8,7 @@ import { BotConnectionSchema } from "./bot-schema.ts";
 import { BotRequestError } from "../shared/bot-request-error.ts";
 import { SubagentCommandSchema, SubagentSettingsSchema } from "@eta/core/shared/subagent-schema";
 import { builtinToolNames } from "@eta/core/tools";
-import { agentThinkingVariants, themePreferences } from "../appearance.ts";
+import { agentThinkingVariants, seasonalThemes, themePreferences } from "../appearance.ts";
 import { Schema } from "effect";
 import type { DesktopApplication } from "./bootstrap.ts";
 import type { CommandReply } from "../bridge.ts";
@@ -18,6 +18,7 @@ import { CatalogStorageError } from "@eta/core/service/catalog/json-store";
 import { CatalogValidationError } from "@eta/core/service/catalog/schema";
 import { RuntimeSettingsSchema, TitleModelSchema } from "@eta/core/shared/runtime-settings";
 import { SandboxModeSchema } from "@eta/core/shared/sandbox";
+import { SshBindingSchema } from "@eta/core/shared/ssh";
 import { SettingsSchema } from "../shared/settings-schema.ts";
 import { LocalizedError } from "../shared/i18n/messages.ts";
 
@@ -86,6 +87,37 @@ const Command = Schema.Union([
       Schema.Struct({ kind: Schema.Literals(["configuration", "session"]), id: Id }),
     ]),
   }),
+  Schema.Struct({
+    type: Schema.Literal("ssh-snapshot"),
+    configPath: Schema.optionalKey(Id),
+  }),
+  Schema.Struct({
+    type: Schema.Literal("ssh-probe"),
+    binding: SshBindingSchema,
+  }),
+  Schema.Struct({
+    type: Schema.Literal("ssh-connect-start"),
+    binding: SshBindingSchema,
+  }),
+  Schema.Struct({
+    type: Schema.Literal("ssh-connect-state"),
+    id: Id,
+  }),
+  Schema.Struct({
+    type: Schema.Literal("ssh-connect-answer"),
+    id: Id,
+    promptId: Id,
+    value: Schema.String,
+  }),
+  Schema.Struct({
+    type: Schema.Literal("ssh-connect-cancel"),
+    id: Id,
+  }),
+  Schema.Struct({
+    type: Schema.Literal("ssh-list-dirs"),
+    binding: SshBindingSchema,
+    path: Schema.optionalKey(Id),
+  }),
   Schema.Struct({ type: Schema.Literal("library") }),
   Schema.Struct({ type: Schema.Literal("create-cloud-project"), name: Id, requestId: Id }),
   Schema.Struct({ type: Schema.Literal("register-project"), rootPath: Id, name: Id }),
@@ -93,12 +125,13 @@ const Command = Schema.Union([
     type: Schema.Literal("create"),
     workspaceId: Schema.NullOr(Id),
     requestId: Id,
-    environment: Schema.optionalKey(Schema.Literals(["local", "cloud"])),
+    environment: Schema.optionalKey(Schema.Literals(["local", "cloud", "ssh"])),
     configuration: Schema.optional(
       Schema.Struct({
         provider: Id,
         modelId: Id,
         sandboxMode: Schema.optionalKey(SandboxModeSchema),
+        ssh: Schema.optionalKey(SshBindingSchema),
         thinkingLevel: Schema.Literals(["off", "minimal", "low", "medium", "high", "xhigh", "max"]),
       }),
     ),
@@ -148,6 +181,33 @@ const Command = Schema.Union([
   Schema.Struct({
     type: Schema.Literal("read-workspace-file"),
     input: Schema.Struct({ workspaceId: Schema.optional(Id), path: Id }),
+  }),
+  Schema.Struct({
+    type: Schema.Literal("search-workspace-files"),
+    input: Schema.Struct({
+      workspaceId: Schema.optional(Id),
+      threadId: Schema.optional(Id),
+      query: Schema.String,
+      limit: Schema.optional(Schema.Int.check(Schema.isGreaterThan(0))),
+      includeDirs: Schema.optional(Schema.Boolean),
+    }),
+  }),
+  Schema.Struct({
+    type: Schema.Literal("prepare-attachment"),
+    input: Schema.Struct({
+      source: Schema.Union([
+        Schema.Struct({ path: Id }),
+        Schema.Struct({
+          data: Schema.String,
+          name: Id,
+          mimeType: Schema.optional(Schema.String),
+        }),
+      ]),
+      workspaceId: Schema.optional(Id),
+      cwd: Schema.optional(Id),
+      provider: Schema.optional(Id),
+      modelId: Schema.optional(Id),
+    }),
   }),
   Schema.Struct({
     type: Schema.Literal("select-github-remote"),
@@ -238,8 +298,10 @@ const Command = Schema.Union([
       computerUse: RuntimeSettingsSchema.fields.computerUse,
       theme: Schema.optionalKey(Schema.Literals(themePreferences)),
       agentThinkingVariant: Schema.optionalKey(Schema.Literals(agentThinkingVariants)),
+      seasonalTheme: Schema.optionalKey(Schema.Literals(seasonalThemes)),
       backgroundOnClose: Schema.optionalKey(Schema.Boolean),
       autoCheckUpdates: Schema.optionalKey(Schema.Boolean),
+      sshConfigPath: Schema.optionalKey(Schema.NullOr(Id)),
     }),
   }),
   Schema.Struct({
@@ -333,6 +395,20 @@ export async function dispatchCommand(application: DesktopApplication, raw: unkn
         command.provider,
         command.modelId,
       );
+    case "ssh-snapshot":
+      return application.sshSnapshot(command.configPath);
+    case "ssh-probe":
+      return application.sshProbe(command.binding);
+    case "ssh-connect-start":
+      return application.sshConnectStart(command.binding);
+    case "ssh-connect-state":
+      return application.sshConnectState(command.id);
+    case "ssh-connect-answer":
+      return application.sshConnectAnswer(command.id, command.promptId, command.value);
+    case "ssh-connect-cancel":
+      return application.sshConnectCancel(command.id);
+    case "ssh-list-dirs":
+      return application.sshListDirs(command.binding, command.path);
     case "library":
       return application.library();
     case "create-cloud-project":
@@ -377,6 +453,10 @@ export async function dispatchCommand(application: DesktopApplication, raw: unkn
       return application.fileChangeDiff(command.input);
     case "read-workspace-file":
       return application.readWorkspaceFile(command.input);
+    case "search-workspace-files":
+      return application.searchWorkspaceFiles(command.input);
+    case "prepare-attachment":
+      return application.prepareAttachment(command.input);
     case "select-github-remote":
       return application.selectGitHubRemote(
         command.projectId,

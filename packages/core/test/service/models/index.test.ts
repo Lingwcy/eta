@@ -2,11 +2,7 @@ import { createModels, fauxProvider } from "@earendil-works/pi-ai";
 import { Effect, ManagedRuntime } from "effect";
 import { expect, test } from "vite-plus/test";
 import { toAgentModel } from "@eta/core/agent/model";
-import {
-  createBuiltinModels,
-  ModelCatalogService,
-  supplementBuiltinModels,
-} from "@eta/core/service/models/index";
+import { createBuiltinModels, ModelCatalogService } from "@eta/core/service/models/index";
 
 test("one broken provider cannot hide other models or block browsing the model catalog", async () => {
   const models = createModels();
@@ -80,7 +76,7 @@ test("model capabilities survive transport and follow the provider's per-model t
   }
 });
 
-test("builtin catalog exposes GPT-6.2 Sol and GPT-6.2 Astra on OpenAI, Codex, and Azure", () => {
+test("builtin catalog exposes latest pi-ai 1.11.0 models across OpenAI, Codex, Azure, Anthropic, Google, and Ant Ling", () => {
   const models = createBuiltinModels();
 
   const expected = [
@@ -97,6 +93,15 @@ test("builtin catalog exposes GPT-6.2 Sol and GPT-6.2 Astra on OpenAI, Codex, an
       provider: "openai",
       id: "gpt-6.2-astra",
       name: "GPT-6.2 Astra",
+      contextWindow: 272000,
+      inputCost: 8,
+      outputCost: 40,
+      thinkingLevels: ["low", "medium", "high", "xhigh", "max"],
+    },
+    {
+      provider: "openai",
+      id: "gpt-6.3-astra",
+      name: "GPT-6.3 Astra",
       contextWindow: 272000,
       inputCost: 8,
       outputCost: 40,
@@ -121,6 +126,15 @@ test("builtin catalog exposes GPT-6.2 Sol and GPT-6.2 Astra on OpenAI, Codex, an
       thinkingLevels: ["minimal", "low", "medium", "high", "xhigh", "max"],
     },
     {
+      provider: "openai-codex",
+      id: "gpt-6.3-astra",
+      name: "GPT-6.3 Astra",
+      contextWindow: 272000,
+      inputCost: 8,
+      outputCost: 40,
+      thinkingLevels: ["minimal", "low", "medium", "high", "xhigh", "max"],
+    },
+    {
       provider: "azure",
       id: "gpt-6.2-sol",
       name: "GPT-6.2 Sol",
@@ -134,6 +148,15 @@ test("builtin catalog exposes GPT-6.2 Sol and GPT-6.2 Astra on OpenAI, Codex, an
       id: "gpt-6.2-astra",
       name: "GPT-6.2 Astra",
       contextWindow: 1050000,
+      inputCost: 8,
+      outputCost: 40,
+      thinkingLevels: ["low", "medium", "high", "xhigh", "max"],
+    },
+    {
+      provider: "azure",
+      id: "gpt-6.3-astra",
+      name: "GPT-6.3 Astra",
+      contextWindow: 272000,
       inputCost: 8,
       outputCost: 40,
       thinkingLevels: ["low", "medium", "high", "xhigh", "max"],
@@ -160,34 +183,20 @@ test("builtin catalog exposes GPT-6.2 Sol and GPT-6.2 Astra on OpenAI, Codex, an
     expect(models.getAllModels(item.provider).some((entry) => entry.id === item.id)).toBe(true);
   }
 
-  // Non-chat models on supplemented providers stay intact.
+  expect(models.getModel("anthropic", "claude-opus-5-6")).toMatchObject({
+    name: "Claude Opus 5.6",
+    contextWindow: 1_000_000,
+  });
+  expect(models.getModel("anthropic", "claude-sonnet-5-6")).toMatchObject({
+    name: "Claude Sonnet 5.6",
+    contextWindow: 1_000_000,
+  });
+  expect(models.getModel("google", "gemini-helium")).toBeDefined();
+  expect(models.getModel("ant-ling", "Ling-3.2-flash")).toBeDefined();
+  expect(models.getModel("qwen-token-plan-individual", "deepseek-v4.1-flash")).toBeDefined();
+
+  // Non-chat models on built-in providers stay intact.
   expect(models.getAllModels("openai").some((entry) => entry.type && entry.type !== "chat")).toBe(
     true,
   );
-});
-
-test("supplementBuiltinModels does not duplicate models already provided upstream", () => {
-  const models = createModels();
-  models.setProvider(
-    fauxProvider({
-      provider: "openai",
-      models: [
-        { id: "gpt-6.1-sol", name: "GPT-6.1 Sol", contextWindow: 272000 },
-        { id: "gpt-6.2-sol", name: "Upstream GPT-6.2 Sol", contextWindow: 999999 },
-      ],
-    }).provider,
-  );
-
-  supplementBuiltinModels(models);
-
-  const ids = models.getModels("openai").map((model) => model.id);
-  expect(ids.filter((id) => id === "gpt-6.2-sol")).toHaveLength(1);
-  expect(models.getModel("openai", "gpt-6.2-sol")).toMatchObject({
-    name: "Upstream GPT-6.2 Sol",
-    contextWindow: 999999,
-  });
-  expect(models.getModel("openai", "gpt-6.2-astra")).toMatchObject({
-    name: "GPT-6.2 Astra",
-    contextWindow: 272000,
-  });
 });

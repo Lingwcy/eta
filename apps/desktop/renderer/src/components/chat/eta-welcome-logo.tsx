@@ -21,20 +21,20 @@ const logoThemeVariants: readonly LogoThemeVariant[] = [
     theme: "light",
     visibilityClass: "block dark:hidden",
     stops: [
-      { offset: "0%", stopColor: "#b4b8c0", stopOpacity: 1 },
-      { offset: "26%", stopColor: "#c3c6ce", stopOpacity: 1 },
-      { offset: "62%", stopColor: "#dadbdf", stopOpacity: 0.94 },
-      { offset: "100%", stopColor: "#edeef1", stopOpacity: 0.72 },
+      { offset: "0%", stopColor: "#4a4e57", stopOpacity: 1 },
+      { offset: "26%", stopColor: "#6d727d", stopOpacity: 1 },
+      { offset: "62%", stopColor: "#a9adb6", stopOpacity: 0.94 },
+      { offset: "100%", stopColor: "#d8dadf", stopOpacity: 0.72 },
     ],
   },
   {
     theme: "dark",
     visibilityClass: "hidden dark:block",
     stops: [
-      { offset: "0%", stopColor: "#747a87", stopOpacity: 1 },
-      { offset: "26%", stopColor: "#616774", stopOpacity: 1 },
-      { offset: "62%", stopColor: "#424650", stopOpacity: 0.94 },
-      { offset: "100%", stopColor: "#2b2d33", stopOpacity: 0.72 },
+      { offset: "0%", stopColor: "#eceef1", stopOpacity: 1 },
+      { offset: "26%", stopColor: "#c3c7cf", stopOpacity: 1 },
+      { offset: "62%", stopColor: "#858b97", stopOpacity: 0.94 },
+      { offset: "100%", stopColor: "#4a4e58", stopOpacity: 0.72 },
     ],
   },
 ];
@@ -54,11 +54,7 @@ export function EtaWelcomeLogo({ className }: { className?: string }) {
             fill="none"
             aria-hidden="true"
             focusable="false"
-            className={cn(
-              "h-16 w-auto shrink-0 select-none min-[901px]:h-[72px]",
-              visibilityClass,
-              className,
-            )}
+            className={cn("h-12 w-auto shrink-0 select-none", visibilityClass, className)}
           >
             <defs>
               <linearGradient id={gradientId} x1="0" y1="0" x2="0" y2="1">

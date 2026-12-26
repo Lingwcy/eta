@@ -2,7 +2,8 @@ import { useSchedules } from "./use-schedules";
 import { projectRootWorkspace } from "@/desktop/selectors";
 import { useSubagents } from "./use-subagents";
 import { inspectedConversation, inspectedWorkspace, showScheduledTasks } from "./inspector";
-import { useCallback, useState, useEffect, useRef } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type { ConversationTab } from "./desktop-tabs";
 import { describeError, type Message } from "@/i18n/messages";
 import type { FileEditorOption } from "../../../src/shared/workspace-files.ts";
 import { useFileViewer } from "./use-file-viewer";
@@ -16,6 +17,7 @@ import { useTabPresentations } from "./use-tab-presentations";
 import { useBrowserPages } from "@/browser/use-browser-pages";
 import type { InspectorContent } from "@/components/inspector/inspector-tabs";
 import { useCodeDiff } from "./use-code-diff";
+import { useTerminal } from "./use-terminal";
 
 export function useDesktopShell() {
   const desktop = useDesktopLibrary();
@@ -109,6 +111,7 @@ export function useDesktopShell() {
   });
   const diffAvailable = diff.available;
   const fileViewerAvailable = fileViewer.available;
+  const terminalAvailable = Boolean(inspectorConversation);
   const activeInspectorContent: InspectorContent =
     inspectorContent === "files" && fileViewerAvailable
       ? "files"
@@ -118,15 +121,23 @@ export function useDesktopShell() {
           ? "github"
           : inspectorContent === "subagents" && subagents.length
             ? "subagents"
-            : fileViewerAvailable
-              ? "files"
-              : subagents.length
-                ? "subagents"
-                : githubAvailable
-                  ? "github"
-                  : "diff";
+            : inspectorContent === "terminal" && terminalAvailable
+              ? "terminal"
+              : fileViewerAvailable
+                ? "files"
+                : subagents.length
+                  ? "subagents"
+                  : githubAvailable
+                    ? "github"
+                    : diffAvailable
+                      ? "diff"
+                      : "terminal";
   const inspectorAvailable =
-    fileViewerAvailable || subagents.length > 0 || githubAvailable || diffAvailable;
+    fileViewerAvailable ||
+    subagents.length > 0 ||
+    githubAvailable ||
+    diffAvailable ||
+    terminalAvailable;
   const inspectorOpen = inspectorAvailable && inspectorExpanded;
   useEffect(() => {
     githubClient.clear();
@@ -139,7 +150,9 @@ export function useDesktopShell() {
           ? !diffAvailable
           : next === "github"
             ? !githubAvailable
-            : !subagents.length
+            : next === "subagents"
+              ? !subagents.length
+              : !terminalAvailable
     )
       return;
     setInspectorContent(next);
@@ -156,7 +169,53 @@ export function useDesktopShell() {
   const [overlay, setOverlay] = useState(false);
   const [threadOverlay, setThreadOverlay] = useState(false);
   const toggleSidebar = useCallback(() => setCollapsed((value) => !value), []);
-  const runShortcut = useDesktopShortcuts(navigation.tabs, toggleSidebar, toggleInspector);
+  const [searchOpen, setSearchOpen] = useState(false);
+  const openSearch = useCallback(() => setSearchOpen(true), []);
+  const conversationTabs = useMemo(
+    () =>
+      navigation.state.tabs.filter((tab): tab is ConversationTab => tab.kind === "conversation"),
+    [navigation.state.tabs],
+  );
+  const terminalVisible = inspectorOpen && activeInspectorContent === "terminal";
+  const terminal = useTerminal({
+    activeTab: inspectorConversation,
+    tabs: conversationTabs,
+    library: desktop.library,
+    visible: terminalVisible,
+  });
+  const toggleTerminal = useCallback(() => {
+    if (inspectorOpen && activeInspectorContent === "terminal") {
+      setInspectorExpanded(false);
+      return;
+    }
+    const snapshot = navigation.tabs.getSnapshot?.() ?? navigation.state;
+    if (!inspectedConversation(snapshot)) {
+      navigation.tabs.newConversation();
+    }
+    setInspectorContent("terminal");
+    setInspectorExpanded(true);
+  }, [inspectorOpen, activeInspectorContent, navigation.tabs, navigation.state]);
+  const appendTerminalContextToDraft = useCallback(
+    (tabId: string, snippet: string) => {
+      const snapshot = navigation.tabs.getSnapshot?.() ?? navigation.state;
+      const tab = snapshot.tabs.find(
+        (entry): entry is ConversationTab => entry.id === tabId && entry.kind === "conversation",
+      );
+      if (!tab) return;
+      const existing = tab.draft.trimEnd();
+      const nextDraft = existing ? `${existing}\n\n${snippet}\n` : `${snippet}\n`;
+      navigation.tabs.updateConversation(tabId, { draft: nextDraft });
+      if (snapshot.activeId !== tabId) navigation.tabs.select(tabId);
+    },
+    [navigation.tabs, navigation.state],
+  );
+  const runShortcut = useDesktopShortcuts(
+    navigation.tabs,
+    toggleSidebar,
+    toggleInspector,
+    openSearch,
+    toggleTerminal,
+  );
   const browser = useBrowserPages(navigation.tabs, navigation.state, runShortcut);
   const { items, savePreview, threadPreviews } = useTabPresentations(
     navigation,
@@ -231,6 +290,9 @@ export function useDesktopShell() {
     inspectorAvailable,
     inspectorOpen,
     toggleInspector,
+    terminal,
+    toggleTerminal,
+    appendTerminalContextToDraft,
     inspectorContent: activeInspectorContent,
     selectInspectorContent,
     editors,
@@ -266,7 +328,10 @@ export function useDesktopShell() {
       },
     },
     collapsed,
-    overlay: overlay || threadOverlay,
+    // Native web pages paint above the DOM, so search hides them like any other overlay.
+    overlay: overlay || threadOverlay || searchOpen,
+    searchOpen,
+    setSearchOpen,
     version,
     toggleSidebar,
     setOverlay,

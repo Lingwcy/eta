@@ -50,7 +50,7 @@ export const DiffPreview = memo(function DiffPreview({
       tokenizeMaxLength: 200_000,
       maxLineDiffLength: 2000,
       unsafeCSS:
-        ":host { --diffs-font-size: 12px; --diffs-line-height: 20px; } [data-code] { padding-top: 0; }",
+        ":host { --diffs-light-bg: var(--color-surface-soft); --diffs-dark-bg: var(--color-surface-soft); --diffs-font-size: 12px; --diffs-line-height: 20px; } [data-code] { padding-top: 0; }",
       onPostRender: () => {
         if (restored.current === location) return;
         const scroller = container.current?.firstElementChild;

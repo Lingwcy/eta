@@ -1,5 +1,5 @@
 import { VisualMode } from "./visual-mode";
-import type { ThemePreference } from "../../../../src/appearance.ts";
+import type { SeasonalTheme, ThemePreference } from "../../../../src/appearance.ts";
 import { useTranslation } from "react-i18next";
 import { t } from "@/i18n";
 import { AgentThinking } from "@/components/agent-thinking";
@@ -16,6 +16,16 @@ const variants = () =>
     { value: "infinity", label: t("settings:appearanceSettings.infinityLoop") },
   ] satisfies { value: AgentThinkingVariant; label: string }[];
 
+const seasons = () =>
+  [
+    { value: "auto", label: t("settings:appearance.season.auto") },
+    { value: "spring", label: t("settings:appearance.season.spring") },
+    { value: "summer", label: t("settings:appearance.season.summer") },
+    { value: "autumn", label: t("settings:appearance.season.autumn") },
+    { value: "winter", label: t("settings:appearance.season.winter") },
+    { value: "off", label: t("settings:appearance.season.off") },
+  ] satisfies { value: SeasonalTheme; label: string }[];
+
 export function AppearanceSettings({
   variant,
   active,
@@ -25,6 +35,8 @@ export function AppearanceSettings({
   onLocaleChange,
   theme = "system",
   onThemeChange,
+  seasonalTheme = "auto",
+  onSeasonalThemeChange,
 }: {
   variant: AgentThinkingVariant;
   active: boolean;
@@ -32,6 +44,8 @@ export function AppearanceSettings({
   onVariantChange: (variant: AgentThinkingVariant) => void;
   theme?: ThemePreference;
   onThemeChange: (theme: ThemePreference) => void;
+  seasonalTheme?: SeasonalTheme;
+  onSeasonalThemeChange: (theme: SeasonalTheme) => void;
   locale?: AppLocale;
   onLocaleChange: (locale: AppLocale) => void;
 }) {
@@ -41,6 +55,21 @@ export function AppearanceSettings({
       <SettingsSection title={t("settings:appearance.languageSection")}>
         <SettingsRow title={t("settings:appearance.visualMode")}>
           <VisualMode value={theme} disabled={busy} onValueChange={onThemeChange} />
+        </SettingsRow>
+        <SettingsRow
+          title={t("settings:appearance.seasonalTheme")}
+          description={t("settings:appearance.seasonalThemeDescription")}
+        >
+          <Select
+            value={seasonalTheme}
+            options={seasons()}
+            label={t("settings:appearance.seasonalTheme")}
+            panelTitle={t("settings:appearance.seasonalTheme")}
+            size="compact"
+            variant="menu"
+            disabled={busy}
+            onValueChange={onSeasonalThemeChange}
+          />
         </SettingsRow>
         <SettingsRow title="语言 / Language">
           <Select

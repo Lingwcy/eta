@@ -1,37 +1,44 @@
 import type { Message } from "@/i18n/messages";
 import { useTranslation } from "react-i18next";
 import { t } from "@/i18n";
-import { lazy, Suspense, useMemo, type ReactNode } from "react";
+import { useEffect, useMemo, type ReactNode } from "react";
 import type { ConversationTab } from "@/agent/desktop-tabs";
 import { MarkdownActionsProvider, type MarkdownActions } from "@/agent/markdown-actions";
 import type { DesktopShell } from "@/agent/use-desktop-shell";
 import { isCloudId } from "../../../../src/shared/bot.ts";
 import { DesktopLayout } from "@/components/desktop-layout";
+import { DesktopSettings } from "@/components/desktop-settings";
 import { DesktopSidebar } from "@/components/desktop-sidebar";
 import { BrowserPanel } from "@/components/browser/browser-panel";
+import { DesktopCompute } from "@/components/compute/desktop-compute";
+import { DesktopPlugins } from "@/components/plugins/desktop-plugins";
+import { NavigationRail } from "@/components/sidebar/navigation-rail";
 import { ConversationPanel } from "./conversation-panel";
 import { FileDiffActions } from "@/agent/file-diff-actions";
 import { Spinner } from "@/components/ui/spinner";
 import { cn } from "@/lib/utils";
-
-const DesktopSettings = lazy(() =>
-  import("@/components/desktop-settings").then((module) => ({ default: module.DesktopSettings })),
-);
-const DesktopCompute = lazy(() =>
-  import("@/components/compute/desktop-compute").then((module) => ({
-    default: module.DesktopCompute,
-  })),
-);
-const DesktopPlugins = lazy(() =>
-  import("@/components/plugins/desktop-plugins").then((module) => ({
-    default: module.DesktopPlugins,
-  })),
-);
+import { warmComputeSnapshot, warmPluginsSnapshot } from "./panel-snapshots";
 
 /** Keep inactive pages mounted so each composer and web page retains its own state. */
 export function DesktopPanels({ shell }: { shell: DesktopShell }) {
   const { navigation, browser, overlay } = shell;
   const { state, tabs } = navigation;
+  useEffect(() => {
+    const warm = () => {
+      warmComputeSnapshot();
+      warmPluginsSnapshot();
+    };
+    const idleWindow = window as Window & {
+      requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
+      cancelIdleCallback?: (id: number) => void;
+    };
+    if (typeof idleWindow.requestIdleCallback === "function") {
+      const id = idleWindow.requestIdleCallback(warm, { timeout: 600 });
+      return () => idleWindow.cancelIdleCallback?.(id);
+    }
+    const id = window.setTimeout(warm, 120);
+    return () => window.clearTimeout(id);
+  }, []);
   return (
     <>
       <ConversationWorkspace shell={shell} />
@@ -49,9 +56,9 @@ export function DesktopPanels({ shell }: { shell: DesktopShell }) {
                 "min-h-0 flex-1 flex-col",
                 active ? "flex" : "hidden",
                 tab.kind === "browser" &&
-                  "ml-[7px] mb-[3.5px] overflow-hidden bg-surface transition-[margin-right,border-radius] duration-180 ease-out motion-reduce:transition-none",
+                  "ml-1.5 mb-1.5 overflow-hidden border border-contrast/6 bg-surface transition-[margin-right,border-radius] duration-180 ease-out motion-reduce:transition-none",
                 tab.kind === "browser" &&
-                  (shell.inspectorOpen ? "rounded-l-xl" : "mr-[3.5px] rounded-xl"),
+                  (shell.inspectorOpen ? "rounded-l-xl" : "mr-1.5 rounded-xl"),
               )}
             >
               {tab.kind === "browser" ? (
@@ -63,56 +70,58 @@ export function DesktopPanels({ shell }: { shell: DesktopShell }) {
                   tabs={tabs}
                 />
               ) : tab.kind === "compute" ? (
-                <Suspense fallback={<ComputeLoading />}>
-                  <DesktopCompute
-                    active={active}
-                    inspectorOpen={shell.inspectorOpen}
-                    onSchedules={shell.showSchedules}
-                    onPlugins={() => tabs.openPlugins()}
-                    onSettings={(category) => tabs.openSettings(category)}
-                    onOpenBrowserUrl={(url) => tabs.newBrowser(url)}
-                    onClose={() => tabs.close(tab.id)}
-                  />
-                </Suspense>
+                <DesktopCompute
+                  active={active}
+                  inspectorOpen={shell.inspectorOpen}
+                  onSchedules={shell.showSchedules}
+                  onPlugins={() => tabs.openPlugins()}
+                  onSettings={(category) => tabs.openSettings(category)}
+                  onOpenBrowserUrl={(url) => tabs.newBrowser(url)}
+                  onClose={() => tabs.close(tab.id)}
+                />
               ) : tab.kind === "plugins" ? (
-                <Suspense fallback={<PluginsLoading />}>
-                  <DesktopPlugins
-                    active={active}
-                    inspectorOpen={shell.inspectorOpen}
-                    onSchedules={shell.showSchedules}
-                    onCompute={() => tabs.openCompute()}
-                    onSettings={(category) => tabs.openSettings(category)}
-                    onClose={() => tabs.close(tab.id)}
-                  />
-                </Suspense>
+                <DesktopPlugins
+                  active={active}
+                  inspectorOpen={shell.inspectorOpen}
+                  onSchedules={shell.showSchedules}
+                  onCompute={() => tabs.openCompute()}
+                  onSettings={(category) => tabs.openSettings(category)}
+                  onClose={() => tabs.close(tab.id)}
+                />
+              ) : shell.desktop.library ? (
+                <DesktopSettings
+                  initialCategory={tab.category}
+                  categoryRevision={tab.categoryRevision}
+                  active={active}
+                  inspectorOpen={shell.inspectorOpen}
+                  library={shell.desktop.library}
+                  onSchedules={shell.showSchedules}
+                  onCompute={() => tabs.openCompute()}
+                  onPlugins={() => tabs.openPlugins()}
+                  busy={shell.desktop.busy}
+                  act={shell.desktop.act}
+                  error={shell.desktop.error}
+                  reconnect={shell.reconnect}
+                  refreshAuthentication={shell.refreshAuthentication}
+                  updateSettings={shell.desktop.updateSettings}
+                  mainModel={shell.desktop.mainModel}
+                  onClose={() => {
+                    shell.setScheduleView(false);
+                    tabs.close(tab.id);
+                  }}
+                />
               ) : (
-                <Suspense fallback={<SettingsLoading />}>
-                  {shell.desktop.library ? (
-                    <DesktopSettings
-                      initialCategory={tab.category}
-                      categoryRevision={tab.categoryRevision}
-                      active={active}
-                      inspectorOpen={shell.inspectorOpen}
-                      library={shell.desktop.library}
-                      onSchedules={shell.showSchedules}
-                      onCompute={() => tabs.openCompute()}
-                      onPlugins={() => tabs.openPlugins()}
-                      busy={shell.desktop.busy}
-                      act={shell.desktop.act}
-                      error={shell.desktop.error}
-                      reconnect={shell.reconnect}
-                      refreshAuthentication={shell.refreshAuthentication}
-                      updateSettings={shell.desktop.updateSettings}
-                      mainModel={shell.desktop.mainModel}
-                      onClose={() => {
-                        shell.setScheduleView(false);
-                        tabs.close(tab.id);
-                      }}
-                    />
-                  ) : (
-                    <SettingsLoading error={shell.desktop.error} />
-                  )}
-                </Suspense>
+                <SettingsLoading
+                  error={shell.desktop.error}
+                  inspectorOpen={shell.inspectorOpen}
+                  onSchedules={shell.showSchedules}
+                  onCompute={() => tabs.openCompute()}
+                  onPlugins={() => tabs.openPlugins()}
+                  onClose={() => {
+                    shell.setScheduleView(false);
+                    tabs.close(tab.id);
+                  }}
+                />
               )}
             </section>
           );
@@ -129,7 +138,6 @@ function ConversationWorkspace({ shell }: { shell: DesktopShell }) {
   return (
     <div className={cn("min-h-0 flex-1", conversation ? "flex" : "hidden")}>
       <DesktopLayout
-        collapsed={collapsed}
         inspectorOpen={shell.inspectorOpen}
         sidebar={
           <DesktopSidebar
@@ -148,58 +156,94 @@ function ConversationWorkspace({ shell }: { shell: DesktopShell }) {
             busy={desktop.busy}
             collapsed={collapsed}
             onExpand={shell.expandSidebar}
-            onNew={() => tabs.newConversation()}
+            searchOpen={shell.searchOpen}
+            onSearch={shell.setSearchOpen}
+            onNew={(workspaceId) => tabs.newConversation(workspaceId)}
             onChoose={shell.chooseProject}
             onCompute={() => tabs.openCompute()}
             onPlugins={() => tabs.openPlugins()}
             onSettings={() => tabs.openSettings()}
             onSkills={() => tabs.openSettings("skills")}
+            onToggleTerminal={shell.toggleTerminal}
             onSelect={shell.selectThread}
           />
         }
       >
-        {state.tabs
-          .filter((tab) => tab.kind === "conversation")
-          .map((tab) => (
-            <section
-              key={tab.id}
-              id={`panel-${tab.id}`}
-              role="tabpanel"
-              aria-labelledby={`tab-${tab.id}`}
-              className={cn("min-h-0 flex-1 flex-col", active.id === tab.id ? "flex" : "hidden")}
-            >
-              <FileDiffActions
-                threadId={tab.threadId ?? undefined}
-                workspaceId={
-                  desktop.library?.threads.find((thread) => thread.id === tab.threadId)
-                    ?.workspaceId ??
-                  tab.workspaceId ??
-                  undefined
-                }
-                onOpen={
-                  active.id === tab.id && shell.diff.canOpenHistory ? shell.diff.open : undefined
-                }
+        <div className="flex min-h-0 flex-1 flex-col">
+          {state.tabs
+            .filter((tab) => tab.kind === "conversation")
+            .map((tab) => (
+              <section
+                key={tab.id}
+                id={`panel-${tab.id}`}
+                role="tabpanel"
+                aria-labelledby={`tab-${tab.id}`}
+                className={cn(
+                  "relative isolate min-h-0 flex-1 flex-col",
+                  active.id === tab.id ? "flex" : "hidden",
+                )}
               >
-                <ConversationMarkdownScope tab={tab} active={active.id === tab.id} shell={shell}>
-                  <ConversationPanel
-                    tab={tab}
-                    desktop={desktop}
-                    schedules={shell.schedules}
-                    navigation={navigation}
-                    active={active.id === tab.id}
-                    selectedSubagent={
-                      tab.threadId ? shell.selectedSubagents[tab.threadId] : undefined
-                    }
-                    onRoot={() => {
-                      if (tab.threadId) shell.selectSubagent(tab.threadId);
-                    }}
-                    version={version}
-                    onPreview={savePreview}
-                  />
-                </ConversationMarkdownScope>
-              </FileDiffActions>
-            </section>
-          ))}
+                <FileDiffActions
+                  threadId={tab.threadId ?? undefined}
+                  workspaceId={
+                    desktop.library?.threads.find((thread) => thread.id === tab.threadId)
+                      ?.workspaceId ??
+                    tab.workspaceId ??
+                    undefined
+                  }
+                  onOpen={
+                    active.id === tab.id && shell.diff.canOpenHistory ? shell.diff.open : undefined
+                  }
+                >
+                  <ConversationMarkdownScope tab={tab} active={active.id === tab.id} shell={shell}>
+                    <ConversationPanel
+                      tab={tab}
+                      desktop={desktop}
+                      schedules={shell.schedules}
+                      navigation={navigation}
+                      active={active.id === tab.id}
+                      selectedSubagent={
+                        tab.threadId ? shell.selectedSubagents[tab.threadId] : undefined
+                      }
+                      onRoot={() => {
+                        if (tab.threadId) shell.selectSubagent(tab.threadId);
+                      }}
+                      version={version}
+                      onPreview={savePreview}
+                      openFiles={active.id === tab.id ? shell.fileViewer.tabs : undefined}
+                      diffAvailable={active.id === tab.id && shell.diff.available}
+                      onOpenDiff={
+                        active.id === tab.id && shell.diff.available
+                          ? () => {
+                              shell.diff.showWorkspace();
+                              shell.selectInspectorContent("diff");
+                              if (!shell.inspectorOpen) shell.toggleInspector();
+                            }
+                          : undefined
+                      }
+                      onToggleTerminal={shell.toggleTerminal}
+                      readActiveTerminalOutput={() => {
+                        const terminalId =
+                          shell.terminal.activeSessionByTab.get(tab.id) ??
+                          shell.terminal.sessionsByTab.get(tab.id)?.[0]?.id;
+                        return terminalId
+                          ? shell.terminal.streamHub.readBuffer(terminalId, 120)
+                          : "";
+                      }}
+                      onOpenFile={(request) => {
+                        const workspaceId =
+                          desktop.library?.threads.find((thread) => thread.id === tab.threadId)
+                            ?.workspaceId ??
+                          tab.workspaceId ??
+                          undefined;
+                        shell.fileViewer.open({ workspaceId, ...request });
+                      }}
+                    />
+                  </ConversationMarkdownScope>
+                </FileDiffActions>
+              </section>
+            ))}
+        </div>
       </DesktopLayout>
     </div>
   );
@@ -244,45 +288,52 @@ function ConversationMarkdownScope({
   return <MarkdownActionsProvider value={value}>{children}</MarkdownActionsProvider>;
 }
 
-function ComputeLoading() {
+function SettingsLoading({
+  error,
+  inspectorOpen,
+  onSchedules,
+  onCompute,
+  onPlugins,
+  onClose,
+}: {
+  error?: Message | null;
+  inspectorOpen?: boolean;
+  onSchedules?: () => void;
+  onCompute?: () => void;
+  onPlugins?: () => void;
+  onClose: () => void;
+}) {
   useTranslation();
   return (
-    <div
-      role="status"
-      className="flex flex-1 items-center justify-center gap-2 text-sm text-muted transition-opacity duration-(--eta-duration-panel) starting:opacity-0 motion-reduce:duration-(--eta-duration-fast)"
+    <DesktopLayout
+      inspectorOpen={inspectorOpen}
+      sidebar={
+        <NavigationRail
+          settingsActive
+          onSchedules={onSchedules}
+          onCompute={onCompute}
+          onPlugins={onPlugins}
+          onHome={onClose}
+          onSettings={() => {}}
+        />
+      }
     >
-      <Spinner size="sm" />
-      <span>{t("navigation:desktopPanels.openingCompute")}</span>
-    </div>
-  );
-}
-
-function PluginsLoading() {
-  useTranslation();
-  return (
-    <div
-      role="status"
-      className="flex flex-1 items-center justify-center gap-2 text-sm text-muted transition-opacity duration-(--eta-duration-panel) starting:opacity-0 motion-reduce:duration-(--eta-duration-fast)"
-    >
-      <Spinner size="sm" />
-      <span>{t("navigation:desktopPanels.openingPlugins")}</span>
-    </div>
-  );
-}
-
-function SettingsLoading({ error }: { error?: Message | null }) {
-  useTranslation();
-  return (
-    <div
-      role={!error ? "status" : "alert"}
-      className="flex flex-1 items-center justify-center gap-2 text-sm text-muted transition-opacity duration-(--eta-duration-panel) starting:opacity-0 motion-reduce:duration-(--eta-duration-fast)"
-    >
-      {!error && <Spinner size="sm" />}
-      <span>
-        {error
-          ? t("navigation:desktopPanels.settingsAreNotLoadedYet")
-          : t("navigation:desktopPanels.openingSettings")}
-      </span>
-    </div>
+      <div
+        role={!error ? "status" : "alert"}
+        className={cn(
+          "flex flex-1 items-center justify-center gap-2 text-sm text-muted",
+          error
+            ? "transition-opacity duration-(--eta-duration-panel) starting:opacity-0 motion-reduce:duration-(--eta-duration-fast)"
+            : "motion-safe:animate-[eta-delayed-fade-in_380ms_ease-out_both]",
+        )}
+      >
+        {!error && <Spinner size="sm" />}
+        <span>
+          {error
+            ? t("navigation:desktopPanels.settingsAreNotLoadedYet")
+            : t("navigation:desktopPanels.openingSettings")}
+        </span>
+      </div>
+    </DesktopLayout>
   );
 }

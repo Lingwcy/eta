@@ -11,5 +11,11 @@
     },
     "customConditions": ["source"]
   },
-  "include": ["src", "renderer/src", "vite.config.ts", "renderer/vite.config.ts"]
+  "include": [
+    "src",
+    "renderer/src",
+    "scripts/dev-runner.ts",
+    "vite.config.ts",
+    "renderer/vite.config.ts"
+  ]
 }

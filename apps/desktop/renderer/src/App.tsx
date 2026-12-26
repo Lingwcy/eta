@@ -11,6 +11,7 @@ import { ToastNotice } from "@/components/ui/toast";
 import { useTranslation } from "react-i18next";
 import { lazy, Suspense, useMemo } from "react";
 import { FileViewerPanel } from "@/components/files/file-viewer-panel";
+import { TerminalPanel } from "@/components/terminal/terminal-panel";
 import { isCloudId } from "../../src/shared/bot.ts";
 
 const DiffPanel = lazy(() =>
@@ -47,7 +48,7 @@ export function App() {
           onSaved={(id) => void shell.scheduleSaved(id)}
         />
       )}
-      <div className="flex h-dvh flex-col overflow-hidden bg-shell font-sans text-app-foreground antialiased [--rail-width:50px] [--sidebar-width:170px] min-[701px]:[--sidebar-width:190px] min-[901px]:[--sidebar-width:210px] min-[1600px]:[--sidebar-width:230px]">
+      <div className="flex h-dvh flex-col overflow-hidden bg-shell font-sans text-app-foreground antialiased [--rail-width:50px] [--sidebar-width:180px] min-[701px]:[--sidebar-width:200px] min-[901px]:[--sidebar-width:232px] min-[1600px]:[--sidebar-width:260px]">
         <DesktopTabBar
           state={shell.navigation.state}
           tabs={shell.navigation.tabs}
@@ -130,6 +131,17 @@ export function App() {
                         shell.selectSubagent(conversation.threadId, path);
                         shell.navigation.tabs.select(conversation.id);
                       }}
+                    />
+                  ) : undefined
+                }
+                terminal={
+                  conversation ? (
+                    <TerminalPanel
+                      terminal={shell.terminal}
+                      activeTab={conversation}
+                      library={shell.desktop.library}
+                      active={shell.inspectorOpen && shell.inspectorContent === "terminal"}
+                      onAddToChat={shell.appendTerminalContextToDraft}
                     />
                   ) : undefined
                 }

@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
-import type { ExternalHarnessId } from "./types.ts";
+import { EXTERNAL_HARNESS_IDS, type ExternalHarnessId } from "./types.ts";
 
 interface PersistedHarnessSessions {
   version: 1;
@@ -90,6 +90,25 @@ export class ExternalHarnessSessionStore {
     }
     this.bindings[key] = nativeSessionId;
     await this.persist();
+  }
+
+  /** Remove root and any subagent bindings belonging to a deleted Eta thread. */
+  async deleteThread(threadId: string): Promise<void> {
+    await this.ensureLoaded();
+    let changed = false;
+    for (const harnessId of EXTERNAL_HARNESS_IDS) {
+      const exact = bindingKey(threadId, harnessId);
+      const subagentPrefix = `${exact}\0`;
+      for (const key of Object.keys(this.bindings)) {
+        if (key === exact || key.startsWith(subagentPrefix)) {
+          delete this.bindings[key];
+          changed = true;
+        }
+      }
+    }
+    if (changed) {
+      await this.persist();
+    }
   }
 
   private persist(): Promise<void> {

@@ -13,6 +13,8 @@ import type { Updater } from "./main/platform/updater.ts";
 import { applicationIconPath, createDesktopWindows } from "./main/windows.ts";
 import { createAgentSubscriptions } from "./main/ipc/subscriptions.ts";
 import { registerDesktopIpc } from "./main/ipc/handlers.ts";
+import { loadNodePty } from "./main/terminal/pty-loader.ts";
+import { TerminalRegistry } from "./main/terminal/registry.ts";
 import { mainI18n, t, errorMessage } from "./main/i18n.ts";
 import { defaultLocale } from "./shared/i18n/locales.ts";
 import { startComputerOverlayHost } from "./main/computer/overlay-host.ts";
@@ -31,6 +33,10 @@ function service() {
 }
 
 const subscriptions = createAgentSubscriptions(service);
+const terminals = new TerminalRegistry({
+  resolveContext: (input) => service().resolveTerminalContext(input),
+  loadPty: loadNodePty,
+});
 const appearance = createAppearanceController(nativeTheme, (snapshot) =>
   windows.updateAppearance(snapshot),
 );
@@ -39,6 +45,9 @@ const windows = createDesktopWindows(
   subscriptions.disposeWindow,
   () => quitting,
   appearance.snapshot,
+  (contentsId) => {
+    void terminals.disposeWindow(contentsId);
+  },
 );
 const openWindow = windows.open;
 const background = createBackgroundResidence({
@@ -83,19 +92,29 @@ function refreshBackground() {
 }
 
 function notifyUpdate(state: UpdateState) {
-  for (const window of BrowserWindow.getAllWindows())
+  for (const window of BrowserWindow.getAllWindows()) {
+    if (window.isDestroyed() || window.webContents.isDestroyed()) continue;
     window.webContents.send("eta:update-state", state);
+  }
 }
 
 function notifyLibrary(reason?: "credentials") {
   refreshBackground();
   for (const window of BrowserWindow.getAllWindows()) {
+    if (window.isDestroyed() || window.webContents.isDestroyed()) continue;
     if (reason === "credentials") window.webContents.send("eta:library-changed", reason);
     else window.webContents.send("eta:library-changed");
   }
 }
 
-registerDesktopIpc({ service, updater: () => updater, windows, notifyLibrary, appearance });
+registerDesktopIpc({
+  service,
+  updater: () => updater,
+  windows,
+  notifyLibrary,
+  appearance,
+  terminals,
+});
 
 if (process.argv.includes("--eta-computer-overlay")) {
   startComputerOverlayHost();
@@ -121,10 +140,15 @@ if (process.argv.includes("--eta-computer-overlay")) {
     updater?.dispose();
     windows.dispose();
     subscriptions.dispose();
-    void (startup ?? Promise.resolve())
-      .then(() => agentService?.close())
-      .catch((error: unknown) => {
-        console.error("Eta shutdown failed", error);
+    const terminalShutdown = terminals.dispose();
+    void Promise.allSettled([
+      terminalShutdown,
+      (startup ?? Promise.resolve()).then(() => agentService?.close()),
+    ])
+      .then((results) => {
+        for (const result of results) {
+          if (result.status === "rejected") console.error("Eta shutdown failed", result.reason);
+        }
       })
       // 推迟到下一个宏任务：清理很快完成时，微任务里的 app.quit() 会重入仍在执行的 Browser::Quit，
       // 外层随后把 is_quitting_ 覆盖回 false，窗口全部关闭后进程却不退出（SIGTERM 和 quitAndInstall 都会触发）
@@ -137,9 +161,15 @@ if (process.argv.includes("--eta-computer-overlay")) {
     .then(async () => {
       // 1. 修复 GUI 启动时的 PATH 环境变量：
       // macOS 从 Dock/Finder 启动时不会加载用户的 Shell 配置文件（.zshrc/.bash_profile），
-      // 导致缺少 node/git/brew 等路径。这里动态解析并补全系统 PATH，保证 Agent 工具能正常运行。
-      const shellPath = await resolveShellPath();
-      if (shellPath) process.env.PATH = shellPath;
+      // 导致缺少 node/git/brew 等路径。开发模式下从终端启动已继承完整 PATH，改为后台补全不阻塞窗口弹出。
+      if (!app.isPackaged && process.env.ETA_WEB_URL) {
+        void resolveShellPath().then((shellPath) => {
+          if (shellPath && !quitting) process.env.PATH = shellPath;
+        });
+      } else {
+        const shellPath = await resolveShellPath();
+        if (shellPath) process.env.PATH = shellPath;
+      }
 
       // 2. 设置应用图标（macOS Dock 栏）
       app.dock?.setIcon(applicationIconPath());

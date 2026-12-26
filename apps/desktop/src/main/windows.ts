@@ -19,6 +19,7 @@ export function createDesktopWindows(
   onDestroyed: (contentsId: number) => void,
   closing: () => boolean,
   appearance: () => AppearanceSnapshot,
+  onWindowReset?: (contentsId: number) => void,
 ) {
   let window: BrowserWindow | undefined;
   const browsers = new Map<number, BrowserManager>();
@@ -121,8 +122,15 @@ export function createDesktopWindows(
       }
       if (!allowed) event.preventDefault();
     });
-    // 监听退出一个窗口时执行 ObservationService.subscribe 退订事件流
-    currentWindow.webContents.on("destroyed", () => onDestroyed(contentsId));
+    // 监听退出一个窗口时执行 ObservationService.subscribe 退订事件流，并清理该窗口的交互终端
+    currentWindow.webContents.on("destroyed", () => {
+      onDestroyed(contentsId);
+      onWindowReset?.(contentsId);
+    });
+    currentWindow.webContents.on("render-process-gone", () => onWindowReset?.(contentsId));
+    currentWindow.webContents.on("did-start-navigation", (_event, _url, isInPlace, isMainFrame) => {
+      if (isMainFrame && !isInPlace) onWindowReset?.(contentsId);
+    });
     currentWindow.on("closed", () => {
       browsers.get(contentsId)?.dispose();
       browsers.delete(contentsId);

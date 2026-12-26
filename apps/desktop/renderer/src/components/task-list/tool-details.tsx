@@ -46,7 +46,7 @@ export function ToolDetails({
     : (tool.result?.content.filter((part) => part.type === "image") ?? []);
   const hasOutput = Boolean(output || images.length);
   return (
-    <ul className="mt-0.5 ml-2 flex min-w-0 list-none flex-col p-0">
+    <ul className="mt-0.5 ml-[15px] flex min-w-0 list-none flex-col p-0">
       <ToolBranch continued={hasOutput}>
         {resource ? (
           <div className="flex min-w-0 items-center gap-1">

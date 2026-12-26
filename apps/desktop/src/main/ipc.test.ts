@@ -14,6 +14,7 @@ test.each([
   { type: "settings", patch: { skillsEnabled: "yes" } },
   { type: "settings", patch: { agentThinkingVariant: "unknown" } },
   { type: "settings", patch: { agentThinkingVariant: null } },
+  { type: "settings", patch: { seasonalTheme: "monsoon" } },
   { type: "move-thread", id: "thread", projectId: "" },
   { type: "move-thread", id: "thread", projectId: { path: "/project" } },
   { type: "delete-thread", id: "" },
@@ -100,6 +101,40 @@ test.each([
   { type: "read-workspace-file", input: { path: "" } },
   { type: "read-workspace-file", input: { path: "src/main.ts", workspaceId: "" } },
   { type: "read-workspace-file", input: { path: "src/main.ts", extra: true } },
+  { type: "search-workspace-files", input: { query: 123 } },
+  { type: "search-workspace-files", input: { query: "app", workspaceId: "" } },
+  { type: "search-workspace-files", input: { query: "app", threadId: "" } },
+  { type: "search-workspace-files", input: { query: "app", limit: 0 } },
+  { type: "search-workspace-files", input: { query: "app", limit: 1.5 } },
+  { type: "search-workspace-files", input: { query: "app", extra: true } },
+  { type: "prepare-attachment", input: { source: { path: "" } } },
+  { type: "prepare-attachment", input: { source: { data: "AA==", name: "" } } },
+  { type: "prepare-attachment", input: { source: { path: "/tmp/a.txt" }, workspaceId: "" } },
+  { type: "prepare-attachment", input: { source: { path: "/tmp/a.txt" }, extra: true } },
+  { type: "ssh-snapshot", configPath: "" },
+  { type: "ssh-snapshot", configPath: 42 },
+  { type: "ssh-probe", binding: { target: "-oProxyCommand=evil" } },
+  { type: "ssh-probe", binding: { target: "prod", port: 0 } },
+  { type: "ssh-probe", binding: { target: "prod", unexpected: true } },
+  { type: "ssh-connect-start", binding: { target: "-oProxyCommand=evil" } },
+  { type: "ssh-connect-state", id: "" },
+  { type: "ssh-connect-answer", id: "s1", promptId: "", value: "pw" },
+  { type: "ssh-connect-cancel", id: "" },
+  { type: "ssh-list-dirs", binding: { target: "prod" }, path: "" },
+  { type: "settings", patch: { sshConfigPath: "" } },
+  { type: "settings", patch: { sshConfigPath: 123 } },
+  {
+    type: "create",
+    workspaceId: null,
+    requestId: "request",
+    environment: "ssh",
+    configuration: {
+      provider: "test",
+      modelId: "model",
+      thinkingLevel: "off",
+      ssh: { target: "-oProxyCommand=evil" },
+    },
+  },
 ])(
   "untrusted command payloads fail before reaching application services: $type",
   async (command) => {
@@ -290,6 +325,118 @@ test("IPC dispatches read-workspace-file inputs to the application service", asy
   ).toEqual(preview);
 });
 
+test("IPC dispatches search-workspace-files and prepare-attachment including empty query and empty mimeType", async () => {
+  const searchResult = {
+    status: "ready" as const,
+    items: [{ path: "README.md", name: "README.md", kind: "file" as const }],
+    truncated: false,
+  };
+  const attachmentResult = {
+    status: "ready" as const,
+    kind: "text" as const,
+    name: "empty.rs",
+    content: "",
+    truncated: false,
+    totalLines: 0,
+    size: 0,
+  };
+  const application = {
+    searchWorkspaceFiles: async (input: unknown) => {
+      expect(input).toEqual({
+        workspaceId: "ws-1",
+        threadId: undefined,
+        query: "",
+        limit: 40,
+        includeDirs: true,
+      });
+      return searchResult;
+    },
+    prepareAttachment: async (input: unknown) => {
+      expect(input).toEqual({
+        source: { data: "", name: "empty.rs", mimeType: "" },
+        workspaceId: undefined,
+        cwd: "/repo",
+      });
+      return attachmentResult;
+    },
+  } as unknown as DesktopApplication;
+
+  await expect(
+    dispatchCommand(
+      application,
+      structuredClone({
+        type: "search-workspace-files",
+        input: {
+          workspaceId: "ws-1",
+          threadId: undefined,
+          query: "",
+          limit: 40,
+          includeDirs: true,
+        },
+      }),
+    ),
+  ).resolves.toEqual(searchResult);
+
+  await expect(
+    dispatchCommand(
+      application,
+      structuredClone({
+        type: "prepare-attachment",
+        input: {
+          source: { data: "", name: "empty.rs", mimeType: "" },
+          workspaceId: undefined,
+          cwd: "/repo",
+        },
+      }),
+    ),
+  ).resolves.toEqual(attachmentResult);
+});
+
+test("withBot blocks cloud workspace file searches and strips cloud workspaceId for local attachments", async () => {
+  const { withBot, DesktopBot } = await import("./bot.ts");
+  const receivedAttachments: unknown[] = [];
+  const local = {
+    searchWorkspaceFiles: async (input: unknown) => ({
+      status: "ready" as const,
+      items: [
+        { path: String((input as { query: string }).query), name: "q", kind: "file" as const },
+      ],
+      truncated: false,
+    }),
+    prepareAttachment: async (input: unknown) => {
+      receivedAttachments.push(input);
+      return {
+        status: "ready" as const,
+        kind: "text" as const,
+        name: "doc.txt",
+        content: "ok",
+        truncated: false,
+        totalLines: 1,
+        size: 2,
+      };
+    },
+  } as unknown as import("./bootstrap.ts").LocalDesktopApplication;
+  const wrapped = withBot(local, new DesktopBot("/tmp/eta-unused-bot"));
+
+  await expect(
+    wrapped.searchWorkspaceFiles({ workspaceId: "bot:abc123:ws-1", query: "app" }),
+  ).resolves.toEqual({ status: "unavailable", reason: "cloud-unsupported" });
+  await expect(
+    wrapped.searchWorkspaceFiles({ threadId: "bot:abc123:th-1", query: "app" }),
+  ).resolves.toEqual({ status: "unavailable", reason: "cloud-unsupported" });
+  await expect(
+    wrapped.searchWorkspaceFiles({ workspaceId: "local-ws", query: "app" }),
+  ).resolves.toMatchObject({ status: "ready" });
+
+  await wrapped.prepareAttachment({
+    source: { path: "/tmp/doc.txt" },
+    workspaceId: "bot:abc123:ws-1",
+  });
+  expect(receivedAttachments).toEqual([
+    { source: { path: "/tmp/doc.txt" }, workspaceId: undefined },
+  ]);
+});
+
 test("IPC dispatches compute commands and rejects invalid compute payloads", async () => {
   const received: unknown[] = [];
   const application = {
@@ -364,4 +511,130 @@ test("IPC dispatches compute commands and rejects invalid compute payloads", asy
       input: { provider: "unknown-cloud", label: "Bad" },
     }),
   ).rejects.toThrow();
+});
+
+test("SSH commands validate bindings and forward snapshot, probe, and create requests", async () => {
+  const calls: Array<{ kind: string; payload: unknown }> = [];
+  const application = {
+    sshSnapshot: async (configPath?: string) => {
+      calls.push({ kind: "snapshot", payload: configPath });
+      return {
+        configPath: configPath ?? "/home/user/.ssh/config",
+        defaultConfigPath: "/home/user/.ssh/config",
+        isDefaultConfig: !configPath,
+        targets: [],
+        sshAvailable: true,
+        scannedAt: 1,
+      };
+    },
+    sshProbe: async (binding: unknown) => {
+      calls.push({ kind: "probe", payload: binding });
+      return { ok: true, target: "prod-api", latencyMs: 12, homeDir: "/home/deploy" };
+    },
+    sshConnectStart: async (binding: unknown) => {
+      calls.push({ kind: "connect-start", payload: binding });
+      return { id: "conn-1", status: "connecting", target: "prod-api" };
+    },
+    sshConnectState: async (id: string) => {
+      calls.push({ kind: "connect-state", payload: id });
+      return {
+        id,
+        status: "prompt",
+        target: "prod-api",
+        prompt: { id: "p-1", message: "Enter passphrase:", secret: true },
+      };
+    },
+    sshConnectAnswer: async (id: string, promptId: string, value: string) => {
+      calls.push({ kind: "connect-answer", payload: [id, promptId, value] });
+      return { id, status: "connecting", target: "prod-api" };
+    },
+    sshConnectCancel: async (id: string) => {
+      calls.push({ kind: "connect-cancel", payload: id });
+      return { id, status: "cancelled", target: "prod-api" };
+    },
+    sshListDirs: async (binding: unknown, path?: string) => {
+      calls.push({ kind: "list-dirs", payload: [binding, path] });
+      return {
+        path: "/srv/app",
+        parent: "/srv",
+        entries: [{ name: "web", path: "/srv/app/web", kind: "dir" as const, hidden: false }],
+      };
+    },
+    createThread: async (...args: Parameters<DesktopApplication["createThread"]>) => {
+      calls.push({ kind: "create", payload: args });
+      throw new CoreError({ code: "ModelUnavailable", message: "模型尚未配置" });
+    },
+  } as unknown as DesktopApplication;
+
+  await expect(
+    dispatchCommand(application, { type: "ssh-snapshot", configPath: "/home/user/.ssh/work" }),
+  ).resolves.toMatchObject({ sshAvailable: true, isDefaultConfig: false });
+
+  await expect(
+    dispatchCommand(application, {
+      type: "ssh-probe",
+      binding: { target: "prod-api", port: 2222, user: "deploy", remoteCwd: "/srv/app" },
+    }),
+  ).resolves.toMatchObject({ ok: true, target: "prod-api" });
+
+  await expect(
+    dispatchCommand(application, {
+      type: "ssh-connect-start",
+      binding: { target: "prod-api", port: 2222 },
+    }),
+  ).resolves.toMatchObject({ id: "conn-1", status: "connecting" });
+
+  await expect(
+    dispatchCommand(application, { type: "ssh-connect-state", id: "conn-1" }),
+  ).resolves.toMatchObject({ status: "prompt" });
+
+  await expect(
+    dispatchCommand(application, {
+      type: "ssh-connect-answer",
+      id: "conn-1",
+      promptId: "p-1",
+      value: "secret",
+    }),
+  ).resolves.toMatchObject({ status: "connecting" });
+
+  await expect(
+    dispatchCommand(application, { type: "ssh-connect-cancel", id: "conn-1" }),
+  ).resolves.toMatchObject({ status: "cancelled" });
+
+  await expect(
+    dispatchCommand(application, {
+      type: "ssh-list-dirs",
+      binding: { target: "prod-api" },
+      path: "/srv/app",
+    }),
+  ).resolves.toMatchObject({ path: "/srv/app" });
+
+  const createReply = await commandReply(() =>
+    dispatchCommand(application, {
+      type: "create",
+      workspaceId: null,
+      requestId: "req-ssh",
+      environment: "ssh",
+      configuration: {
+        provider: "openai",
+        modelId: "gpt-5",
+        thinkingLevel: "off",
+        ssh: { target: "prod-api", host: "10.0.0.5", user: "deploy", port: 2222 },
+      },
+    }),
+  );
+  expect(createReply).toEqual({
+    ok: false,
+    error: { code: "ModelUnavailable", message: "模型尚未配置", retryable: true },
+  });
+  expect(calls.map((c) => c.kind)).toEqual([
+    "snapshot",
+    "probe",
+    "connect-start",
+    "connect-state",
+    "connect-answer",
+    "connect-cancel",
+    "list-dirs",
+    "create",
+  ]);
 });

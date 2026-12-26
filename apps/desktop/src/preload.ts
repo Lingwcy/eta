@@ -1,11 +1,12 @@
 import { parseInitialAppearance } from "./preload-appearance.ts";
 import type { AppearanceSnapshot } from "./appearance.ts";
-import { contextBridge, ipcRenderer } from "electron";
+import { contextBridge, ipcRenderer, webUtils } from "electron";
 import type { AgentEvent, DesktopBridge } from "./bridge.ts";
 import type { CommandReply, UpdateState } from "./bridge.ts";
 import type { OperationAdmission } from "@eta/core/agent/protocol";
 import { unwrapReply } from "./command-reply.ts";
 import type { BrowserEvent } from "./browser/protocol.ts";
+import type { TerminalEvent } from "./shared/terminal.ts";
 
 async function invoke<A>(channel: string, ...args: unknown[]): Promise<A> {
   return unwrapReply((await ipcRenderer.invoke(channel, ...args)) as CommandReply<A>);
@@ -77,6 +78,17 @@ const bridge: DesktopBridge = {
   openThreadWindow: (id) => invoke("eta:thread-window", id),
   openThreadFile: (id, mode) => invoke("eta:thread-file", id, mode),
   readWorkspaceFile: (input) => invoke("eta:command", { type: "read-workspace-file", input }),
+  searchWorkspaceFiles: (input) => invoke("eta:command", { type: "search-workspace-files", input }),
+  prepareAttachment: (input) => invoke("eta:command", { type: "prepare-attachment", input }),
+  getPathForFile: (file) => {
+    try {
+      return webUtils?.getPathForFile(file) || null;
+    } catch {
+      return null;
+    }
+  },
+  chooseFiles: (options) => invoke("eta:choose-files", options),
+  readClipboardFiles: () => invoke("eta:read-clipboard-files"),
   availableEditors: () => invoke("eta:available-editors"),
   openFileTarget: (input) => invoke("eta:open-file-target", input),
   openExternalUrl: (url) => invoke("eta:open-external-url", url),
@@ -90,6 +102,16 @@ const bridge: DesktopBridge = {
     ipcRenderer.on("browser:event", onEvent);
     return () => ipcRenderer.removeListener("browser:event", onEvent);
   },
+  terminal: (command) => invoke("terminal:command", command),
+  terminalWrite: (terminalId, data) => ipcRenderer.send("terminal:write", terminalId, data),
+  terminalResize: (terminalId, cols, rows) =>
+    ipcRenderer.send("terminal:resize", terminalId, cols, rows),
+  terminalAck: (terminalId, chars) => ipcRenderer.send("terminal:ack", terminalId, chars),
+  subscribeTerminal(listener) {
+    const onEvent = (_event: Electron.IpcRendererEvent, value: TerminalEvent) => listener(value);
+    ipcRenderer.on("terminal:event", onEvent);
+    return () => ipcRenderer.removeListener("terminal:event", onEvent);
+  },
   prepareImage: (source, cwd, provider, modelId) =>
     invoke("eta:command", {
       type: "prepare-image",
@@ -101,6 +123,7 @@ const bridge: DesktopBridge = {
   library: () => invoke("eta:command", { type: "library" }),
   chooseProject: () => invoke("eta:choose-project"),
   chooseDirectory: () => invoke("eta:choose-directory"),
+  chooseSshConfigFile: () => invoke("eta:choose-ssh-config"),
   createCloudProject: (name, requestId) =>
     invoke("eta:command", { type: "create-cloud-project", name, requestId }),
   registerProject: (rootPath, name) =>
@@ -112,6 +135,23 @@ const bridge: DesktopBridge = {
       requestId,
       ...(configuration ? { configuration } : {}),
       ...(environment ? { environment } : {}),
+    }),
+  sshSnapshot: (configPath) =>
+    invoke("eta:command", {
+      type: "ssh-snapshot",
+      ...(configPath ? { configPath } : {}),
+    }),
+  sshProbe: (binding) => invoke("eta:command", { type: "ssh-probe", binding }),
+  sshConnectStart: (binding) => invoke("eta:command", { type: "ssh-connect-start", binding }),
+  sshConnectState: (id) => invoke("eta:command", { type: "ssh-connect-state", id }),
+  sshConnectAnswer: (id, promptId, value) =>
+    invoke("eta:command", { type: "ssh-connect-answer", id, promptId, value }),
+  sshConnectCancel: (id) => invoke("eta:command", { type: "ssh-connect-cancel", id }),
+  sshListDirs: (binding, path) =>
+    invoke("eta:command", {
+      type: "ssh-list-dirs",
+      binding,
+      ...(path ? { path } : {}),
     }),
   openThread: (id) => invoke("eta:command", { type: "open", id }),
   openThreadReply: (id) => ipcRenderer.invoke("eta:command", { type: "open", id }),

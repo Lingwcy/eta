@@ -5,6 +5,7 @@ import { lazy, Suspense, useEffect, useId, useState } from "react";
 import { PreviewCard } from "@base-ui/react/preview-card";
 import { ArrowLeft, ArrowRight, ChevronDown, PanelLeft, PanelRight, Plus, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { withRippleHandlers } from "@/components/ui/ripple";
 import { cn } from "@/lib/utils";
 import type { DesktopTabState, DesktopTabs } from "@/agent/desktop-tabs";
 import type { TabPresentation } from "@/agent/tab-presentations";
@@ -43,6 +44,7 @@ export function DesktopTabBar({
   const [previewOpen, setPreviewOpen] = useState(false);
   const [listOpen, setListOpen] = useState(false);
   const menuTriggerId = useId();
+  const tabRipple = withRippleHandlers("subtle", {});
   const browsing = tabs.activeTab.kind === "browser";
   const single = state.tabs.length === 1;
   const sidebar =
@@ -72,17 +74,17 @@ export function DesktopTabBar({
     <header
       style={{ paddingRight: `calc(${windowControlsInset}px + 0.5rem)` }}
       className={cn(
-        "relative flex h-[42px] shrink-0 items-center border-b border-border/60 bg-shell [-webkit-app-region:drag]",
+        "relative flex h-[42px] shrink-0 items-center bg-shell [-webkit-app-region:drag]",
         browsing && (mac ? "pl-[98px]" : "pl-2"),
       )}
     >
       {!browsing && (
         <div
           className={cn(
-            "relative flex h-full shrink-0 items-center pr-2 transition-[width] duration-(--eta-duration-panel) ease-(--eta-ease-out) motion-reduce:transition-none after:absolute after:top-3 after:right-0 after:bottom-3 after:border-r after:border-border after:opacity-0 after:transition-opacity after:duration-0 motion-reduce:after:delay-0",
+            "relative flex h-full shrink-0 items-center pr-2 transition-[width] duration-(--eta-duration-panel) ease-(--eta-ease-out) motion-reduce:transition-none",
             mac ? "pl-[98px]" : "pl-2",
             sidebar
-              ? "w-[calc(var(--rail-width)+var(--sidebar-width))] after:opacity-100 after:delay-(--eta-duration-panel)"
+              ? "w-[calc(var(--rail-width)+var(--sidebar-width))]"
               : mac
                 ? "w-[194px]"
                 : "w-[104px]",
@@ -176,7 +178,7 @@ export function DesktopTabBar({
                   className={cn(
                     "group/tab relative flex h-8 min-w-[120px] max-w-[280px] flex-[1_0_180px] items-center rounded-lg transition-[background-color,color,box-shadow] duration-(--eta-duration-fast) ease-(--eta-ease-out) [-webkit-app-region:no-drag]",
                     active
-                      ? "bg-surface text-heading shadow-[0_1px_3px_#00000008]"
+                      ? "bg-raised text-heading shadow-[0_1px_2px_#0000000f] ring-1 ring-contrast/6"
                       : "text-secondary hover:bg-surface-hover/60",
                     !active &&
                       "after:absolute after:right-0 after:top-2 after:h-4 after:w-px after:bg-surface-active/70 after:transition-opacity after:duration-(--eta-duration-fast) after:content-[''] hover:after:opacity-0",
@@ -218,7 +220,8 @@ export function DesktopTabBar({
                         aria-controls={`panel-${item.id}`}
                         tabIndex={active ? 0 : -1}
                         onClick={() => select(item.id)}
-                        className="flex h-full min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-lg pr-8 pl-3 text-left text-[13px] outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-focus-ring-400"
+                        className="relative flex h-full min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-lg pr-8 pl-3 text-left text-[13px] outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-focus-ring-400"
+                        {...tabRipple}
                       />
                     }
                   >
@@ -241,7 +244,8 @@ export function DesktopTabBar({
                         setPreviewOpen(false);
                         tabs.close(item.id);
                       }}
-                      className="flex size-6 cursor-pointer items-center justify-center rounded-md text-muted transition-[color,background-color,scale] duration-(--eta-duration-fast) ease-(--eta-ease-out) hover:bg-surface-active/50 hover:text-strong motion-safe:active:scale-[0.92] motion-reduce:transition-[color,background-color]"
+                      className="eta-press-motion relative flex size-6 cursor-pointer items-center justify-center rounded-md text-muted hover:bg-contrast/[0.08] hover:text-strong motion-safe:active:scale-[0.965]"
+                      {...tabRipple}
                     >
                       <X size={14} />
                     </button>
@@ -294,7 +298,7 @@ export function DesktopTabBar({
         </Suspense>
       </div>
       {inspectorAvailable && (
-        <div className="ml-2 border-l border-border pl-2 [-webkit-app-region:no-drag]">
+        <div className="ml-2 flex shrink-0 items-center border-l border-border pl-2 [-webkit-app-region:no-drag]">
           <Button
             variant="ghost-muted"
             size="icon-xs"
@@ -326,7 +330,7 @@ export function DesktopTabBar({
             payload && (
               <PreviewCard.Portal>
                 <PreviewCard.Positioner side="bottom" align="start" sideOffset={4} className="z-50">
-                  <PreviewCard.Popup className="w-64 max-w-[calc(100vw-32px)] origin-(--transform-origin) overflow-hidden rounded-[10px] border border-contrast/12 bg-panel/95 p-2 text-xs text-heading shadow-[0_6px_20px_#00000018,0_0_0_1px_#00000004] outline-none backdrop-blur-xl transition-[opacity,translate,scale] duration-(--eta-duration-fast) ease-(--eta-ease-out) motion-safe:data-starting-style:translate-y-1 motion-safe:data-starting-style:scale-95 data-starting-style:opacity-0 motion-safe:data-ending-style:translate-y-1 motion-safe:data-ending-style:scale-95 data-ending-style:opacity-0 [-webkit-app-region:no-drag]">
+                  <PreviewCard.Popup className="w-64 max-w-[calc(100vw-32px)] origin-(--transform-origin) overflow-hidden rounded-[10px] border border-contrast/12 bg-raised/95 p-2 text-xs text-heading shadow-popup outline-none backdrop-blur-xl transition-[opacity,translate,scale] duration-(--eta-duration-normal) ease-(--eta-ease-out) motion-safe:data-starting-style:translate-y-1 motion-safe:data-starting-style:scale-[0.96] data-starting-style:opacity-0 data-ending-style:duration-(--eta-duration-exit) data-ending-style:ease-(--eta-ease-in) motion-safe:data-ending-style:scale-[0.97] data-ending-style:opacity-0 motion-reduce:duration-(--eta-duration-fast) [-webkit-app-region:no-drag]">
                     <p className="truncate font-medium">{payload.title}</p>
                     <p className="mt-0.5 truncate text-[11px] text-muted">
                       {payload.running ? t("navigation:desktopTabBar.running") : ""}

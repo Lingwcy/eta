@@ -92,6 +92,7 @@ function fixture() {
           onThemeChange: (theme) => {
             void desktop.updateSettings({ theme }).catch(() => {});
           },
+          onSeasonalThemeChange: () => {},
           onLocaleChange: (locale) => {
             void desktop.updateSettings({ locale }).catch(() => {});
           },

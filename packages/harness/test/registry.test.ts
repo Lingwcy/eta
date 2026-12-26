@@ -41,6 +41,17 @@ describe("ExternalHarnessSessionStore", () => {
     expect(await store2.get("constructor", "antigravity")).toBe("native-1");
     expect(await store2.get("__proto__", "codex")).toBe("native-2");
     expect(await store2.get("toString", "pi")).toBeUndefined();
+
+    // Subagent bindings share the thread prefix and are removed alongside the root binding.
+    await store2.set("constructor\0sub-1", "antigravity", "native-sub-1");
+    await store2.set("keep-thread", "antigravity", "native-keep");
+    await store2.deleteThread("constructor");
+
+    const store3 = new ExternalHarnessSessionStore(dir);
+    expect(await store3.get("constructor", "antigravity")).toBeUndefined();
+    expect(await store3.get("constructor\0sub-1", "antigravity")).toBeUndefined();
+    expect(await store3.get("__proto__", "codex")).toBe("native-2");
+    expect(await store3.get("keep-thread", "antigravity")).toBe("native-keep");
   });
 });
 
@@ -268,5 +279,106 @@ describe("ExternalHarnessRegistry", () => {
     );
     expect(calls[3]?.cwd).toBe("/tmp/project-b");
     unregisterReplacement();
+  });
+
+  it("isolates subagent sessions from the root thread, rejects SSH threads, and cleans up on deleteThread", async () => {
+    const dir = await makeTempDir();
+    const calls: HarnessRunRequest[] = [];
+    let sessionSeq = 0;
+
+    const adapter: HarnessAdapter = {
+      id: "codex",
+      name: "Codex",
+      detect: async () => "/usr/local/bin/codex",
+      listModels: async () => [
+        {
+          id: "gpt-5-codex",
+          name: "GPT-5 Codex",
+          contextWindow: 200_000,
+          maxTokens: 32_768,
+          input: ["text"],
+          reasoning: false,
+          thinkingLevels: [],
+        },
+      ],
+      runTurn: async (_bin, req, emit) => {
+        calls.push(req);
+        const id = req.nativeSessionId ?? `codex-session-${++sessionSeq}`;
+        emit({ type: "session", sessionId: id });
+        emit({ type: "text_delta", delta: `ok:${id}` });
+        return { finalText: `ok:${id}`, nativeSessionId: id };
+      },
+    };
+
+    const registry = new ExternalHarnessRegistry({ dataRoot: dir, adapters: [adapter] });
+    await registry.discover();
+    const models = createModels();
+    for (const provider of registry.createProviders()) {
+      models.setProvider(provider);
+    }
+    const model = (await models.getAvailable("codex"))[0]!;
+
+    const unregister = registry.registerThread("thread-root", {
+      cwd: "/tmp/project",
+      getSandboxMode: async () => "workspace-write",
+      getRootSessionId: async () => "conv-root",
+    });
+
+    // Root turn creates codex-session-1.
+    await models.completeSimple(
+      model,
+      { messages: [{ role: "user", content: "Root turn 1", timestamp: 1 }] },
+      { headers: { "x-opencode-session": "thread-root" }, sessionId: "conv-root" },
+    );
+    expect(calls[0]?.nativeSessionId).toBeUndefined();
+
+    // Subagent turn on the same Eta thread gets its own isolated native session instead of hijacking root.
+    await models.completeSimple(
+      model,
+      { messages: [{ role: "user", content: "Subagent turn 1", timestamp: 2 }] },
+      { headers: { "x-opencode-session": "thread-root" }, sessionId: "conv-sub-1" },
+    );
+    expect(calls[1]?.nativeSessionId).toBeUndefined();
+
+    // Follow-up root turn resumes codex-session-1; follow-up subagent turn resumes codex-session-2.
+    await models.completeSimple(
+      model,
+      { messages: [{ role: "user", content: "Root turn 2", timestamp: 3 }] },
+      { headers: { "x-opencode-session": "thread-root" }, sessionId: "conv-root" },
+    );
+    await models.completeSimple(
+      model,
+      { messages: [{ role: "user", content: "Subagent turn 2", timestamp: 4 }] },
+      { headers: { "x-opencode-session": "thread-root" }, sessionId: "conv-sub-1" },
+    );
+    expect(calls[2]?.nativeSessionId).toBe("codex-session-1");
+    expect(calls[3]?.nativeSessionId).toBe("codex-session-2");
+
+    // Deleting the Eta thread removes both root and subagent native session bindings.
+    await registry.deleteThread("thread-root");
+    await models.completeSimple(
+      model,
+      { messages: [{ role: "user", content: "Fresh after delete", timestamp: 5 }] },
+      { headers: { "x-opencode-session": "thread-root" }, sessionId: "conv-root" },
+    );
+    expect(calls[4]?.nativeSessionId).toBeUndefined();
+    unregister();
+
+    // SSH threads fail fast rather than executing the local CLI against the empty local temp dir.
+    const unregisterSsh = registry.registerThread("thread-ssh", {
+      cwd: "/tmp/empty-local",
+      getSandboxMode: async () => "workspace-write",
+      sshTarget: "prod-gpu",
+    });
+    const sshCallsBefore = calls.length;
+    const sshResult = await models.completeSimple(
+      model,
+      { messages: [{ role: "user", content: "Run remotely", timestamp: 6 }] },
+      { headers: { "x-opencode-session": "thread-ssh" }, sessionId: "conv-ssh-root" },
+    );
+    expect(sshResult.stopReason).toBe("error");
+    expect(sshResult.errorMessage).toContain("prod-gpu");
+    expect(calls.length).toBe(sshCallsBefore);
+    unregisterSsh();
   });
 });

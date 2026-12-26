@@ -12,6 +12,8 @@ Use **Settings → Application → Appearance → 语言 / Language** to choose 
 
 In **Settings → Appearance → Visual mode**, choose **System**, **Light**, or **Dark**. System is the default; an explicit light or dark choice stays fixed when the system appearance changes. Saving applies to all Eta windows and survives a restart. You can return to System at any time. This is a local desktop preference and does not change remote Bot settings.
 
+Chats carry a small touch of the season, such as falling snow and a snowman on the message box in winter. The snow only falls in a new chat; what sits on the message box stays with the conversation, and is worth a click or two. The season follows your date and time zone; use **Settings → Appearance → Seasonal scene** to keep one season or turn it off.
+
 ## Use Magpie routing
 
 Set Eta up on Magpie’s Agents page — connect it and choose the models and routing groups it may see — then fully quit and reopen Eta. Magpie reaches Eta through its Eta agent plugin, which Magpie installs separately from Eta. The model picker adds a **Magpie** group with the models and routing groups Magpie makes available to Eta. Select an entry to use it; no additional address or key setup is needed in Eta. Your existing model sources and current selection stay unchanged.
@@ -30,7 +32,7 @@ These are provider-reported readings for accounts signed in on this computer, no
 
 Keep reference pages alongside your chats: open a web tab with **Cmd/Ctrl+T**, then enter a URL or search in its address bar.
 
-**New chat (新聊天)** inherits the current chat's workspace and reuses an unsent chat for that workspace when available, preserving its draft. From web or settings tabs, it uses the most recent chat context. Switching tabs preserves each chat's draft; closing a chat tab keeps its history and lets an admitted task continue. Use **Cmd/Ctrl+W** to close a tab and **Cmd/Ctrl+Shift+T** to reopen it.
+**New chat (新聊天)** inherits the current chat's workspace and reuses an unsent chat for that workspace when available, preserving its draft. From web or settings tabs, it uses the most recent chat context. Switching tabs preserves each chat's draft; closing a chat tab keeps its history and lets an admitted task continue. To start a chat in a specific project, hover over its row in the sidebar and use **+**. Press **Cmd+K** (Ctrl+K on Windows) from any tab to search chats. Use **Cmd/Ctrl+W** to close a tab and **Cmd/Ctrl+Shift+T** to reopen it.
 
 You can send a message while **Choose a project** is shown. Eta creates a separate temporary workspace for that chat and keeps its files across restarts until the chat is permanently deleted. Before the first message, hover over the project name to change it, or use its clear action or **Work without a project** in the project menu. Clearing the project preserves your draft and attachments. New chats from a chat without a project also start without one.
 
@@ -42,9 +44,23 @@ Use **Settings → Application → Storage (设置 → 应用 → 存储)** to c
 
 Back up the entire session directory, not just the main JSONL transcript. Subagents share that transcript, and task recovery also needs the adjacent state files. Reopening unfinished work requires an explicit resume or stop.
 
+## Context mentions, slash commands, and attachments
+
+Type **@** at the start of a message or after a space to attach workspace context without copying paths manually:
+
+- **Files and folders**: search the current workspace, press **Enter** to attach a file or folder tree, or press **Tab** on a folder to continue narrowing inside it. Append `:line` or `:start-end` (for example, `@src/app.ts:42`) to focus a specific line range. Open files from the file viewer appear at the top when the query is empty.
+- **@diff**: attach a summary and patches of the workspace’s current Git changes when changes exist.
+- **@terminal**: attach recent output from the current chat’s active embedded terminal.
+
+Type **/** at the start of a message (or `、` in an empty box with a Chinese input method) to run quick actions—`/compact`, `/new`, `/terminal`, `/diff`, `/skills`, `/clear`, and `/stop` while a reply is running—or select an enabled skill to insert `$skill-name`. Paths such as `/usr/bin` do not open the command menu.
+
+Attach images, code and text files, PDFs, or folders from the attachment picker, by dragging and dropping into the message box, or by pasting files copied from Finder or File Explorer. Pasting more than 4,000 characters or 60 lines collapses the text into a removable attachment so the draft stays readable; hold **Shift** while pasting to insert long text inline. Attached files and context can be sent with or without additional text, and workspace file chips open directly in the file viewer when clicked.
+
 ## Add instructions while Eta is working
 
 Keep typing while a reply or tool is running. The existing stop action becomes send again when you enter a new message. **Enter** or send adds a steering message at the next safe boundary, after the current request and tool round finish. **Cmd+Enter** sends a follow-up that waits until the current work and all steering messages finish. **Shift+Enter** still inserts a newline. Neither mode cancels an active request, tool, or approval wait; steering messages take priority even over earlier follow-ups.
+
+While Eta works through a run of thinking and tool calls, the chat keeps the latest steps on screen and folds earlier ones into a summary row. Once the reply continues, a longer run folds down to that row; click it to see every step. Running work, approval waits, scheduled tasks, screenshots and steps you have opened stay visible.
 
 Your message appears in the conversation immediately using the existing message style, and becomes the same saved message when it takes effect. Stopping cancels current work and pending messages; unexecuted messages are not silently sent again.
 
@@ -57,6 +73,12 @@ Before sending the first message in a new chat, open the workspace configuration
 See the [sandbox guide](./sandbox.md#在-worktree-中提交) for Git approvals and run-scoped grants. Closing a tab or archiving a chat keeps its worktree.
 
 Desktop stores new worktrees in a separate directory beside its protected data directory. Existing chats keep their execution directories.
+
+## Embedded terminal
+
+Press **Ctrl+\`** (or **Cmd+J** on macOS), select **Toggle terminal** in **Cmd/Ctrl+K**, or open the right sidebar (**Alt+←**) and switch to the **Terminal** tab alongside Files, Code diff, GitHub, and Subagents. Each chat tab keeps its own terminal sessions and stays alive when you switch inspector tabs or close the right sidebar; closing the chat tab or clicking a terminal tab’s **×** ends its process.
+
+New terminals open in the chat’s active project folder, linked worktree, or remote SSH host (reusing an active SSH session when available), and the location menu beside **+** lets you launch shells in any registered project, worktree, home directory, or discovered SSH host. Cloud Bot chats do not run remote terminals yet and offer a local shell instead. Drag the left edge of the right sidebar to resize width. Press **Cmd+F** on macOS (**Ctrl+Shift+F** on Windows/Linux) to search output, **Cmd/Ctrl+Click** to open URLs, and select terminal text to send it straight into the chat composer.
 
 ## Review code changes
 

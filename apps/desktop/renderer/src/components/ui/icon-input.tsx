@@ -13,7 +13,7 @@ export function IconInput({
   return (
     <div
       className={cn(
-        "flex items-center overflow-hidden border border-border bg-surface focus-within:border-info-border-500 focus-within:ring-1 focus-within:ring-info-text-500",
+        "flex items-center overflow-hidden border border-border bg-surface transition-[border-color,box-shadow] duration-(--eta-duration-fast) ease-(--eta-ease-in-out) hover:border-border-strong focus-within:border-focus focus-within:ring-2 focus-within:ring-focus/20",
         variant === "compact" ? "rounded-lg" : "rounded-xl",
       )}
     >

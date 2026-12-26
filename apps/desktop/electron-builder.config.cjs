@@ -44,6 +44,8 @@ module.exports = {
     binaries: [
       "Contents/Resources/app.asar.unpacked/dist/electron/sandbox-cleanup",
       "Contents/Resources/app.asar.unpacked/dist/electron/computer-native/eta-accessibility",
+      "Contents/Resources/app.asar.unpacked/dist/electron/pty/build/Release/pty.node",
+      "Contents/Resources/app.asar.unpacked/dist/electron/pty/build/Release/spawn-helper",
     ],
   },
   win: {

@@ -22,6 +22,7 @@ import { PluginsPanel } from "./plugins-panel";
 import { RuntimesPanel } from "./runtimes-panel";
 import { ActionMenu, formatNumber } from "./shared";
 import { TunnelsPanel } from "./tunnels-panel";
+import { readCachedComputeSnapshot, writeCachedComputeSnapshot } from "../tabs/panel-snapshots";
 
 type Section = "runtimes" | "guard" | "tunnels" | "plugins" | "console";
 
@@ -51,8 +52,10 @@ export function DesktopCompute({
   onClose,
 }: Props) {
   useTranslation();
-  const [snapshot, setSnapshot] = useState<ComputeSnapshot | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [snapshot, setSnapshot] = useState<ComputeSnapshot | null>(() =>
+    readCachedComputeSnapshot(),
+  );
+  const [loading, setLoading] = useState(() => !readCachedComputeSnapshot());
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<Message | null>(null);
   const [section, setSection] = useState<Section>("runtimes");
@@ -60,30 +63,40 @@ export function DesktopCompute({
   const [adding, setAdding] = useState(false);
   const [pendingSwitch, setPendingSwitch] = useState<PendingSwitch | null>(null);
 
-  const load = useCallback(async (refresh: boolean, isCancelled: () => boolean) => {
-    setLoading(true);
-    try {
-      const initial = await window.eta.computeSnapshot();
-      if (!isCancelled()) setSnapshot(initial);
-      if (refresh) {
-        const refreshed = await window.eta.computeRefresh();
-        if (!isCancelled()) setSnapshot(refreshed);
-      }
-    } catch (cause) {
-      if (!isCancelled()) setError(cause instanceof Error ? cause.message : String(cause));
-    } finally {
-      if (!isCancelled()) setLoading(false);
-    }
+  const commitSnapshot = useCallback((bridge: Window["eta"], next: ComputeSnapshot) => {
+    writeCachedComputeSnapshot(bridge, next);
+    setSnapshot(next);
   }, []);
+
+  const load = useCallback(
+    async (refresh: boolean, isCancelled: () => boolean) => {
+      const bridge = window.eta;
+      setLoading(true);
+      try {
+        const initial = await bridge.computeSnapshot();
+        if (!isCancelled()) commitSnapshot(bridge, initial);
+        if (refresh) {
+          const refreshed = await bridge.computeRefresh();
+          if (!isCancelled()) commitSnapshot(bridge, refreshed);
+        }
+      } catch (cause) {
+        if (!isCancelled()) setError(cause instanceof Error ? cause.message : String(cause));
+      } finally {
+        if (!isCancelled()) setLoading(false);
+      }
+    },
+    [commitSnapshot],
+  );
 
   useEffect(() => {
     let cancelled = false;
+    const bridge = window.eta;
     void load(true, () => cancelled);
-    const unsubscribe = window.eta.subscribeCompute(() => {
-      void window.eta
+    const unsubscribe = bridge.subscribeCompute(() => {
+      void bridge
         .computeSnapshot()
         .then((next) => {
-          if (!cancelled) setSnapshot(next);
+          if (!cancelled) commitSnapshot(bridge, next);
         })
         .catch(() => {});
     });
@@ -91,7 +104,7 @@ export function DesktopCompute({
       cancelled = true;
       unsubscribe();
     };
-  }, [load]);
+  }, [commitSnapshot, load]);
 
   /** Runs one IPC action, surfacing its failure as a toast instead of throwing. */
   const run = async <T,>(action: () => Promise<T>): Promise<T | undefined> => {
@@ -107,13 +120,15 @@ export function DesktopCompute({
     }
   };
   const apply = async (action: () => Promise<ComputeSnapshot>) => {
+    const bridge = window.eta;
     const next = await run(action);
-    if (next) setSnapshot(next);
+    if (next) commitSnapshot(bridge, next);
     return Boolean(next);
   };
   const resync = async (action: () => Promise<unknown>) => {
+    const bridge = window.eta;
     await run(action);
-    setSnapshot(await window.eta.computeSnapshot());
+    commitSnapshot(bridge, await bridge.computeSnapshot());
   };
 
   const activeAccountId = snapshot?.activeAccountId ?? null;
@@ -178,7 +193,6 @@ export function DesktopCompute({
 
   return (
     <DesktopLayout
-      collapsed={false}
       inspectorOpen={inspectorOpen}
       sidebar={
         <>
@@ -383,7 +397,7 @@ export function DesktopCompute({
                 </Button>
               </div>
             ) : (
-              <div className="flex justify-center py-24">
+              <div className="flex justify-center py-24 motion-safe:animate-[eta-delayed-fade-in_380ms_ease-out_both]">
                 <Spinner size="default" />
               </div>
             )}

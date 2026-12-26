@@ -1179,6 +1179,7 @@ test("project thread markers follow actual schedule creation and deletion and th
     });
   }
   await act(async () => root.render(createElement(ToastProvider, null, createElement(Sidebar))));
+  // The open chat's project is already expanded.
   const projectButton = [...document.querySelectorAll<HTMLButtonElement>("button")].find(
     (item) => item.title === `${workspace.cwd}-root`,
   )!;

@@ -2,8 +2,8 @@ import { threadTitle } from "@/i18n/thread-title";
 import { useTranslation } from "react-i18next";
 import { t } from "@/i18n";
 import { ThreadContextMenu } from "../threads/thread-actions";
-import { useEffect, useRef } from "react";
-import { FolderClosed, FolderOpen } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { FolderClosed, FolderOpen, GitBranch, Plus } from "lucide-react";
 import { RunningIndicator } from "@/components/ui/running-indicator";
 import { Button } from "@/components/ui/button";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
@@ -11,89 +11,153 @@ import type { DesktopLibrary } from "../../../../src/bridge.ts";
 import { SIDEBAR_INITIAL_VISIBLE_THREADS } from "./project-expansion";
 import { ThreadItemStatus } from "./thread-item-status";
 import { SlidingLabel } from "./sliding-label";
+import { visibleThreads } from "./visible-threads";
 
-interface Props {
+interface Group {
   name: string;
   workspace: DesktopLibrary["workspaces"][number];
   threads: DesktopLibrary["threads"];
-  open: boolean;
-  onOpenChange: (open: boolean) => void;
-  expanded: boolean;
-  onExpandedChange: (expanded: boolean) => void;
-  selected: boolean;
-  threadId: string | null;
   running: boolean;
+}
+interface Props extends Group {
+  /** Checkouts of this project; only those holding their own chats take up a row. */
+  worktrees?: readonly Group[];
+  /** Workspace of the conversation on screen. */
+  workspaceId: string | null;
+  threadId: string | null;
   runningThreadIds: ReadonlySet<string>;
   scheduledThreadIds: ReadonlySet<string>;
   worktreeThreadIds: ReadonlySet<string>;
   archived: boolean;
+  openWorkspaces?: ReadonlySet<string>;
+  onWorkspaceOpenChange?: (workspaceId: string, open: boolean) => void;
+  expandedWorkspaces?: ReadonlySet<string>;
+  onWorkspaceExpandedChange?: (workspaceId: string, expanded: boolean) => void;
   sidebarCollapsed?: boolean;
   onSelect: (id: string) => void;
+  onNew?: (workspaceId: string) => void;
 }
 export function ProjectGroup({
   name,
   workspace,
   threads,
-  open,
-  onOpenChange,
-  expanded,
-  onExpandedChange,
-  selected,
-  threadId,
   running,
+  worktrees = [],
+  workspaceId,
+  threadId,
   runningThreadIds,
   scheduledThreadIds,
   worktreeThreadIds,
   archived,
+  openWorkspaces,
+  onWorkspaceOpenChange,
+  expandedWorkspaces,
+  onWorkspaceExpandedChange,
   sidebarCollapsed = false,
   onSelect,
+  onNew,
 }: Props) {
   useTranslation();
   const activeThreadRef = useRef<HTMLButtonElement>(null);
   const lastScrolledThreadRef = useRef<string | null>(null);
-  const showAll = expanded;
+  const checkouts = worktrees.filter((group) => group.threads.length);
+  const selected =
+    workspaceId === workspace.id || worktrees.some((group) => group.workspace.id === workspaceId);
+  const hasDirectActiveThread = Boolean(
+    threadId && threads.some((thread) => thread.id === threadId),
+  );
+  const hasNestedActiveThread = Boolean(
+    threadId && checkouts.some((group) => group.threads.some((thread) => thread.id === threadId)),
+  );
+  const containsThread = hasDirectActiveThread || hasNestedActiveThread;
+  const location = containsThread ? threadId : undefined;
+  const controlledOpen = openWorkspaces !== undefined && onWorkspaceOpenChange !== undefined;
+  const [localOpen, setLocalOpen] = useState(containsThread);
+  // Moving to a chat reveals it once; collapsing the project afterwards is respected.
+  const [revealed, setRevealed] = useState(location);
+  if (!controlledOpen && location !== revealed) {
+    setRevealed(location);
+    if (location) setLocalOpen(true);
+  }
+  const open = controlledOpen ? openWorkspaces.has(workspace.id) : localOpen;
+  const handleOpenChange = controlledOpen
+    ? (next: boolean) => onWorkspaceOpenChange(workspace.id, next)
+    : setLocalOpen;
+  const controlledExpanded =
+    expandedWorkspaces !== undefined && onWorkspaceExpandedChange !== undefined;
+  const [localExpanded, setLocalExpanded] = useState(false);
+  const expanded = controlledExpanded ? expandedWorkspaces.has(workspace.id) : localExpanded;
+  const handleExpandedChange = controlledExpanded
+    ? (next: boolean) => onWorkspaceExpandedChange(workspace.id, next)
+    : setLocalExpanded;
   const projectSelected = selected && !threadId;
-  const visibleThreads = showAll ? threads : threads.slice(0, SIDEBAR_INITIAL_VISIBLE_THREADS);
-  const hasActiveThread = Boolean(threadId && threads.some((thread) => thread.id === threadId));
-  const activeThreadVisible = open && visibleThreads.some((thread) => thread.id === threadId);
-  const folderSelected = projectSelected || (hasActiveThread && !activeThreadVisible);
+  const visible = visibleThreads(threads, { expanded, threadId });
+  const directActiveVisible =
+    open && hasDirectActiveThread && visible.some((thread) => thread.id === threadId);
+  const activeThreadVisible = open && (directActiveVisible || hasNestedActiveThread);
+  const folderSelected = projectSelected || (containsThread && !activeThreadVisible);
+  const activity = running || worktrees.some((group) => group.running);
   const showProjectActivity =
-    running && (!open || !visibleThreads.some((thread) => runningThreadIds.has(thread.id)));
+    activity && (!open || !visible.some((thread) => runningThreadIds.has(thread.id)));
+  const worktree = workspace.kind === "worktree";
 
   useEffect(() => {
-    if (!hasActiveThread) {
+    if (!hasDirectActiveThread) {
       lastScrolledThreadRef.current = null;
       return;
     }
-    if (sidebarCollapsed || !activeThreadVisible || !threadId) return;
+    if (sidebarCollapsed || !directActiveVisible || !threadId) return;
     if (lastScrolledThreadRef.current === threadId) return;
     lastScrolledThreadRef.current = threadId;
     activeThreadRef.current?.scrollIntoView?.({ block: "nearest" });
-  }, [hasActiveThread, sidebarCollapsed, activeThreadVisible, threadId]);
+  }, [hasDirectActiveThread, sidebarCollapsed, directActiveVisible, threadId]);
 
   return (
-    <Collapsible open={open} onOpenChange={onOpenChange} className="mb-2 flex flex-col gap-0.5">
-      <CollapsibleTrigger
-        variant="ghost"
-        size="row-compact"
-        selected={folderSelected}
-        aria-current={projectSelected ? "page" : undefined}
-        title={workspace.cwd}
-      >
-        {open ? (
-          <FolderOpen size={18} aria-hidden="true" />
-        ) : (
-          <FolderClosed size={18} aria-hidden="true" />
-        )}
-        <SlidingLabel text={name} />
-        {showProjectActivity && (
-          <span className="ml-auto">
-            <RunningIndicator />
+    <Collapsible open={open} onOpenChange={handleOpenChange} className="flex flex-col gap-px pb-px">
+      <div className="group/project relative">
+        <CollapsibleTrigger
+          variant="ghost"
+          size="row-compact"
+          selected={folderSelected}
+          aria-current={projectSelected ? "page" : undefined}
+          title={workspace.cwd}
+        >
+          {worktree ? (
+            <GitBranch size={15} className="text-subtle" aria-hidden="true" />
+          ) : open ? (
+            <FolderOpen size={16} className="text-subtle" aria-hidden="true" />
+          ) : (
+            <FolderClosed size={16} className="text-subtle" aria-hidden="true" />
+          )}
+          <SlidingLabel text={name} />
+          {showProjectActivity && (
+            <span className="ml-auto group-focus-within/project:hidden group-hover/project:hidden">
+              <RunningIndicator />
+            </span>
+          )}
+          {onNew && (
+            <span
+              aria-hidden="true"
+              className="hidden w-5 shrink-0 group-focus-within/project:block group-hover/project:block"
+            />
+          )}
+        </CollapsibleTrigger>
+        {onNew && (
+          <span className="absolute inset-y-0 right-0.5 flex items-center opacity-0 group-focus-within/project:opacity-100 group-hover/project:opacity-100">
+            <Button
+              variant="ghost-muted"
+              size="icon-tiny"
+              aria-label={`${t("navigation:projectGroup.newChat")} · ${name}`}
+              title={t("navigation:projectGroup.newChat")}
+              onClick={() => onNew(workspace.id)}
+            >
+              <Plus size={15} aria-hidden="true" />
+            </Button>
           </span>
         )}
-      </CollapsibleTrigger>
-      <CollapsibleContent className="flex flex-col gap-0.5">
-        {visibleThreads.map((thread) => (
+      </div>
+      <CollapsibleContent className="flex flex-col gap-px">
+        {visible.map((thread) => (
           <ThreadContextMenu key={thread.id} id={thread.id}>
             <Button
               ref={threadId === thread.id ? activeThreadRef : undefined}
@@ -116,23 +180,55 @@ export function ProjectGroup({
         ))}
         {threads.length > SIDEBAR_INITIAL_VISIBLE_THREADS && (
           <Button
-            variant="ghost"
+            variant="ghost-muted"
             size="row-compact"
             indent
-            aria-expanded={showAll}
-            onClick={() => onExpandedChange(!showAll)}
+            aria-expanded={expanded}
+            onClick={() => handleExpandedChange(!expanded)}
           >
-            {showAll
+            {expanded
               ? t("navigation:projectGroup.showLess")
               : t("navigation:projectGroup.showMore")}
           </Button>
         )}
-        {selected && !threads.length && (
-          <p className="py-2 pr-2 pl-8 text-xs/6 text-secondary">
-            {archived
-              ? t("navigation:projectGroup.noArchivedChats")
-              : t("navigation:projectGroup.startYourFirstChat")}
-          </p>
+        {!threads.length &&
+          !checkouts.length &&
+          (onNew && !archived ? (
+            <Button
+              variant="ghost-muted"
+              size="row-compact"
+              indent
+              onClick={() => onNew(workspace.id)}
+            >
+              {t("navigation:projectGroup.startYourFirstChat")}
+            </Button>
+          ) : (
+            <p className="py-2 pr-2 pl-8 text-xs/6 text-secondary">
+              {t("navigation:projectGroup.noArchivedChats")}
+            </p>
+          ))}
+        {checkouts.length > 0 && (
+          <div className="pl-4">
+            {checkouts.map((group) => (
+              <ProjectGroup
+                key={group.workspace.id}
+                {...group}
+                openWorkspaces={openWorkspaces}
+                onWorkspaceOpenChange={onWorkspaceOpenChange}
+                expandedWorkspaces={expandedWorkspaces}
+                onWorkspaceExpandedChange={onWorkspaceExpandedChange}
+                workspaceId={workspaceId}
+                threadId={threadId}
+                runningThreadIds={runningThreadIds}
+                scheduledThreadIds={scheduledThreadIds}
+                worktreeThreadIds={worktreeThreadIds}
+                archived={archived}
+                sidebarCollapsed={sidebarCollapsed}
+                onSelect={onSelect}
+                onNew={onNew}
+              />
+            ))}
+          </div>
         )}
       </CollapsibleContent>
     </Collapsible>

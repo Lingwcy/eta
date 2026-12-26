@@ -16,6 +16,7 @@ import type {
   UpdateComputeAccountInput,
 } from "@eta/compute";
 import type { AppearanceSnapshot } from "./appearance.ts";
+import type { TerminalCommand, TerminalEvent, TerminalSessionInfo } from "./shared/terminal.ts";
 import type { DesktopScheduleSnapshot } from "./shared/schedules.ts";
 import type { ScheduleRequest, ScheduleOccurrence } from "@eta/core/shared/schedules";
 import type {
@@ -52,6 +53,13 @@ import type { BrowserCommand, BrowserEvent, BrowserState } from "./browser/proto
 import type { StorageReport, StorageTarget } from "./shared/storage.ts";
 import type { SkillCatalog } from "@eta/core/skills/types";
 import type { SandboxMode } from "@eta/core/shared/sandbox";
+import type {
+  SshBinding,
+  SshConnectState,
+  SshDiscoverySnapshot,
+  SshProbeResult,
+  SshRemoteDirListing,
+} from "@eta/core/shared/ssh";
 import type { MessageReference } from "./shared/i18n/messages.ts";
 import type { AppLocale } from "./shared/i18n/locales.ts";
 import type { DesktopPluginHealthResult, DesktopPluginsSnapshot } from "./shared/plugins.ts";
@@ -62,6 +70,12 @@ import type {
   WorkspaceFilePreviewInput,
   WorkspaceFilePreviewResult,
 } from "./shared/workspace-files.ts";
+import type {
+  PrepareAttachmentInput,
+  PreparedAttachmentResult,
+  WorkspaceFileSearchInput,
+  WorkspaceFileSearchResult,
+} from "./shared/composer-context.ts";
 
 export type AgentEvent =
   | { type: "snapshot"; value: SnapshotResponse }
@@ -187,6 +201,11 @@ export interface DesktopBridge extends AgentBridge {
   openThreadWindow(id: string): Promise<void>;
   openThreadFile(id: string, mode: "default" | "reveal" | "choose"): Promise<void>;
   readWorkspaceFile(input: WorkspaceFilePreviewInput): Promise<WorkspaceFilePreviewResult>;
+  searchWorkspaceFiles?(input: WorkspaceFileSearchInput): Promise<WorkspaceFileSearchResult>;
+  prepareAttachment?(input: PrepareAttachmentInput): Promise<PreparedAttachmentResult>;
+  getPathForFile?(file: File): string | null;
+  chooseFiles?(options?: { cwd?: string; multiple?: boolean }): Promise<readonly string[]>;
+  readClipboardFiles?(): Promise<readonly string[]>;
   availableEditors(): Promise<readonly FileEditorOption[]>;
   openFileTarget(input: OpenFileTargetInput): Promise<void>;
   openExternalUrl(url: string): Promise<void>;
@@ -196,6 +215,11 @@ export interface DesktopBridge extends AgentBridge {
   revealStorage(target: StorageTarget): Promise<void>;
   browser(command: BrowserCommand): Promise<BrowserState | null>;
   subscribeBrowser(listener: (event: BrowserEvent) => void): () => void;
+  terminal(command: TerminalCommand): Promise<TerminalSessionInfo | null>;
+  terminalWrite(terminalId: string, data: string): void;
+  terminalResize(terminalId: string, cols: number, rows: number): void;
+  terminalAck(terminalId: string, chars: number): void;
+  subscribeTerminal(listener: (event: TerminalEvent) => void): () => void;
   library(): Promise<DesktopLibrary>;
   prepareImage(
     source: ImageSource,
@@ -205,14 +229,22 @@ export interface DesktopBridge extends AgentBridge {
   ): Promise<ImageAttachment>;
   chooseProject(): Promise<ProjectMetadata | null>;
   chooseDirectory(): Promise<string | null>;
+  chooseSshConfigFile(): Promise<string | null>;
   createCloudProject(name: string, requestId: string): Promise<ProjectMetadata>;
   registerProject(rootPath: string, name: string): Promise<ProjectMetadata>;
   createThread(
     workspaceId: string | null,
     requestId: string,
     configuration?: CreateThreadConfiguration,
-    environment?: "local" | "cloud",
+    environment?: "local" | "cloud" | "ssh",
   ): Promise<SessionResponse>;
+  sshSnapshot(configPath?: string): Promise<SshDiscoverySnapshot>;
+  sshProbe(binding: SshBinding): Promise<SshProbeResult>;
+  sshConnectStart(binding: SshBinding): Promise<SshConnectState>;
+  sshConnectState(id: string): Promise<SshConnectState | null>;
+  sshConnectAnswer(id: string, promptId: string, value: string): Promise<SshConnectState>;
+  sshConnectCancel(id: string): Promise<SshConnectState | null>;
+  sshListDirs(binding: SshBinding, path?: string): Promise<SshRemoteDirListing>;
   renameThread(id: string, title: string): Promise<ThreadMetadata>;
   archiveThread(id: string, archived: boolean): Promise<ThreadMetadata>;
   resume(id: string): Promise<void>;

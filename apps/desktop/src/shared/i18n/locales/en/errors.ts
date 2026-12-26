@@ -68,4 +68,14 @@ export default {
   "handlers.invalidExternalUrl": "Only HTTP, HTTPS, and mailto links can be opened",
   "workspaceFile.workspaceRequiredForRelativePath":
     "Select a local workspace to open relative file paths",
+  "terminal.unavailable": "Terminal is unavailable",
+  "terminal.cloudUnsupported": "Cloud Bot workspaces do not support embedded terminals",
+  "terminal.sshTargetRequired": "Select an SSH host before opening a remote terminal",
+  "terminal.startFailed": "Failed to start terminal session",
+  "terminal.notFound": "Terminal session not found",
+  "attachment.missing": "The file or folder could not be found",
+  "attachment.tooLarge": "The file is too large to attach",
+  "attachment.unsupportedBinary": "Binary files cannot be attached directly",
+  "attachment.pdfNoText": "This PDF contains no extractable text",
+  "attachment.unreadable": "The attachment could not be read",
 } as const;

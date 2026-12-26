@@ -1,6 +1,7 @@
 import { t } from "@/i18n";
 import { messageText } from "@eta/core/agent/message-text";
 import type { AgentSnapshot } from "@eta/core/agent/protocol";
+import { parseComposerPrompt } from "../../../../src/shared/composer-context.ts";
 
 export interface ChatTurn {
   id: string;
@@ -15,13 +16,15 @@ export function getChatTurns(
   const turns: ChatTurn[] = [];
   for (const { id, message } of messages) {
     const text = messageText(message);
-    if (message.role === "user")
+    if (message.role === "user") {
+      const parsed = parseComposerPrompt(text);
+      const chipFallback = parsed.contexts.map((item) => item.label).join(", ");
       turns.push({
         id,
-        title: text.trim() || t("chat:chatTurns.messageWithAttachments"),
+        title: parsed.text.trim() || chipFallback || t("chat:chatTurns.messageWithAttachments"),
         preview: "",
       });
-    else if (text && turns.length) {
+    } else if (text && turns.length) {
       const turn = turns[turns.length - 1];
       if (turn) turn.preview = `${turn.preview}${turn.preview ? "\n" : ""}${text}`.slice(0, 500);
     }

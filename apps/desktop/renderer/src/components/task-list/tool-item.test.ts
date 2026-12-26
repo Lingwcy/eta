@@ -93,7 +93,8 @@ test.each([false, true])(
     await act(async () => trigger.click());
     expect(container.textContent).toContain("git status");
     expect(container.querySelectorAll("button")).toHaveLength(1);
-    expect(trigger.querySelectorAll("svg")).toHaveLength(1);
+    // One leading mark: a spinner until the call settles.
+    expect(trigger.querySelectorAll("svg, .animate-spin")).toHaveLength(1);
     const viewport = container.querySelector<HTMLElement>('[role="region"]')!;
     expect(viewport).not.toBeNull();
     await act(async () => {

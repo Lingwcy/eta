@@ -2,18 +2,21 @@ import { Button as BaseButton } from "@base-ui/react/button";
 import { cva, type VariantProps } from "class-variance-authority";
 import type { ComponentProps } from "react";
 import { cn } from "@/lib/utils";
+import { withRippleHandlers, type RippleTone } from "./ripple";
 
 const buttonVariants = cva(
-  "inline-flex shrink-0 cursor-pointer items-center justify-center gap-2 rounded-lg border border-transparent text-sm font-medium outline-none transition-[color,background-color,border-color,scale,opacity] duration-(--eta-duration-fast) ease-(--eta-ease-out) focus-visible:ring-2 focus-visible:ring-focus-ring-400 focus-visible:ring-offset-2 focus-visible:ring-offset-surface disabled:cursor-not-allowed disabled:opacity-40 motion-reduce:transition-[color,background-color,border-color,opacity] [&_svg]:pointer-events-none [&_svg]:shrink-0",
+  "eta-press-motion relative inline-flex shrink-0 cursor-pointer items-center justify-center gap-2 rounded-lg border border-transparent text-sm font-medium outline-none focus-visible:ring-2 focus-visible:ring-focus-ring-400 focus-visible:ring-offset-2 focus-visible:ring-offset-surface disabled:cursor-not-allowed disabled:opacity-40 disabled:delay-200 [&_svg]:pointer-events-none [&_svg]:shrink-0",
   {
     variants: {
       variant: {
-        default: "bg-solid text-on-solid hover:bg-solid-hover",
+        default:
+          "bg-solid text-on-solid hover:bg-solid-hover hover:shadow-[0_1px_3px_0_rgb(0_0_0/0.16),0_1px_2px_-1px_rgb(0_0_0/0.12)] active:shadow-none",
         secondary: "bg-surface-subtle text-strong hover:bg-surface-hover",
-        outline: "border-border bg-surface text-strong hover:bg-surface-soft",
-        ghost: "text-strong hover:bg-surface-hover/50",
+        outline:
+          "border-border bg-surface text-strong hover:border-border-strong hover:bg-contrast/[0.04]",
+        ghost: "text-strong hover:bg-contrast/[0.06]",
         menu: "cursor-default text-heading hover:bg-menu-selected hover:text-white",
-        "ghost-muted": "text-subtle hover:bg-surface-hover/50 hover:text-strong",
+        "ghost-muted": "text-subtle hover:bg-contrast/[0.06] hover:text-strong",
         "ghost-destructive": "text-danger-text-600 hover:bg-danger-tint-50",
         info: "bg-info-tint-100 text-info-text-600 hover:bg-info-tint-200",
         accent: "text-brand hover:bg-caution-tint-50 hover:text-brand-strong",
@@ -31,14 +34,14 @@ const buttonVariants = cva(
         "row-compact": "h-7 w-full justify-start px-2 text-left text-[13px] font-normal",
         "menu-item":
           "h-[26px] w-full justify-start gap-1.5 rounded-[5px] px-2 text-left text-xs font-normal [&_svg]:size-3.5 [&_svg]:stroke-[1.7]",
-        icon: "size-9 rounded-xl",
+        icon: "size-9 rounded-[10px]",
         "icon-sm": "size-[30px] rounded-lg",
         "icon-xs": "size-7 rounded-md",
         "icon-round": "size-[30px] rounded-full",
         "icon-tiny": "size-6 rounded-full",
         tick: "h-2.5 w-7 min-h-0 shrink justify-start gap-0 border-0 p-0",
       },
-      selected: { true: "bg-surface-hover/70 text-heading", false: "" },
+      selected: { true: "bg-contrast/[0.08] text-heading hover:bg-contrast/[0.11]", false: "" },
       indent: { true: "pl-8", false: "" },
     },
     compoundVariants: [
@@ -54,7 +57,7 @@ const buttonVariants = cva(
           "accent",
         ],
         size: ["default", "sm", "compact", "toolbar", "pill"],
-        className: "motion-safe:enabled:active:scale-[0.97]",
+        className: "motion-safe:enabled:active:scale-[0.988]",
       },
       {
         variant: [
@@ -68,7 +71,7 @@ const buttonVariants = cva(
           "accent",
         ],
         size: ["icon", "icon-sm", "icon-xs", "icon-round", "icon-tiny"],
-        className: "motion-safe:enabled:active:scale-[0.94]",
+        className: "motion-safe:enabled:active:scale-[0.965]",
       },
     ],
     defaultVariants: { variant: "default", size: "default", selected: false, indent: false },
@@ -80,6 +83,24 @@ type ButtonSize = NonNullable<VariantProps<typeof buttonVariants>["size"]>;
 type ButtonProps = Omit<ComponentProps<typeof BaseButton>, "className"> &
   VariantProps<typeof buttonVariants> & { className?: string };
 
+function resolveRippleTone(
+  variant: ButtonVariant = "default",
+  size: ButtonSize = "default",
+): RippleTone {
+  if (variant === "link" || variant === "timeline" || size === "tick") return "none";
+  if (variant === "default") return "solid";
+  if (
+    variant === "menu" ||
+    size === "row" ||
+    size === "row-sm" ||
+    size === "row-compact" ||
+    size === "menu-item"
+  ) {
+    return "subtle";
+  }
+  return "default";
+}
+
 export function Button({
   className,
   variant,
@@ -87,14 +108,34 @@ export function Button({
   selected,
   indent,
   type = "button",
+  onPointerDown,
+  onPointerUp,
+  onPointerLeave,
+  onPointerCancel,
+  onKeyDown,
+  onKeyUp,
+  onBlur,
   ...props
 }: ButtonProps) {
+  const rippleHandlers = withRippleHandlers(
+    resolveRippleTone(variant ?? "default", size ?? "default"),
+    {
+      onPointerDown,
+      onPointerUp,
+      onPointerLeave,
+      onPointerCancel,
+      onKeyDown,
+      onKeyUp,
+      onBlur,
+    },
+  );
   return (
     <BaseButton
       type={type}
       data-slot="button"
       className={cn(buttonVariants({ variant, size, selected, indent }), className)}
       {...props}
+      {...rippleHandlers}
     />
   );
 }

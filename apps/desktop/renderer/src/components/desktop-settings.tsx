@@ -42,7 +42,19 @@ export function DesktopSettings(props: Props) {
   useEffect(() => {
     if (props.active === false) return;
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape" && !event.defaultPrevented) props.onClose();
+      if (event.key !== "Escape" || event.defaultPrevented) return;
+      const target = event.target;
+      if (
+        target instanceof HTMLElement &&
+        (target.isContentEditable ||
+          target.tagName === "INPUT" ||
+          target.tagName === "TEXTAREA" ||
+          target.tagName === "SELECT")
+      ) {
+        target.blur();
+        return;
+      }
+      props.onClose();
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
@@ -55,7 +67,6 @@ export function DesktopSettings(props: Props) {
       className="contents"
     >
       <DesktopLayout
-        collapsed={false}
         inspectorOpen={props.inspectorOpen}
         sidebar={
           <>

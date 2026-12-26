@@ -28,8 +28,10 @@ export type DesktopShortcut =
   | "close-tab"
   | "reopen-tab"
   | "settings"
+  | "search"
   | "toggle-sidebar"
   | "toggle-inspector"
+  | "toggle-terminal"
   | "next-tab"
   | "previous-tab"
   | "focus-address"
@@ -89,27 +91,43 @@ export function browserAddress(input: string) {
 
 export function desktopShortcut(input: {
   key: string;
+  code?: string;
   meta?: boolean;
   control?: boolean;
   shift?: boolean;
   alt?: boolean;
+  /** On macOS, Ctrl+letter keys stay with the Cocoa text system instead of triggering Cmd shortcuts. */
+  mac?: boolean;
 }): DesktopShortcut | undefined {
   const key = input.key.toLowerCase();
+  if (
+    input.control &&
+    !input.meta &&
+    !input.alt &&
+    !input.shift &&
+    (key === "`" || input.code === "Backquote")
+  )
+    return "toggle-terminal";
   if (input.alt && key === "arrowleft" && !input.meta && !input.control && !input.shift)
     return "toggle-inspector";
   if (input.control && key === "tab" && !input.alt)
     return input.shift ? "previous-tab" : "next-tab";
-  if (!(input.meta || input.control) || input.alt) return;
+  const primary = input.mac
+    ? Boolean(input.meta && !input.control)
+    : Boolean(input.meta || input.control);
+  if (!primary || input.alt) return;
   if (/^[1-9]$/.test(key)) return { select: Number(key) - 1 };
   if (key === "t") return input.shift ? "reopen-tab" : "new-browser";
   if (input.shift) return;
+  if (input.mac && key === "j") return "toggle-terminal";
   return (
     {
       n: "new-chat",
+      k: "search",
       w: "close-tab",
       ",": "settings",
       b: "toggle-sidebar",
       l: "focus-address",
     } as const
-  )[key as "n" | "w" | "," | "b" | "l"];
+  )[key as "n" | "k" | "w" | "," | "b" | "l"];
 }

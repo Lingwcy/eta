@@ -5,6 +5,7 @@ export default {
   "desktopInspector.rightSidebar": "Right sidebar",
   "inspectorTabs.sidebarFeatures": "Sidebar features",
   "inspectorTabs.subagents": "Subagents",
+  "inspectorTabs.terminal": "Terminal",
   "githubPanel.githubListOptions": "GitHub list options",
   "githubPanel.browseRepository": "Browse repository",
   "githubPanel.chooseRemote": "Choose remote",

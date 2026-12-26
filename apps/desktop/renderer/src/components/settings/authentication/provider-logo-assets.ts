@@ -25,6 +25,7 @@ const files: Record<string, string> = {
   gemini: "gemini-color.svg",
   "github-copilot": "github.svg",
   google: "google-color.svg",
+  "google-ai-ultra": "google-color.svg",
   "google-vertex": "vertexai-color.svg",
   groq: "groq.svg",
   huggingface: "huggingface-color.svg",

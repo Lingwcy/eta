@@ -5,7 +5,7 @@ import { cn } from "@/lib/utils";
 import { useInspectorWidth } from "./use-inspector-width";
 import type { InspectorContent } from "./inspector-tabs";
 
-const defaults = { files: 560, diff: 800, github: 360, subagents: 320 } as const;
+const defaults = { files: 560, diff: 800, github: 360, subagents: 320, terminal: 340 } as const;
 
 const MinimumWidthContext = createContext<((width: number) => () => void) | null>(null);
 
@@ -54,7 +54,7 @@ export function DesktopInspector({
     defaultWidth,
     storageKey: `eta.inspector-width.${content}.v1`,
     // Include the inspector’s border and outer margin, not just its content slot.
-    minimumWidth: constraint?.content === content ? constraint.width + 4.5 : 0,
+    minimumWidth: constraint?.content === content ? constraint.width + 7 : 0,
   });
   useEffect(() => {
     if (resize.dragging) setAnimatingOpen(false);
@@ -92,6 +92,9 @@ export function DesktopInspector({
           "transition-[width] duration-(--eta-duration-panel) ease-(--eta-ease-out) motion-reduce:transition-none",
       )}
     >
+      {resize.dragging && (
+        <div aria-hidden="true" className="fixed inset-0 z-50 cursor-col-resize select-none" />
+      )}
       {open && (
         <div
           role="separator"
@@ -102,7 +105,7 @@ export function DesktopInspector({
           aria-valuemin={resize.min}
           aria-valuemax={resize.max}
           aria-valuenow={resize.width}
-          className="absolute inset-y-0 left-0 z-10 w-1.5 cursor-col-resize touch-none focus-visible:border-l focus-visible:border-sky-border-500 focus-visible:outline-none"
+          className="group/resize absolute inset-y-0 left-0 z-20 flex w-2.5 cursor-col-resize touch-none items-center justify-start focus-visible:outline-none"
           onPointerDown={(event) => {
             setAnimatingOpen(false);
             resize.onPointerDown(event);
@@ -115,12 +118,23 @@ export function DesktopInspector({
             setAnimatingOpen(false);
             resize.onKeyDown(event);
           }}
-        />
+        >
+          <span
+            aria-hidden="true"
+            className={cn(
+              "h-full w-[2px] transition-colors duration-(--eta-duration-fast) group-focus-visible/resize:bg-sky-border-500",
+              resize.dragging
+                ? "bg-focus/75"
+                : "bg-transparent group-hover/resize:bg-border-strong/80",
+            )}
+          />
+        </div>
       )}
       <div
         className={cn(
-          "mr-[3.5px] mb-[3.5px] flex min-h-0 min-w-0 flex-1 flex-col rounded-r-[14px] border-l border-border/70 bg-panel transition-[opacity,translate] duration-(--eta-duration-panel) ease-(--eta-ease-out) motion-reduce:duration-(--eta-duration-fast)",
+          "mr-1.5 mb-1.5 flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-r-xl border border-l-0 border-contrast/6 bg-surface-soft transition-[opacity,translate] duration-(--eta-duration-panel) ease-(--eta-ease-out) motion-reduce:duration-(--eta-duration-fast)",
           open ? "translate-x-0 opacity-100" : "motion-safe:translate-x-2 opacity-0",
+          resize.dragging && "pointer-events-none select-none",
         )}
       >
         <div className="flex min-h-0 min-w-0 flex-1 flex-col">

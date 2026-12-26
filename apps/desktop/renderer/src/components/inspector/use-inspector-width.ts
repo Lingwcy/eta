@@ -80,7 +80,14 @@ export function useInspectorWidth<T extends HTMLElement = HTMLElement>(
   const [draggingOwner, setDraggingOwner] = useState<Owner>();
   const drag = useRef<Drag | null>(null);
   const frame = useRef<number | null>(null);
-  const width = clamp(preferred ?? defaultWidth, bounds);
+  const width = clamp(
+    drag.current && drag.current.owner === owner ? drag.current.next : (preferred ?? defaultWidth),
+    bounds,
+  );
+  const applyLiveWidth = (target: Drag, next: number) => {
+    if (ref.current) ref.current.style.width = `${next}px`;
+    target.target.setAttribute("aria-valuenow", String(next));
+  };
   const update = (next: number | undefined, target = owner) => {
     if (admitted.current === target) preference.current = next;
     setPreferences((previous) => new Map(previous).set(target.storageKey, next));
@@ -95,7 +102,11 @@ export function useInspectorWidth<T extends HTMLElement = HTMLElement>(
     }
     const accept = commit && current.changed && current.owner === admitted.current;
     const next = accept ? current.next : current.preference;
-    if (current.owner === admitted.current) preference.current = next;
+    if (current.owner === admitted.current) {
+      preference.current = next;
+      const resolved = clamp(next ?? current.owner.defaultWidth, limits.current);
+      applyLiveWidth(current, resolved);
+    }
     if (mounted) {
       update(next, current.owner);
       setDraggingOwner(undefined);
@@ -117,7 +128,8 @@ export function useInspectorWidth<T extends HTMLElement = HTMLElement>(
       const rect = parent?.getBoundingClientRect();
       const available = rect?.width || window.innerWidth;
       const anchor = rect?.right ?? available;
-      const geometryChanged = previousAnchor !== undefined && previousAnchor !== anchor;
+      // Ignore subpixel Retina rounding fluctuations so fast drags never snap back mid-gesture.
+      const geometryChanged = previousAnchor !== undefined && Math.abs(previousAnchor - anchor) > 1;
       previousAnchor = anchor;
       setAvailable(available);
       // Width policy and left-edge changes do not move this right-anchored drag baseline.
@@ -175,8 +187,9 @@ export function useInspectorWidth<T extends HTMLElement = HTMLElement>(
     if (frame.current !== null) return;
     frame.current = requestAnimationFrame(() => {
       frame.current = null;
-      if (drag.current === current && current.owner === admitted.current)
-        update(current.next, current.owner);
+      if (drag.current === current && current.owner === admitted.current) {
+        applyLiveWidth(current, current.next);
+      }
     });
   };
   const onPointerUp = (event: PointerEvent<HTMLDivElement>) => {
