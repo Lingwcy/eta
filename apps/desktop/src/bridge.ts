@@ -16,6 +16,7 @@ import type {
   UpdateComputeAccountInput,
 } from "@eta/compute";
 import type { AppearanceSnapshot } from "./appearance.ts";
+import type { TerminalCommand, TerminalEvent, TerminalSessionInfo } from "./shared/terminal.ts";
 import type { DesktopScheduleSnapshot } from "./shared/schedules.ts";
 import type { ScheduleRequest, ScheduleOccurrence } from "@eta/core/shared/schedules";
 import type {
@@ -203,6 +204,11 @@ export interface DesktopBridge extends AgentBridge {
   revealStorage(target: StorageTarget): Promise<void>;
   browser(command: BrowserCommand): Promise<BrowserState | null>;
   subscribeBrowser(listener: (event: BrowserEvent) => void): () => void;
+  terminal(command: TerminalCommand): Promise<TerminalSessionInfo | null>;
+  terminalWrite(terminalId: string, data: string): void;
+  terminalResize(terminalId: string, cols: number, rows: number): void;
+  terminalAck(terminalId: string, chars: number): void;
+  subscribeTerminal(listener: (event: TerminalEvent) => void): () => void;
   library(): Promise<DesktopLibrary>;
   prepareImage(
     source: ImageSource,

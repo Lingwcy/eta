@@ -1283,6 +1283,10 @@ export function withBot(local: LocalDesktopApplication, bot: DesktopBot) {
       isCloudId(workspaceId)
         ? Promise.reject(new LocalizedError("errors:bot.cloudFilesCannotBeOpenedLocally"))
         : local.resolveWorkspaceFilePath(path, workspaceId),
+    resolveTerminalContext: (input: { threadId?: string; workspaceId?: string }) =>
+      isCloudId(input.threadId) || isCloudId(input.workspaceId)
+        ? Promise.resolve({ kind: "cloud" as const })
+        : local.resolveTerminalContext(input),
     subagent: (...args: Parameters<LocalDesktopApplication["subagent"]>) =>
       isCloudId(args[0])
         ? bot.command<Awaited<ReturnType<LocalDesktopApplication["subagent"]>>>(

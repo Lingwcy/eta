@@ -57,4 +57,9 @@ export default {
   "handlers.editorUnavailable": "所选编辑器不可用",
   "handlers.invalidExternalUrl": "仅支持打开 HTTP、HTTPS 和 mailto 链接",
   "workspaceFile.workspaceRequiredForRelativePath": "请先选择本地工作区后再打开相对路径文件",
+  "terminal.unavailable": "终端不可用",
+  "terminal.cloudUnsupported": "云端 Bot 工作区暂不支持内置终端",
+  "terminal.sshTargetRequired": "打开远程终端前请先选择 SSH 主机",
+  "terminal.startFailed": "无法启动终端会话",
+  "terminal.notFound": "找不到该终端会话",
 } as const;

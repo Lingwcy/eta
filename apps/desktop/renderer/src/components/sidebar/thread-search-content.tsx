@@ -3,7 +3,7 @@ import { useTranslation } from "react-i18next";
 import { t } from "@/i18n";
 import { ThreadContextMenu } from "../threads/thread-actions";
 import { useMemo, useState } from "react";
-import { Clock, FolderClosed, SquarePen, BookOpen } from "lucide-react";
+import { Clock, FolderClosed, SquarePen, BookOpen, SquareTerminal } from "lucide-react";
 import { DialogContent, DialogTitle } from "@/components/ui/dialog";
 import {
   Command,
@@ -41,6 +41,19 @@ export function ThreadSearchContent(props: SearchDialogProps & { onClose: () => 
   }));
   const actionSearch = query.trim().toLocaleLowerCase();
   const actions = [
+    ...(props.onToggleTerminal
+      ? [
+          {
+            id: "terminal",
+            label: t("navigation:threadSearchContent.toggleTerminal"),
+            kind: "action",
+            icon: SquareTerminal,
+            shortcut: "⌃`",
+            disabled: false,
+            run: props.onToggleTerminal,
+          },
+        ]
+      : []),
     ...(props.onSchedules
       ? [
           {

@@ -47,6 +47,7 @@ interface Props {
   onPlugins?: () => void;
   onSettings: (category?: string) => void;
   onSkills: () => void;
+  onToggleTerminal?: () => void;
 }
 
 export function DesktopSidebar(props: Props) {
@@ -292,6 +293,7 @@ export function DesktopSidebar(props: Props) {
         onNew={() => props.onNew()}
         onChoose={props.onChoose}
         onSkills={props.onSkills}
+        onToggleTerminal={props.onToggleTerminal}
         onSchedules={() => {
           setScheduleView(true);
           props.onExpand();

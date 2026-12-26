@@ -68,4 +68,9 @@ export default {
   "handlers.invalidExternalUrl": "Only HTTP, HTTPS, and mailto links can be opened",
   "workspaceFile.workspaceRequiredForRelativePath":
     "Select a local workspace to open relative file paths",
+  "terminal.unavailable": "Terminal is unavailable",
+  "terminal.cloudUnsupported": "Cloud Bot workspaces do not support embedded terminals",
+  "terminal.sshTargetRequired": "Select an SSH host before opening a remote terminal",
+  "terminal.startFailed": "Failed to start terminal session",
+  "terminal.notFound": "Terminal session not found",
 } as const;

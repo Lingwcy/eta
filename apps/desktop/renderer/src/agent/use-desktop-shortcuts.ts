@@ -15,6 +15,7 @@ export function useDesktopShortcuts(
   toggleSidebar: () => void,
   toggleInspector: () => void,
   openSearch: () => void,
+  toggleTerminal?: () => void,
 ) {
   const run = useCallback(
     (action: DesktopShortcut) => {
@@ -49,6 +50,9 @@ export function useDesktopShortcuts(
         case "toggle-inspector":
           toggleInspector();
           break;
+        case "toggle-terminal":
+          toggleTerminal?.();
+          break;
         case "next-tab":
           tabs.cycle(1);
           break;
@@ -69,13 +73,14 @@ export function useDesktopShortcuts(
         }
       }
     },
-    [tabs, toggleSidebar, toggleInspector, openSearch],
+    [tabs, toggleSidebar, toggleInspector, openSearch, toggleTerminal],
   );
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.defaultPrevented || event.isComposing) return;
       const action = desktopShortcut({
         key: event.key,
+        code: event.code,
         meta: event.metaKey,
         control: event.ctrlKey,
         shift: event.shiftKey,

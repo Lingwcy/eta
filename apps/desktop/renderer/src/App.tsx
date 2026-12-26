@@ -57,6 +57,10 @@ export function App() {
           inspectorAvailable={shell.inspectorAvailable}
           inspectorOpen={shell.inspectorOpen}
           onToggleInspector={shell.toggleInspector}
+          terminalOpen={
+            shell.terminal.open && shell.navigation.tabs.activeTab.kind === "conversation"
+          }
+          onToggleTerminal={shell.toggleTerminal}
           onOverlay={shell.setOverlay}
           onPreview={shell.browser.capture}
         />

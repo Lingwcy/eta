@@ -2,7 +2,8 @@ import { useSchedules } from "./use-schedules";
 import { projectRootWorkspace } from "@/desktop/selectors";
 import { useSubagents } from "./use-subagents";
 import { inspectedConversation, inspectedWorkspace, showScheduledTasks } from "./inspector";
-import { useCallback, useState, useEffect, useRef } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type { ConversationTab } from "./desktop-tabs";
 import { describeError, type Message } from "@/i18n/messages";
 import type { FileEditorOption } from "../../../src/shared/workspace-files.ts";
 import { useFileViewer } from "./use-file-viewer";
@@ -16,6 +17,7 @@ import { useTabPresentations } from "./use-tab-presentations";
 import { useBrowserPages } from "@/browser/use-browser-pages";
 import type { InspectorContent } from "@/components/inspector/inspector-tabs";
 import { useCodeDiff } from "./use-code-diff";
+import { useTerminal } from "./use-terminal";
 
 export function useDesktopShell() {
   const desktop = useDesktopLibrary();
@@ -158,11 +160,54 @@ export function useDesktopShell() {
   const toggleSidebar = useCallback(() => setCollapsed((value) => !value), []);
   const [searchOpen, setSearchOpen] = useState(false);
   const openSearch = useCallback(() => setSearchOpen(true), []);
+  const conversationTabs = useMemo(
+    () =>
+      navigation.state.tabs.filter((tab): tab is ConversationTab => tab.kind === "conversation"),
+    [navigation.state.tabs],
+  );
+  const activeTab =
+    navigation.tabs.activeTab ??
+    navigation.state.tabs.find((tab) => tab.id === navigation.state.activeId) ??
+    navigation.state.tabs[0];
+  const activeConversationTab = activeTab?.kind === "conversation" ? activeTab : undefined;
+  const terminal = useTerminal({
+    activeTab: activeConversationTab,
+    tabs: conversationTabs,
+    library: desktop.library,
+  });
+  const toggleTerminal = useCallback(() => {
+    const current =
+      navigation.tabs.activeTab ??
+      navigation.state.tabs.find((tab) => tab.id === navigation.state.activeId);
+    if (current?.kind === "conversation") {
+      terminal.toggleTerminal(current.id);
+      return;
+    }
+    const snapshot = navigation.tabs.getSnapshot?.() ?? navigation.state;
+    const existing = inspectedConversation(snapshot);
+    const targetTabId = existing ? existing.id : navigation.tabs.newConversation();
+    if (existing) navigation.tabs.select(existing.id);
+    terminal.openTerminal(targetTabId);
+  }, [navigation.tabs, navigation.state, terminal]);
+  const appendTerminalContextToDraft = useCallback(
+    (tabId: string, snippet: string) => {
+      const snapshot = navigation.tabs.getSnapshot?.() ?? navigation.state;
+      const tab = snapshot.tabs.find(
+        (entry): entry is ConversationTab => entry.id === tabId && entry.kind === "conversation",
+      );
+      if (!tab) return;
+      const existing = tab.draft.trimEnd();
+      const nextDraft = existing ? `${existing}\n\n${snippet}\n` : `${snippet}\n`;
+      navigation.tabs.updateConversation(tabId, { draft: nextDraft });
+    },
+    [navigation.tabs, navigation.state],
+  );
   const runShortcut = useDesktopShortcuts(
     navigation.tabs,
     toggleSidebar,
     toggleInspector,
     openSearch,
+    toggleTerminal,
   );
   const browser = useBrowserPages(navigation.tabs, navigation.state, runShortcut);
   const { items, savePreview, threadPreviews } = useTabPresentations(
@@ -238,6 +283,9 @@ export function useDesktopShell() {
     inspectorAvailable,
     inspectorOpen,
     toggleInspector,
+    terminal,
+    toggleTerminal,
+    appendTerminalContextToDraft,
     inspectorContent: activeInspectorContent,
     selectInspectorContent,
     editors,

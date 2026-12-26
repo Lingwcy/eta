@@ -15,6 +15,12 @@ import { releaseUrl } from "../platform/updater.ts";
 import type { Updater } from "../platform/updater.ts";
 import type { DesktopSettings } from "../../shared/settings.ts";
 import { decodeBrowserCommand } from "../browser/electron.ts";
+import { TerminalCommandSchema, type TerminalCommand } from "../../shared/terminal.ts";
+import {
+  clampTerminalCols,
+  clampTerminalRows,
+  type TerminalRegistry,
+} from "../terminal/registry.ts";
 import type { createDesktopWindows } from "../windows.ts";
 import { sessionId } from "./validation.ts";
 import { mainI18n, t } from "../i18n.ts";
@@ -36,6 +42,16 @@ const OpenFileTargetSchema = Schema.Struct({
 const decodeOpenFileTarget = Schema.decodeUnknownSync(OpenFileTargetSchema, {
   onExcessProperty: "error",
 });
+const decodeTerminalCommand = Schema.decodeUnknownSync(TerminalCommandSchema, {
+  onExcessProperty: "error",
+});
+const MAX_TERMINAL_ID_LENGTH = 256;
+const MAX_TERMINAL_WRITE_BYTES = 1024 * 1024;
+const MAX_TERMINAL_ACK_CHARS = 10_000_000;
+
+function isValidTerminalId(value: unknown): value is string {
+  return typeof value === "string" && value.length > 0 && value.length <= MAX_TERMINAL_ID_LENGTH;
+}
 
 async function chooseAndOpenWithApplication(file: string) {
   const result = await dialog.showOpenDialog({
@@ -59,12 +75,14 @@ export function registerDesktopIpc({
   windows,
   notifyLibrary,
   appearance,
+  terminals,
 }: {
   service: () => DesktopApplication;
   updater: () => Updater | undefined;
   windows: ReturnType<typeof createDesktopWindows>;
   notifyLibrary: () => void;
   appearance: ReturnType<typeof createAppearanceController>;
+  terminals: TerminalRegistry;
 }) {
   const openWindow = windows.open;
   ipcMain.handle("eta:appearance", () => commandReply(async () => appearance.snapshot()));
@@ -190,6 +208,47 @@ export function registerDesktopIpc({
       return browser.command(decodeBrowserCommand(raw));
     }),
   );
+  ipcMain.handle("terminal:command", (event, raw: unknown) =>
+    commandReply(async () => {
+      let command: TerminalCommand;
+      try {
+        command = decodeTerminalCommand(raw);
+      } catch {
+        throw new CoreError({ code: "InvalidInput", message: "请求参数无效" });
+      }
+      return terminals.command(event.sender, command);
+    }),
+  );
+  ipcMain.on("terminal:write", (event, rawId: unknown, rawData: unknown) => {
+    if (!isValidTerminalId(rawId) || typeof rawData !== "string" || rawData.length === 0) return;
+    if (Buffer.byteLength(rawData, "utf8") > MAX_TERMINAL_WRITE_BYTES) return;
+    terminals.write(event.sender.id, rawId, rawData);
+  });
+  ipcMain.on("terminal:resize", (event, rawId: unknown, rawCols: unknown, rawRows: unknown) => {
+    if (
+      !isValidTerminalId(rawId) ||
+      typeof rawCols !== "number" ||
+      !Number.isFinite(rawCols) ||
+      typeof rawRows !== "number" ||
+      !Number.isFinite(rawRows)
+    ) {
+      return;
+    }
+    terminals.resize(
+      event.sender.id,
+      rawId,
+      clampTerminalCols(rawCols),
+      clampTerminalRows(rawRows),
+    );
+  });
+  ipcMain.on("terminal:ack", (event, rawId: unknown, rawChars: unknown) => {
+    if (!isValidTerminalId(rawId) || typeof rawChars !== "number" || !Number.isFinite(rawChars)) {
+      return;
+    }
+    const chars = Math.trunc(rawChars);
+    if (chars <= 0) return;
+    terminals.ack(event.sender.id, rawId, Math.min(chars, MAX_TERMINAL_ACK_CHARS));
+  });
   // 用户选中一个已有文件夹后，会把这个路径注册为 Eta 项目，并返回项目对象
   ipcMain.handle("eta:choose-project", () =>
     commandReply(async () => {

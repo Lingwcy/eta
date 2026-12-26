@@ -12,4 +12,5 @@ export interface SearchDialogProps {
   onChoose: () => void;
   onSchedules?: () => void;
   onSkills: () => void;
+  onToggleTerminal?: () => void;
 }

@@ -14,6 +14,7 @@ import { DesktopCompute } from "@/components/compute/desktop-compute";
 import { DesktopPlugins } from "@/components/plugins/desktop-plugins";
 import { NavigationRail } from "@/components/sidebar/navigation-rail";
 import { ConversationPanel } from "./conversation-panel";
+import { TerminalDrawer } from "@/components/terminal/terminal-drawer";
 import { FileDiffActions } from "@/agent/file-diff-actions";
 import { Spinner } from "@/components/ui/spinner";
 import { cn } from "@/lib/utils";
@@ -164,55 +165,64 @@ function ConversationWorkspace({ shell }: { shell: DesktopShell }) {
             onPlugins={() => tabs.openPlugins()}
             onSettings={() => tabs.openSettings()}
             onSkills={() => tabs.openSettings("skills")}
+            onToggleTerminal={shell.toggleTerminal}
             onSelect={shell.selectThread}
           />
         }
       >
-        {state.tabs
-          .filter((tab) => tab.kind === "conversation")
-          .map((tab) => (
-            <section
-              key={tab.id}
-              id={`panel-${tab.id}`}
-              role="tabpanel"
-              aria-labelledby={`tab-${tab.id}`}
-              className={cn(
-                "relative isolate min-h-0 flex-1 flex-col",
-                active.id === tab.id ? "flex" : "hidden",
-              )}
-            >
-              <FileDiffActions
-                threadId={tab.threadId ?? undefined}
-                workspaceId={
-                  desktop.library?.threads.find((thread) => thread.id === tab.threadId)
-                    ?.workspaceId ??
-                  tab.workspaceId ??
-                  undefined
-                }
-                onOpen={
-                  active.id === tab.id && shell.diff.canOpenHistory ? shell.diff.open : undefined
-                }
+        <div className="flex min-h-0 flex-1 flex-col">
+          {state.tabs
+            .filter((tab) => tab.kind === "conversation")
+            .map((tab) => (
+              <section
+                key={tab.id}
+                id={`panel-${tab.id}`}
+                role="tabpanel"
+                aria-labelledby={`tab-${tab.id}`}
+                className={cn(
+                  "relative isolate min-h-0 flex-1 flex-col",
+                  active.id === tab.id ? "flex" : "hidden",
+                )}
               >
-                <ConversationMarkdownScope tab={tab} active={active.id === tab.id} shell={shell}>
-                  <ConversationPanel
-                    tab={tab}
-                    desktop={desktop}
-                    schedules={shell.schedules}
-                    navigation={navigation}
-                    active={active.id === tab.id}
-                    selectedSubagent={
-                      tab.threadId ? shell.selectedSubagents[tab.threadId] : undefined
-                    }
-                    onRoot={() => {
-                      if (tab.threadId) shell.selectSubagent(tab.threadId);
-                    }}
-                    version={version}
-                    onPreview={savePreview}
-                  />
-                </ConversationMarkdownScope>
-              </FileDiffActions>
-            </section>
-          ))}
+                <FileDiffActions
+                  threadId={tab.threadId ?? undefined}
+                  workspaceId={
+                    desktop.library?.threads.find((thread) => thread.id === tab.threadId)
+                      ?.workspaceId ??
+                    tab.workspaceId ??
+                    undefined
+                  }
+                  onOpen={
+                    active.id === tab.id && shell.diff.canOpenHistory ? shell.diff.open : undefined
+                  }
+                >
+                  <ConversationMarkdownScope tab={tab} active={active.id === tab.id} shell={shell}>
+                    <ConversationPanel
+                      tab={tab}
+                      desktop={desktop}
+                      schedules={shell.schedules}
+                      navigation={navigation}
+                      active={active.id === tab.id}
+                      selectedSubagent={
+                        tab.threadId ? shell.selectedSubagents[tab.threadId] : undefined
+                      }
+                      onRoot={() => {
+                        if (tab.threadId) shell.selectSubagent(tab.threadId);
+                      }}
+                      version={version}
+                      onPreview={savePreview}
+                    />
+                  </ConversationMarkdownScope>
+                </FileDiffActions>
+              </section>
+            ))}
+        </div>
+        <TerminalDrawer
+          terminal={shell.terminal}
+          activeTab={conversation}
+          workspaceActive={Boolean(conversation)}
+          onAddToChat={shell.appendTerminalContextToDraft}
+        />
       </DesktopLayout>
     </div>
   );

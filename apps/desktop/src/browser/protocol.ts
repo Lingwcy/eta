@@ -31,6 +31,7 @@ export type DesktopShortcut =
   | "search"
   | "toggle-sidebar"
   | "toggle-inspector"
+  | "toggle-terminal"
   | "next-tab"
   | "previous-tab"
   | "focus-address"
@@ -90,6 +91,7 @@ export function browserAddress(input: string) {
 
 export function desktopShortcut(input: {
   key: string;
+  code?: string;
   meta?: boolean;
   control?: boolean;
   shift?: boolean;
@@ -98,6 +100,14 @@ export function desktopShortcut(input: {
   mac?: boolean;
 }): DesktopShortcut | undefined {
   const key = input.key.toLowerCase();
+  if (
+    input.control &&
+    !input.meta &&
+    !input.alt &&
+    !input.shift &&
+    (key === "`" || input.code === "Backquote")
+  )
+    return "toggle-terminal";
   if (input.alt && key === "arrowleft" && !input.meta && !input.control && !input.shift)
     return "toggle-inspector";
   if (input.control && key === "tab" && !input.alt)
@@ -109,6 +119,7 @@ export function desktopShortcut(input: {
   if (/^[1-9]$/.test(key)) return { select: Number(key) - 1 };
   if (key === "t") return input.shift ? "reopen-tab" : "new-browser";
   if (input.shift) return;
+  if (input.mac && key === "j") return "toggle-terminal";
   return (
     {
       n: "new-chat",

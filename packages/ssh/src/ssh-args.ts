@@ -133,3 +133,87 @@ export function shellQuotePosix(value: string): string {
   if (value.length === 0) return "''";
   return `'${value.replaceAll("'", "'\"'\"'")}'`;
 }
+
+export function remotePathShellExpr(remotePath: string): string {
+  if (remotePath === "~" || remotePath === "~/") return '"$HOME"';
+  if (remotePath.startsWith("~/")) return `"$HOME"/${shellQuotePosix(remotePath.slice(2))}`;
+  return shellQuotePosix(remotePath);
+}
+
+export interface BuildInteractiveSshArgsOptions {
+  readonly controlMaster?: boolean;
+  readonly controlPersistSeconds?: number;
+  readonly controlPath?: string;
+  readonly connectTimeoutSeconds?: number;
+  readonly platform?: NodeJS.Platform;
+  readonly tempDir?: string;
+}
+
+/**
+ * Builds hardened OpenSSH argv arguments for an interactive PTY shell session.
+ * Never passes `-T` or `BatchMode=yes`, and reuses ControlMaster sockets established by
+ * `askpass.ts` (`ControlPersist=1800s`) when multiplexing is enabled.
+ */
+export function buildInteractiveSshArgs(
+  binding: SshBinding,
+  options?: BuildInteractiveSshArgsOptions,
+): string[] {
+  const valid = validateSshBinding(binding);
+  const args: string[] = [valid.remoteCwd ? "-tt" : "-t"];
+
+  if (valid.configFile) {
+    args.push("-F", valid.configFile);
+  }
+  if (valid.port !== undefined) {
+    args.push("-p", String(valid.port));
+  }
+  if (valid.identityFile) {
+    args.push("-i", valid.identityFile);
+  }
+  if (valid.proxyJump) {
+    args.push("-J", valid.proxyJump);
+  }
+  if (valid.user && !valid.target.includes("@")) {
+    args.push("-l", valid.user);
+  }
+
+  const connectTimeout = Math.max(1, Math.floor(options?.connectTimeoutSeconds ?? 15));
+  args.push(
+    "-o",
+    "BatchMode=no",
+    "-o",
+    "AddKeysToAgent=yes",
+    "-o",
+    `ConnectTimeout=${connectTimeout}`,
+    "-o",
+    "ServerAliveInterval=15",
+    "-o",
+    "ServerAliveCountMax=3",
+    "-o",
+    "StrictHostKeyChecking=accept-new",
+  );
+
+  if (options?.controlMaster !== false) {
+    const controlPath =
+      options?.controlPath ??
+      computeControlPath(valid, { platform: options?.platform, tempDir: options?.tempDir });
+    if (controlPath) {
+      const persistSeconds = Math.max(5, Math.floor(options?.controlPersistSeconds ?? 1800));
+      args.push(
+        "-o",
+        "ControlMaster=auto",
+        "-o",
+        `ControlPath=${controlPath}`,
+        "-o",
+        `ControlPersist=${persistSeconds}s`,
+      );
+    }
+  }
+
+  args.push("--", valid.target);
+  if (valid.remoteCwd) {
+    const remoteScript = `cd -- ${remotePathShellExpr(valid.remoteCwd)} 2>/dev/null; exec "\${SHELL:-/bin/sh}" -l`;
+    args.push(`sh -lc ${shellQuotePosix(remoteScript)}`);
+  }
+  return args;
+}

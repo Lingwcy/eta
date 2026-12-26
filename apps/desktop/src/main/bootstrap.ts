@@ -25,6 +25,7 @@ import type { CreateThreadConfiguration } from "@eta/core/agent/protocol";
 import { DesktopBot, withBot } from "./bot.ts";
 import type { SubagentCommand } from "@eta/core/shared/subagents";
 import { readFile, stat } from "node:fs/promises";
+import { homedir } from "node:os";
 import { resolve, basename } from "node:path";
 import type { ImageAttachment, ImageSource, ImageProcessor } from "@eta/core/images/types";
 import { randomUUID } from "node:crypto";
@@ -82,6 +83,7 @@ import type { DesktopComputer } from "./computer/capability.ts";
 import type { ComputerPermission, ComputerStatus } from "../shared/computer.ts";
 import type { WorkspaceFilePreviewInput } from "../shared/workspace-files.ts";
 import { readWorkspaceFilePreview, resolveWorkspaceFilePath } from "./platform/workspace-file.ts";
+import type { ResolvedTerminalContext } from "./terminal/registry.ts";
 
 async function createLocalDesktopApplication(
   root: string,
@@ -370,6 +372,24 @@ async function createLocalDesktopApplication(
         readWorkspaceFilePreview(input.path, await workspaceCwdFor(input.workspaceId)),
       resolveWorkspaceFilePath: async (path: string, workspaceId?: string) =>
         resolveWorkspaceFilePath(path, await workspaceCwdFor(workspaceId)),
+      resolveTerminalContext: async (input: {
+        threadId?: string;
+        workspaceId?: string;
+      }): Promise<ResolvedTerminalContext> => {
+        if (input.threadId) {
+          const thread = await run(threads.get(input.threadId));
+          if (thread.ssh) {
+            return { kind: "ssh", binding: thread.ssh };
+          }
+          const workspace = await run(workspaces.get(thread.workspaceId));
+          return { kind: "local", cwd: workspace.cwd };
+        }
+        if (input.workspaceId) {
+          const workspace = await run(workspaces.get(input.workspaceId));
+          return { kind: "local", cwd: workspace.cwd };
+        }
+        return { kind: "local", cwd: homedir() };
+      },
       moveThread: (id: string, projectId: string | null) => run(threads.move(id, projectId)),
       deleteThread: (id: string) => run(threads.remove(id)),
       renameThread: (id: string, title: string) => run(threads.rename(id, title)),

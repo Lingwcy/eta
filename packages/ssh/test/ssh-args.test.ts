@@ -1,8 +1,10 @@
 import { describe, expect, it } from "vite-plus/test";
 import {
+  buildInteractiveSshArgs,
   buildSshBaseArgs,
   computeControlPath,
   parseSshTargetInput,
+  remotePathShellExpr,
   SshValidationError,
   validateSshBinding,
 } from "../src/ssh-args.ts";
@@ -121,5 +123,111 @@ describe("ssh-args", () => {
     expect(Buffer.byteLength(path!, "utf8")).toBeLessThanOrEqual(96);
     expect(path!.startsWith("/tmp/eta-ssh-")).toBe(true);
     expect(computeControlPath({ target: "my-host" }, { platform: "win32" })).toBeUndefined();
+  });
+
+  it("builds interactive SSH args for a clean login shell without -T or BatchMode=yes", () => {
+    const binding = {
+      target: "prod",
+      host: "10.0.0.1",
+      user: "ubuntu",
+      port: 2222,
+      identityFile: "/keys/id_ed25519",
+      proxyJump: "bastion",
+      configFile: "/custom/ssh_config",
+    };
+    const expectedControlPath = computeControlPath(binding, {
+      platform: "darwin",
+      tempDir: "/tmp",
+    });
+    const args = buildInteractiveSshArgs(binding, { platform: "darwin", tempDir: "/tmp" });
+
+    expect(args[0]).toBe("-t");
+    expect(args).not.toContain("-T");
+    expect(args).not.toContain("-tt");
+    expect(args).not.toContain("BatchMode=yes");
+    expect(args).toContain("BatchMode=no");
+    expect(args).toContain("AddKeysToAgent=yes");
+    expect(args).toContain("ConnectTimeout=15");
+    expect(args).toContain("ServerAliveInterval=15");
+    expect(args).toContain("ServerAliveCountMax=3");
+    expect(args).toContain("StrictHostKeyChecking=accept-new");
+    expect(args).toContain("ControlMaster=auto");
+    expect(args).toContain(`ControlPath=${expectedControlPath}`);
+    expect(args).toContain("ControlPersist=1800s");
+    expect(args).toContain("-F");
+    expect(args).toContain("/custom/ssh_config");
+    expect(args).toContain("-p");
+    expect(args).toContain("2222");
+    expect(args).toContain("-i");
+    expect(args).toContain("/keys/id_ed25519");
+    expect(args).toContain("-J");
+    expect(args).toContain("bastion");
+    expect(args).toContain("-l");
+    expect(args).toContain("ubuntu");
+    expect(args.slice(-2)).toEqual(["--", "prod"]);
+  });
+
+  it("omits ControlMaster when disabled or on Windows and omits -l when target includes user", () => {
+    const disabled = buildInteractiveSshArgs(
+      { target: "ubuntu@10.0.0.1", user: "ubuntu" },
+      { controlMaster: false, platform: "linux", tempDir: "/tmp" },
+    );
+    expect(disabled).not.toContain("ControlMaster=auto");
+    expect(disabled).not.toContain("-l");
+    expect(disabled.slice(-2)).toEqual(["--", "ubuntu@10.0.0.1"]);
+
+    const win = buildInteractiveSshArgs(
+      { target: "ubuntu@10.0.0.1" },
+      { controlMaster: true, platform: "win32" },
+    );
+    expect(win).not.toContain("ControlMaster=auto");
+    expect(win[0]).toBe("-t");
+    expect(win.slice(-2)).toEqual(["--", "ubuntu@10.0.0.1"]);
+  });
+
+  it("uses -tt and safely quotes remoteCwd with tilde expansion when remoteCwd is set", () => {
+    const absArgs = buildInteractiveSshArgs(
+      { target: "prod", remoteCwd: "/srv/my app/it's; id" },
+      { platform: "linux", tempDir: "/tmp" },
+    );
+    expect(absArgs[0]).toBe("-tt");
+    expect(absArgs).not.toContain("-T");
+    expect(absArgs.slice(-3, -1)).toEqual(["--", "prod"]);
+    const remoteCmd = absArgs.at(-1)!;
+    expect(remoteCmd.startsWith("sh -lc '")).toBe(true);
+    expect(remoteCmd).toContain('exec "${SHELL:-/bin/sh}" -l');
+
+    const homeArgs = buildInteractiveSshArgs(
+      { target: "prod", remoteCwd: "~" },
+      { platform: "linux", tempDir: "/tmp" },
+    );
+    expect(homeArgs[0]).toBe("-tt");
+    expect(homeArgs.at(-1)).toBe(
+      `sh -lc 'cd -- "$HOME" 2>/dev/null; exec "\${SHELL:-/bin/sh}" -l'`,
+    );
+
+    const subHomeArgs = buildInteractiveSshArgs(
+      { target: "prod", remoteCwd: "~/projects/eta app" },
+      { platform: "linux", tempDir: "/tmp" },
+    );
+    expect(subHomeArgs[0]).toBe("-tt");
+    expect(subHomeArgs.at(-1)).toContain('cd -- "$HOME"/');
+    expect(subHomeArgs.at(-1)).toContain("projects/eta app");
+    expect(remotePathShellExpr("~/")).toBe('"$HOME"');
+  });
+
+  it("validates SSH bindings in buildInteractiveSshArgs to prevent option smuggling", () => {
+    expect(() => buildInteractiveSshArgs({ target: "-oProxyCommand=evil" })).toThrow(
+      SshValidationError,
+    );
+    expect(() => buildInteractiveSshArgs({ target: "prod", port: 70000 })).toThrow(
+      SshValidationError,
+    );
+    expect(() => buildInteractiveSshArgs({ target: "prod", remoteCwd: "/tmp\nid" })).toThrow(
+      SshValidationError,
+    );
+    expect(() => buildInteractiveSshArgs({ target: "prod", proxyJump: "-oEvil=1" })).toThrow(
+      SshValidationError,
+    );
   });
 });
