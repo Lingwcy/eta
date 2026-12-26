@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
   AlertTriangle,
@@ -13,7 +13,6 @@ import {
   Server,
   SquareTerminal,
   Terminal as TerminalIcon,
-  Trash2,
   X,
 } from "lucide-react";
 import type { SshBinding, SshDiscoverySnapshot } from "@eta/core/shared/ssh";
@@ -75,12 +74,22 @@ function SessionPill({
   readonly onSelect: () => void;
   readonly onClose: () => void;
 }) {
+  const pillRef = useRef<HTMLDivElement>(null);
   const ripple = withRippleHandlers("subtle", {});
   const isSsh = session.target.kind === "ssh" || session.info?.targetKind === "ssh";
+  const tooltip = session.info?.cwd ?? session.info?.sshTarget ?? session.targetLabel;
+
+  useEffect(() => {
+    if (selected && active) {
+      pillRef.current?.scrollIntoView?.({ inline: "nearest", block: "nearest" });
+    }
+  }, [selected, active]);
+
   return (
     <div
+      ref={pillRef}
       className={cn(
-        "group flex h-6 max-w-40 shrink-0 items-center rounded-md text-xs transition-colors duration-(--eta-duration-fast)",
+        "group flex h-6 max-w-36 shrink-0 items-center rounded-md text-xs transition-colors duration-(--eta-duration-fast)",
         selected
           ? "bg-contrast/[0.07] text-heading"
           : "text-subtle hover:bg-contrast/[0.045] hover:text-heading",
@@ -90,9 +99,12 @@ function SessionPill({
         type="button"
         role="tab"
         aria-selected={selected}
-        title={session.info?.cwd ?? session.info?.sshTarget ?? session.targetLabel}
+        title={tooltip}
         onClick={onSelect}
-        className="eta-press-motion relative flex h-full min-w-0 cursor-pointer items-center gap-1.5 rounded-l-md px-2 outline-none focus-visible:ring-2 focus-visible:ring-focus-ring-400"
+        className={cn(
+          "eta-press-motion relative flex h-full min-w-0 cursor-pointer items-center gap-1.5 rounded-md px-2 outline-none focus-visible:ring-2 focus-visible:ring-focus-ring-400",
+          selected && "pr-1",
+        )}
         {...ripple}
       >
         {session.status === "starting" ? (
@@ -121,10 +133,10 @@ function SessionPill({
         aria-label={t("terminal:drawer.closeSession", { title: session.title })}
         onClick={onClose}
         className={cn(
-          "mr-0.5 flex size-4 shrink-0 cursor-pointer items-center justify-center rounded-sm text-muted outline-none transition-opacity duration-(--eta-duration-fast) hover:bg-contrast/[0.08] hover:text-heading focus-visible:ring-2 focus-visible:ring-focus-ring-400",
+          "mr-0.5 size-4 shrink-0 cursor-pointer items-center justify-center rounded-sm text-muted outline-none transition-colors duration-(--eta-duration-fast) hover:bg-contrast/[0.08] hover:text-heading focus-visible:ring-2 focus-visible:ring-focus-ring-400",
           selected
-            ? "opacity-70 hover:opacity-100"
-            : "opacity-0 group-hover:opacity-75 focus:opacity-100",
+            ? "flex opacity-70 hover:opacity-100"
+            : "hidden group-hover:flex group-focus-within:flex opacity-75 hover:opacity-100",
         )}
       >
         <X size={11} aria-hidden="true" />
@@ -325,18 +337,7 @@ export function TerminalPanel({
   };
 
   const resolvedTarget = terminal.resolvedActiveTarget;
-  const contextIsSsh =
-    activeSession?.target.kind === "ssh" || activeSession?.info?.targetKind === "ssh";
-  const contextLabel = activeSession
-    ? contextIsSsh
-      ? t("terminal:drawer.sshPrefix", {
-          target: activeSession.info?.sshTarget ?? activeSession.targetLabel,
-        })
-      : activeSession.targetLabel
-    : resolvedTarget?.targetLabel;
-  const contextTooltip = activeSession?.info?.cwd ?? activeSession?.info?.sshTarget ?? contextLabel;
   const showFallbackWarning = Boolean(activeSession?.info?.fallbackHome);
-  const showRestart = activeSession?.status === "exited" || activeSession?.status === "error";
   const errorText = activeSession?.error
     ? (renderMessage(activeSession.error) ?? t("terminal:drawer.startFailed"))
     : t("terminal:drawer.startFailed");
@@ -350,7 +351,7 @@ export function TerminalPanel({
     <div
       id="terminal-panel"
       aria-label={t("terminal:drawer.regionLabel")}
-      className="flex min-h-0 flex-1 flex-col overflow-hidden"
+      className="flex min-h-0 flex-1 flex-col overflow-hidden border-t border-contrast/6 bg-surface"
     >
       {/* Shared Inspector 32px top toolbar: borderless session tabs + adjacent launcher */}
       <InspectorToolbar>
@@ -495,97 +496,34 @@ export function TerminalPanel({
         </div>
       </InspectorToolbar>
 
-      {/* Secondary context & actions bar — blends cleanly onto the terminal surface */}
-      {(contextLabel || activeSession) && (
-        <div className="flex h-8 shrink-0 items-center justify-between gap-2 border-b border-contrast/6 bg-surface px-3">
-          <div className="flex min-w-0 items-center gap-1.5 text-xs text-subtle">
-            <span className="flex shrink-0 items-center text-muted" aria-hidden="true">
-              {contextIsSsh ? (
-                <Server size={12} />
-              ) : activeSession?.isWorktree ? (
-                <GitBranch size={12} />
-              ) : activeSession?.target.kind === "local-home" ? (
-                <Home size={12} />
-              ) : (
-                <Folder size={12} />
-              )}
-            </span>
-            {contextLabel && (
-              <span className="truncate text-subtle" title={contextTooltip}>
-                {contextLabel}
-              </span>
-            )}
-            {showFallbackWarning && (
-              <span
-                role="status"
-                title={t("terminal:drawer.fallbackHomeWarning")}
-                className="inline-flex shrink-0 items-center gap-1 rounded-md bg-warning-tint-50 px-1.5 py-0.5 text-[11px] text-warning-text-600"
-              >
-                <AlertTriangle size={11} className="shrink-0" aria-hidden="true" />
-                <span className="hidden truncate min-[900px]:inline">
-                  {t("terminal:drawer.fallbackHomeWarning")}
-                </span>
-              </span>
-            )}
-            {activeSession?.status === "exited" && (
-              <span className="shrink-0 rounded-md bg-warning-tint-50 px-1.5 py-0.5 text-[11px] text-warning-text-600">
-                {exitStatusLabel(activeSession)}
-              </span>
-            )}
-            {activeSession?.status === "error" && (
-              <span className="shrink-0 rounded-md bg-danger-tint-50 px-1.5 py-0.5 text-[11px] text-danger-text-600">
-                {t("terminal:drawer.error")}
-              </span>
-            )}
-          </div>
-
-          <div className="flex shrink-0 items-center gap-0.5">
-            {hasSelection && activeSession && (
-              <Button variant="secondary" size="compact" onClick={handleAddToChat}>
-                <MessageSquarePlus size={13} aria-hidden="true" />
-                {t("terminal:drawer.addToChat")}
-              </Button>
-            )}
-            {showRestart && activeSession && (
-              <Button
-                variant="ghost-muted"
-                size="icon-tiny"
-                aria-label={t("terminal:drawer.restart")}
-                title={t("terminal:drawer.restart")}
-                onClick={() => terminal.restartSession(activeTabId, activeSession.id)}
-              >
-                <RotateCw size={13} aria-hidden="true" />
-              </Button>
-            )}
-            {activeSession && (
-              <>
-                <Button
-                  variant="ghost-muted"
-                  size="icon-tiny"
-                  selected={searchOpen}
-                  aria-label={t("terminal:drawer.search")}
-                  title={t("terminal:drawer.search")}
-                  aria-pressed={searchOpen}
-                  onClick={() => setSearchOpen((value) => !value)}
-                >
-                  <Search size={13} aria-hidden="true" />
-                </Button>
-                <Button
-                  variant="ghost-muted"
-                  size="icon-tiny"
-                  aria-label={t("terminal:drawer.clear")}
-                  title={t("terminal:drawer.clear")}
-                  onClick={() => terminal.clearSession(activeSession.id)}
-                >
-                  <Trash2 size={13} aria-hidden="true" />
-                </Button>
-              </>
-            )}
-          </div>
+      {/* Contextual status strips — only rendered on abnormal states (zero resting chrome) */}
+      {active && showFallbackWarning && (
+        <div
+          role="status"
+          className="flex shrink-0 items-center gap-1.5 border-b border-warning-border-200 bg-warning-tint-50 px-3 py-1 text-[11px] text-warning-text-600"
+        >
+          <AlertTriangle size={12} className="shrink-0" aria-hidden="true" />
+          <span className="truncate">{t("terminal:drawer.fallbackHomeWarning")}</span>
         </div>
       )}
 
-      {/* Inline error action strip */}
+      {active && activeSession && activeSession.status === "exited" && (
+        <div
+          role="status"
+          className="flex shrink-0 items-center justify-between gap-2 border-b border-warning-border-200 bg-warning-tint-50 px-3 py-1.5 text-xs text-warning-text-600"
+        >
+          <span className="truncate">{exitStatusLabel(activeSession)}</span>
+          <Button
+            variant="secondary"
+            size="compact"
+            onClick={() => terminal.restartSession(activeTabId, activeSession.id)}
+          >
+            <RotateCw size={12} aria-hidden="true" />
+            {t("terminal:drawer.restart")}
+          </Button>
+        </div>
+      )}
+
       {active && activeSession && activeSession.status === "error" && (
         <div
           role="alert"
@@ -605,7 +543,7 @@ export function TerminalPanel({
         </div>
       )}
 
-      {/* Full-height terminal canvas: all sessions stay mounted to preserve buffers */}
+      {/* Full-height terminal canvas: absolute-layered visibility avoids display:none reflow flash */}
       <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden bg-surface">
         {allSessions.map((session) => {
           const isActiveSession =
@@ -613,7 +551,14 @@ export function TerminalPanel({
           return (
             <div
               key={session.id}
-              className={cn("min-h-0 flex-1 flex-col", isActiveSession ? "flex" : "hidden")}
+              aria-hidden={!isActiveSession}
+              inert={!isActiveSession}
+              className={cn(
+                "absolute inset-0 flex flex-col",
+                isActiveSession
+                  ? "visible z-10 opacity-100"
+                  : "invisible pointer-events-none z-0 opacity-0",
+              )}
             >
               <TerminalView
                 terminalId={session.id}
@@ -631,10 +576,19 @@ export function TerminalPanel({
           );
         })}
 
+        {active && activeSession && hasSelection && (
+          <div className="absolute right-3 bottom-3 z-20">
+            <Button variant="secondary" size="compact" onClick={handleAddToChat}>
+              <MessageSquarePlus size={13} aria-hidden="true" />
+              {t("terminal:drawer.addToChat")}
+            </Button>
+          </div>
+        )}
+
         {active && noticeKind && (
           <div
             role="status"
-            className="flex min-h-0 flex-1 flex-col items-start justify-center gap-2.5 px-6 py-8 text-xs text-subtle"
+            className="relative z-10 flex min-h-0 flex-1 flex-col items-start justify-center gap-2.5 px-6 py-8 text-xs text-subtle"
           >
             <div className="flex size-9 items-center justify-center rounded-xl bg-surface-subtle text-subtle">
               <SquareTerminal size={18} aria-hidden="true" />
@@ -668,7 +622,7 @@ export function TerminalPanel({
         )}
 
         {active && !noticeKind && tabSessions.length === 0 && (
-          <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-2.5 px-6 py-8 text-center text-xs text-subtle">
+          <div className="relative z-10 flex min-h-0 flex-1 flex-col items-center justify-center gap-2.5 px-6 py-8 text-center text-xs text-subtle">
             <div className="flex size-9 items-center justify-center rounded-xl bg-surface-subtle text-subtle">
               <SquareTerminal size={18} aria-hidden="true" />
             </div>

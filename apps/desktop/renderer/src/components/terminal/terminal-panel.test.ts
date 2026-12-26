@@ -286,12 +286,15 @@ test("TerminalPanel shares InspectorTabs with Diff/Subagents, preserves sessions
     "From terminal (zsh):\n```terminal\nAssertionError: expected 1 to be 2\n```",
   );
 
-  // Emit exit on first session -> Exited badge & Restart appear; clicking Restart spawns replacement.
+  // Emit exit on first session -> Exited strip & Restart appear; clicking Restart spawns replacement.
   await act(async () => {
     emit({ type: "exit", terminalId: firstId, exitCode: 1 });
   });
   expect(container.textContent).toContain("Exited (1)");
-  const restartBtn = container.querySelector<HTMLButtonElement>('[aria-label="Restart terminal"]')!;
+  const restartBtn = [...container.querySelectorAll<HTMLButtonElement>("button")].find((btn) =>
+    btn.textContent?.includes("Restart terminal"),
+  )!;
+  expect(restartBtn).toBeDefined();
   await act(async () => restartBtn.click());
   const restartedId = controller.sessionsByTab.get(localTab.id)![0]!.id;
   expect(restartedId).not.toBe(firstId);

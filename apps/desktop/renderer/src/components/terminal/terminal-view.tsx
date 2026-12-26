@@ -6,7 +6,7 @@ import { WebLinksAddon } from "@xterm/addon-web-links";
 import { WebglAddon } from "@xterm/addon-webgl";
 import { Terminal, type IDisposable } from "@xterm/xterm";
 import { ChevronDown, ChevronUp, X } from "lucide-react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useResolvedTheme } from "@/appearance";
 import type { TerminalSessionStatus, TerminalStreamHub } from "@/agent/use-terminal";
@@ -18,6 +18,37 @@ const ACK_BATCH_THRESHOLD = 5_000;
 const ACK_IDLE_FLUSH_MS = 50;
 const PASTE_CHUNK_SIZE = 4_096;
 const WEBGL_ATLAS_RESET_PAGES = 32;
+const MAX_WARM_WEBGL_CONTEXTS = 6;
+
+interface WebglLease {
+  readonly id: string;
+  readonly isVisible: () => boolean;
+  readonly dispose: () => void;
+}
+
+// Keep a small LRU of warm WebGL contexts across mounted terminals so switching between
+// terminal tabs is instantaneous with zero DOM-to-WebGL swap flash, while staying well
+// below Chromium's per-renderer WebGL context cap.
+const warmWebglLeases = new Map<string, WebglLease>();
+
+function touchWebglLease(lease: WebglLease) {
+  warmWebglLeases.delete(lease.id);
+  warmWebglLeases.set(lease.id, lease);
+}
+
+function releaseWebglLease(id: string) {
+  warmWebglLeases.delete(id);
+}
+
+function evictWarmWebglIfNeeded(exceptId: string) {
+  if (warmWebglLeases.size < MAX_WARM_WEBGL_CONTEXTS) return;
+  for (const [id, lease] of warmWebglLeases) {
+    if (id === exceptId || lease.isVisible()) continue;
+    warmWebglLeases.delete(id);
+    lease.dispose();
+    if (warmWebglLeases.size < MAX_WARM_WEBGL_CONTEXTS) return;
+  }
+}
 
 const MAC_APP_SHORTCUT_KEYS = new Set([
   "k",
@@ -282,6 +313,7 @@ export function TerminalView({
   const webglDisposablesRef = useRef<IDisposable[]>([]);
   // Per-instance WebGL context-loss fallback — never a global latch across terminals.
   const webglDisabledForInstanceRef = useRef(false);
+  const lastFitSizeRef = useRef<{ width: number; height: number }>({ width: 0, height: 0 });
 
   const visibleRef = useRef(visible);
   visibleRef.current = visible;
@@ -306,6 +338,7 @@ export function TerminalView({
   });
 
   const disposeWebgl = useCallback(() => {
+    releaseWebglLease(terminalId);
     for (const disposable of webglDisposablesRef.current.splice(0)) {
       try {
         disposable.dispose();
@@ -322,7 +355,7 @@ export function TerminalView({
         // Ignore disposal errors from a lost WebGL context.
       }
     }
-  }, []);
+  }, [terminalId]);
 
   useEffect(() => {
     const media = window.matchMedia?.("(prefers-reduced-motion: reduce)");
@@ -490,9 +523,12 @@ export function TerminalView({
 
       const safeFit = () => {
         if (disposed || !visibleRef.current) return;
-        if (host.clientWidth <= 0 || host.clientHeight <= 0) return;
+        const width = host.clientWidth;
+        const height = host.clientHeight;
+        if (width <= 0 || height <= 0) return;
         try {
           fitAddon.fit();
+          lastFitSizeRef.current = { width, height };
           hasInitialFit = true;
         } catch {
           // Ignore layout race in headless/non-canvas environments.
@@ -620,18 +656,23 @@ export function TerminalView({
     );
   }, [visible, focused, reducedMotion, status]);
 
-  // Fit, refresh, and focus whenever the terminal becomes visible again.
-  useEffect(() => {
+  // Fit synchronously before paint only if dimensions changed while hidden, then focus.
+  useLayoutEffect(() => {
     if (!visible) return;
-    const frame = requestAnimationFrame(() => {
-      const host = hostRef.current;
-      const fitAddon = fitAddonRef.current;
-      const term = termRef.current;
-      if (!host || !fitAddon || !term) return;
-      if (host.clientWidth > 0 && host.clientHeight > 0) {
+    const host = hostRef.current;
+    const fitAddon = fitAddonRef.current;
+    const term = termRef.current;
+    if (host && fitAddon && term) {
+      const width = host.clientWidth;
+      const height = host.clientHeight;
+      if (
+        width > 0 &&
+        height > 0 &&
+        (width !== lastFitSizeRef.current.width || height !== lastFitSizeRef.current.height)
+      ) {
         try {
           fitAddon.fit();
-          if (term.rows > 0) term.refresh(0, term.rows - 1);
+          lastFitSizeRef.current = { width, height };
         } catch {
           // Ignore layout errors during transition.
         }
@@ -643,8 +684,7 @@ export function TerminalView({
           // Ignore focus errors in headless environments.
         }
       }
-    });
-    return () => cancelAnimationFrame(frame);
+    }
   }, [visible]);
 
   // Re-sync measured dimensions once the backend PTY transitions to running.
@@ -657,6 +697,7 @@ export function TerminalView({
     if (visible && host && fitAddon && host.clientWidth > 0 && host.clientHeight > 0) {
       try {
         fitAddon.fit();
+        lastFitSizeRef.current = { width: host.clientWidth, height: host.clientHeight };
       } catch {
         // Ignore layout errors in headless environments.
       }
@@ -664,67 +705,72 @@ export function TerminalView({
     window.eta?.terminalResize?.(terminalId, clampCols(term.cols), clampRows(term.rows));
   }, [status, terminalId, visible]);
 
-  // Lazy WebGL lifecycle: mount via rAF when active, dispose immediately when hidden or skipped.
-  const renderActive = visible && !contentSkipped;
-  useEffect(() => {
-    if (!renderActive) {
+  // Warm LRU WebGL lifecycle: mount before paint when active, keep warm while switching tabs
+  // to avoid DOM-to-WebGL flash, and release when offscreen (contentSkipped) or evicted.
+  useLayoutEffect(() => {
+    if (contentSkipped) {
       disposeWebgl();
       return;
     }
-    if (webglDisabledForInstanceRef.current || webglAddonRef.current) return;
+    if (!visible) return;
+    if (webglDisabledForInstanceRef.current) return;
 
-    let cancelled = false;
-    const frame = requestAnimationFrame(() => {
-      if (cancelled || webglDisabledForInstanceRef.current || webglAddonRef.current) return;
-      const term = termRef.current;
-      const host = hostRef.current;
-      if (!term || !host || host.clientWidth <= 0 || host.clientHeight <= 0) return;
-
-      try {
-        const addon = new WebglAddon();
-        let atlasPages = 0;
-        const atlasDisposable = addon.onAddTextureAtlasCanvas(() => {
-          atlasPages += 1;
-          if (atlasPages >= WEBGL_ATLAS_RESET_PAGES) {
-            atlasPages = 0;
-            queueMicrotask(() => {
-              if (webglAddonRef.current === addon) {
-                try {
-                  addon.clearTextureAtlas();
-                } catch {
-                  // Ignore if disposed before microtask runs.
-                }
-              }
-            });
-          }
-        });
-        const contextLossDisposable = addon.onContextLoss(() => {
-          webglDisabledForInstanceRef.current = true;
-          disposeWebgl();
-          const active = termRef.current;
-          if (active && active.rows > 0) {
-            try {
-              active.refresh(0, active.rows - 1);
-            } catch {
-              // Ignore if terminal was disposed.
-            }
-          }
-        });
-        term.loadAddon(addon);
-        webglAddonRef.current = addon;
-        webglDisposablesRef.current = [atlasDisposable, contextLossDisposable];
-      } catch {
-        // Fall back to DOM renderer for this terminal instance only.
-        webglDisabledForInstanceRef.current = true;
-      }
-    });
-
-    return () => {
-      cancelled = true;
-      cancelAnimationFrame(frame);
-      disposeWebgl();
+    const lease: WebglLease = {
+      id: terminalId,
+      isVisible: () => visibleRef.current,
+      dispose: disposeWebgl,
     };
-  }, [renderActive, disposeWebgl]);
+
+    if (webglAddonRef.current) {
+      touchWebglLease(lease);
+      return;
+    }
+
+    const term = termRef.current;
+    const host = hostRef.current;
+    if (!term || !host || host.clientWidth <= 0 || host.clientHeight <= 0) return;
+
+    evictWarmWebglIfNeeded(terminalId);
+
+    try {
+      const addon = new WebglAddon();
+      let atlasPages = 0;
+      const atlasDisposable = addon.onAddTextureAtlasCanvas(() => {
+        atlasPages += 1;
+        if (atlasPages >= WEBGL_ATLAS_RESET_PAGES) {
+          atlasPages = 0;
+          queueMicrotask(() => {
+            if (webglAddonRef.current === addon) {
+              try {
+                addon.clearTextureAtlas();
+              } catch {
+                // Ignore if disposed before microtask runs.
+              }
+            }
+          });
+        }
+      });
+      const contextLossDisposable = addon.onContextLoss(() => {
+        webglDisabledForInstanceRef.current = true;
+        disposeWebgl();
+        const active = termRef.current;
+        if (active && active.rows > 0) {
+          try {
+            active.refresh(0, active.rows - 1);
+          } catch {
+            // Ignore if terminal was disposed.
+          }
+        }
+      });
+      term.loadAddon(addon);
+      webglAddonRef.current = addon;
+      webglDisposablesRef.current = [atlasDisposable, contextLossDisposable];
+      touchWebglLease(lease);
+    } catch {
+      // Fall back to DOM renderer for this terminal instance only.
+      webglDisabledForInstanceRef.current = true;
+    }
+  }, [visible, contentSkipped, terminalId, disposeWebgl]);
 
   // Focus inline search bar when opened; clear decorations when closed.
   useEffect(() => {
