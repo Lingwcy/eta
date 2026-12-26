@@ -1,9 +1,11 @@
 import { parseInitialAppearance } from "./preload-appearance.ts";
 import type { AppearanceSnapshot } from "./appearance.ts";
 import { contextBridge, ipcRenderer, webUtils } from "electron";
-import type { AgentEvent, DesktopBridge } from "./bridge.ts";
+import type { DesktopBridge } from "./bridge.ts";
 import type { CommandReply, UpdateState } from "./bridge.ts";
-import type { OperationAdmission } from "@eta/core/agent/protocol";
+import type { OperationAdmission, SnapshotResponse } from "@eta/core/agent/protocol";
+import { applyIpcSnapshotDelta } from "./ipc-snapshot-delta.ts";
+import type { AgentIpcEvent } from "./ipc-snapshot-delta.ts";
 import { unwrapReply } from "./command-reply.ts";
 import type { BrowserEvent } from "./browser/protocol.ts";
 import type { TerminalEvent } from "./shared/terminal.ts";
@@ -286,16 +288,40 @@ const bridge: DesktopBridge = {
   },
   subscribe(sessionId, listener, path) {
     const subscriptionId = globalThis.crypto.randomUUID();
+    let currentSnapshot: SnapshotResponse | undefined;
+    let currentRevision = 0;
     const onEvent = (
       _event: Electron.IpcRendererEvent,
-      message: { sessionId: string; subscriptionId: string; event: AgentEvent },
+      message: { sessionId: string; subscriptionId: string; event: AgentIpcEvent },
     ) => {
-      if (message.sessionId === sessionId && message.subscriptionId === subscriptionId)
+      if (message.sessionId !== sessionId || message.subscriptionId !== subscriptionId) return;
+      if (message.event.type === "snapshot") {
+        currentSnapshot = message.event.value;
+        currentRevision = 0;
         listener(message.event);
+        return;
+      }
+      if (message.event.type === "snapshot-delta") {
+        const applied = applyIpcSnapshotDelta(
+          currentSnapshot,
+          currentRevision,
+          message.event.value,
+        );
+        if (!applied) {
+          listener({ type: "error", message: "Snapshot delta sequence is out of sync." });
+          return;
+        }
+        currentSnapshot = applied.value;
+        currentRevision = applied.revision;
+        listener({ type: "snapshot", value: applied.value });
+        return;
+      }
+      listener(message.event);
     };
     ipcRenderer.on("agent:event", onEvent);
     ipcRenderer.send("agent:watch", sessionId, subscriptionId, path);
     return () => {
+      currentSnapshot = undefined;
       ipcRenderer.removeListener("agent:event", onEvent);
       ipcRenderer.send("agent:unwatch", subscriptionId);
     };

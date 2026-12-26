@@ -375,3 +375,92 @@ test("composer context and attachment bridge methods invoke expected IPC channel
   });
   expect(bridge.getPathForFile!(fakeFile)).toBeNull();
 });
+
+test("subscribe reconstructs snapshot-delta IPC events into full snapshot events and rejects sequence gaps", () => {
+  const received: AgentEvent[] = [];
+  const off = bridge.subscribe("thread-delta", (event) => received.push(event));
+  const subscriptionId = transport.send.mock.calls.at(-1)![2];
+  const emit = (event: unknown) => {
+    for (const listener of transport.events)
+      listener({}, { sessionId: "thread-delta", subscriptionId, event });
+  };
+
+  const entry1 = {
+    id: "1:0",
+    type: "message" as const,
+    message: { role: "user" as const, content: "hello", timestamp: 1 },
+  };
+  const entry2 = {
+    id: "2:0",
+    type: "message" as const,
+    message: {
+      role: "assistant" as const,
+      content: [{ type: "text" as const, text: "world" }],
+      timestamp: 2,
+    },
+  };
+  const baseSnapshot = {
+    contextTokens: 12,
+    snapshot: {
+      ...opened.snapshot,
+      transcript: [entry1],
+    },
+  };
+
+  emit({ type: "snapshot", value: baseSnapshot });
+  emit({
+    type: "snapshot-delta",
+    value: {
+      version: 1,
+      base: 0,
+      revision: 1,
+      contextTokens: 24,
+      snapshot: {
+        ...opened.snapshot,
+        faulted: true,
+      },
+      transcript: {
+        prefix: 1,
+        suffix: 0,
+        insert: [entry2],
+      },
+    },
+  });
+
+  expect(received).toHaveLength(2);
+  expect(received[0]).toEqual({ type: "snapshot", value: baseSnapshot });
+  expect(received[1]).toEqual({
+    type: "snapshot",
+    value: {
+      contextTokens: 24,
+      snapshot: {
+        ...opened.snapshot,
+        faulted: true,
+        transcript: [entry1, entry2],
+      },
+    },
+  });
+  // Unchanged prefix entry keeps object identity across delta reconstruction.
+  if (received[1]?.type === "snapshot") {
+    expect(received[1].value.snapshot.transcript[0]).toBe(entry1);
+  }
+
+  // Out-of-sequence delta reports an error instead of corrupting transcript state.
+  emit({
+    type: "snapshot-delta",
+    value: {
+      version: 1,
+      base: 99,
+      revision: 100,
+      contextTokens: 30,
+      snapshot: opened.snapshot,
+      transcript: { prefix: 0, suffix: 0, insert: [] },
+    },
+  });
+  expect(received[2]).toEqual({
+    type: "error",
+    message: "Snapshot delta sequence is out of sync.",
+  });
+
+  off();
+});

@@ -39,6 +39,7 @@ interface RawEtaPluginManifest {
   readonly tags?: readonly string[];
   readonly entry?: string;
   readonly skills?: readonly string[];
+  readonly deferred?: boolean;
   readonly samplePrompt?: string;
   readonly samplePromptZh?: string;
   readonly tools?: readonly DesktopPluginToolInfo[];
@@ -64,6 +65,7 @@ interface RegisteredPluginTool {
   readonly label?: string;
   readonly description: string;
   readonly parameters: Record<string, unknown>;
+  readonly deferred?: boolean;
   readonly execute: (
     toolCallId: string,
     params: Record<string, unknown>,
@@ -93,6 +95,7 @@ interface DiscoveredPlugin {
   readonly readme?: string;
   readonly readmeZh?: string;
   readonly declaredTools: readonly DesktopPluginToolInfo[];
+  readonly deferred: boolean;
   readonly rootDir: string;
   readonly removablePackage: boolean;
   readonly entryPath: string;
@@ -617,6 +620,7 @@ export class DesktopPluginManager {
           readme: readOptionalMarkdown(join(pluginDir, "README.md")),
           readmeZh: readOptionalMarkdown(join(pluginDir, "README.zh-CN.md")),
           declaredTools,
+          deferred: meta?.deferred === true,
           rootDir: pluginDir,
           removablePackage: resolve(rootDir) === resolve(this.userPluginsRoot),
           entryPath,
@@ -698,11 +702,13 @@ export class DesktopPluginManager {
             }
           : undefined;
 
-      const etaTools: ToolRegistration[] = collected.map((tool) =>
-        defineTool({
+      const etaTools: ToolRegistration[] = collected.map((tool) => {
+        const deferred = tool.deferred ?? plugin.deferred;
+        return defineTool({
           name: tool.name,
           description: tool.description,
           parameters: tool.parameters,
+          ...(deferred ? { deferred: true } : {}),
           structuredOutputSchema: { type: "object", additionalProperties: true },
           replay: "unsafe",
           executionMode: "sequential",
@@ -722,8 +728,8 @@ export class DesktopPluginManager {
               };
             }
           },
-        }),
-      );
+        });
+      });
 
       const skills = collectSkillMarkdown(plugin.skillDirs);
       const extSections = skills.body

@@ -344,4 +344,51 @@ export function dispose() {
     const log = (await readFile(markerPath, "utf8")).trim().split("\n");
     expect(log).toEqual(["returned", "exported", "returned", "exported", "returned", "exported"]);
   });
+
+  test("propagates plugin-level and per-tool deferred flags to registered tools", async () => {
+    const dataRoot = await makeTempDir();
+    const fakeRoot = await makeTempDir("eta-deferred-root-");
+    const extDir = join(fakeRoot, "extensions");
+    await mkdir(extDir, { recursive: true });
+    const pluginDir = join(extDir, "deferred-pack");
+    await mkdir(join(pluginDir, "src"), { recursive: true });
+    await writeFile(
+      join(pluginDir, "src", "plugin.mjs"),
+      `export default function register(api) {
+  api.registerTool({
+    name: "pack_default_deferred",
+    description: "Inherits plugin-level deferred",
+    parameters: { type: "object", properties: {} },
+    async execute() { return { content: [{ type: "text", text: "ok" }] }; },
+  });
+  api.registerTool({
+    name: "pack_eager_override",
+    description: "Explicitly overrides deferred to false",
+    parameters: { type: "object", properties: {} },
+    deferred: false,
+    async execute() { return { content: [{ type: "text", text: "ok" }] }; },
+  });
+}
+`,
+    );
+    await writeFile(
+      join(pluginDir, "package.json"),
+      JSON.stringify({
+        name: "deferred-pack",
+        version: "0.1.0",
+        etaPlugin: {
+          id: "deferred-pack",
+          entry: "./src/plugin.mjs",
+          deferred: true,
+        },
+      }),
+    );
+
+    const manager = new DesktopPluginManager({ root: fakeRoot, dataRoot });
+    await manager.setEnabled("deferred-pack", true);
+    const active = await manager.activeExtensions();
+    const tools = active[0]?.tools ?? [];
+    expect(tools.find((t) => t.name === "pack_default_deferred")?.deferred).toBe(true);
+    expect(tools.find((t) => t.name === "pack_eager_override")?.deferred).toBeUndefined();
+  });
 });

@@ -44,6 +44,10 @@ export interface CoreEnvironment {
   readonly worktreeRoot?: string;
   /** Host-managed persistent chat directories, outside protected application data. */
   readonly temporaryWorkspacesRoot?: string;
+  /** Soft cap on open idle thread runtimes before least-recently-used idle runtimes are evicted. */
+  readonly maxOpenRuntimes?: number;
+  /** Minimum idle duration in milliseconds before an unsubscribed idle runtime may be evicted. */
+  readonly idleEvictMs?: number;
   readonly extensions: (
     ref: EtaSessionMetadata,
     models: Models,
@@ -72,6 +76,10 @@ export class CoreEnvironmentService extends Context.Service<
       ...(options.temporaryWorkspacesRoot
         ? { temporaryWorkspacesRoot: options.temporaryWorkspacesRoot }
         : {}),
+      ...(options.maxOpenRuntimes !== undefined
+        ? { maxOpenRuntimes: options.maxOpenRuntimes }
+        : {}),
+      ...(options.idleEvictMs !== undefined ? { idleEvictMs: options.idleEvictMs } : {}),
       executionEnvironment:
         options.executionEnvironment ??
         ((_cwd, policy) =>

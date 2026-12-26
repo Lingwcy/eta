@@ -1,26 +1,221 @@
-import { LocalizedError } from "../../shared/i18n/messages.ts";
+import type { SnapshotResponse } from "@eta/core/agent/protocol";
 import { ipcMain } from "electron";
-import type { AgentEvent } from "../../bridge.ts";
+import type { WebContents } from "electron";
+import { encodeIpcSnapshotDelta } from "../../ipc-snapshot-delta.ts";
+import type { AgentIpcEvent, IpcSnapshotDelta } from "../../ipc-snapshot-delta.ts";
+import { LocalizedError } from "../../shared/i18n/messages.ts";
 import type { DesktopApplication } from "../bootstrap.ts";
 import { sessionId } from "./validation.ts";
 
-export function createAgentSubscriptions(service: () => Pick<DesktopApplication, "subscribe">) {
-  type Watch = { token: symbol; unsubscribe?: () => void };
-  /**
-   * 按窗口维护活跃会话订阅的二级账本：
-   * Map<contentsId (窗口 ID), Map<subscriptionId (订阅 UUID), Watch (订阅实例)>>
-   * 外层key按窗口划分：窗口销毁时，可通过 contents.id 批量注销其关联的所有监听，避免内存泄漏。
-   * 内层key按 subscriptionId 区分：同一窗口内不同组件、Tab 或后台活动监听器可独立订阅与退订。
-   */
-  const watchers = new Map<number, Map<string, Watch>>();
+function streamKey(id: string, path: string | undefined): string {
+  return path === undefined ? `root:${id}` : `child:${id}\0${path}`;
+}
 
-  function stopWatching(contentsId: number, id: string) {
-    const sessions = watchers.get(contentsId);
-    const watch = sessions?.get(id);
-    if (!watch) return;
-    sessions?.delete(id);
-    watch.unsubscribe?.();
-    if (sessions?.size === 0) watchers.delete(contentsId);
+export function createAgentSubscriptions(service: () => Pick<DesktopApplication, "subscribe">) {
+  interface Subscriber {
+    readonly token: symbol;
+    readonly subscriptionId: string;
+    readonly stream: Stream;
+    revision?: number;
+    lastTranscript?: SnapshotResponse["snapshot"]["transcript"];
+  }
+
+  interface Stream {
+    readonly token: symbol;
+    readonly key: string;
+    readonly contentsId: number;
+    readonly contents: WebContents;
+    readonly sessionId: string;
+    readonly path: string | undefined;
+    readonly subscribers: Map<string, Subscriber>;
+    unsubscribe?: () => void;
+    lastSnapshot?: SnapshotResponse;
+    closed: boolean;
+  }
+
+  interface WindowState {
+    /** Per-subscriptionId ledger so renderer components can watch/unwatch independently. */
+    readonly subscribers: Map<string, Subscriber>;
+    /** Coalesced upstream streams keyed by (sessionId, path) within one window. */
+    readonly streams: Map<string, Stream>;
+  }
+
+  const windows = new Map<number, WindowState>();
+
+  function getWindow(contentsId: number): WindowState {
+    let state = windows.get(contentsId);
+    if (!state) {
+      state = { subscribers: new Map(), streams: new Map() };
+      windows.set(contentsId, state);
+    }
+    return state;
+  }
+
+  function cleanupWindowIfEmpty(contentsId: number) {
+    const state = windows.get(contentsId);
+    if (state && state.subscribers.size === 0 && state.streams.size === 0) {
+      windows.delete(contentsId);
+    }
+  }
+
+  function sendToSubscriber(subscriber: Subscriber, agentEvent: AgentIpcEvent) {
+    const { stream } = subscriber;
+    const state = windows.get(stream.contentsId);
+    if (
+      stream.closed ||
+      stream.contents.isDestroyed() ||
+      state?.subscribers.get(subscriber.subscriptionId)?.token !== subscriber.token
+    ) {
+      return;
+    }
+    stream.contents.send("agent:event", {
+      sessionId: stream.sessionId,
+      subscriptionId: subscriber.subscriptionId,
+      event: agentEvent,
+    });
+  }
+
+  function deliverSnapshot(
+    subscriber: Subscriber,
+    value: SnapshotResponse,
+    sharedDelta?: {
+      readonly previousTranscript: SnapshotResponse["snapshot"]["transcript"];
+      readonly delta: IpcSnapshotDelta;
+    },
+  ) {
+    if (subscriber.revision === undefined || subscriber.lastTranscript === undefined) {
+      subscriber.revision = 0;
+      subscriber.lastTranscript = value.snapshot.transcript;
+      sendToSubscriber(subscriber, { type: "snapshot", value });
+      return;
+    }
+    const base = subscriber.revision;
+    const delta =
+      sharedDelta && sharedDelta.previousTranscript === subscriber.lastTranscript
+        ? { ...sharedDelta.delta, base, revision: base + 1 }
+        : encodeIpcSnapshotDelta(subscriber.lastTranscript, base, value);
+    subscriber.revision = delta.revision;
+    subscriber.lastTranscript = value.snapshot.transcript;
+    sendToSubscriber(subscriber, { type: "snapshot-delta", value: delta });
+  }
+
+  function closeStream(stream: Stream) {
+    if (stream.closed) return;
+    stream.closed = true;
+    stream.lastSnapshot = undefined;
+    const state = windows.get(stream.contentsId);
+    if (state?.streams.get(stream.key)?.token === stream.token) {
+      state.streams.delete(stream.key);
+    }
+    for (const subscriber of stream.subscribers.values()) {
+      stream.subscribers.delete(subscriber.subscriptionId);
+      if (state?.subscribers.get(subscriber.subscriptionId)?.token === subscriber.token) {
+        state.subscribers.delete(subscriber.subscriptionId);
+      }
+    }
+    const unsubscribe = stream.unsubscribe;
+    stream.unsubscribe = undefined;
+    unsubscribe?.();
+    cleanupWindowIfEmpty(stream.contentsId);
+  }
+
+  function stopWatching(contentsId: number, subscriptionId: string) {
+    const state = windows.get(contentsId);
+    const subscriber = state?.subscribers.get(subscriptionId);
+    if (!subscriber || !state) return;
+    state.subscribers.delete(subscriptionId);
+    subscriber.stream.subscribers.delete(subscriptionId);
+    if (subscriber.stream.subscribers.size === 0) {
+      closeStream(subscriber.stream);
+    } else {
+      cleanupWindowIfEmpty(contentsId);
+    }
+  }
+
+  function openStream(
+    state: WindowState,
+    contents: WebContents,
+    id: string,
+    path: string | undefined,
+    key: string,
+  ): Stream {
+    const stream: Stream = {
+      token: Symbol(),
+      key,
+      contentsId: contents.id,
+      contents,
+      sessionId: id,
+      path,
+      subscribers: new Map(),
+      closed: false,
+    };
+    state.streams.set(key, stream);
+
+    const isCurrentStream = () =>
+      !stream.closed &&
+      !contents.isDestroyed() &&
+      windows.get(contents.id)?.streams.get(key)?.token === stream.token;
+
+    void Promise.resolve()
+      .then(() =>
+        service().subscribe(
+          id,
+          (value) => {
+            if (!isCurrentStream()) return;
+            const previousTranscript = stream.lastSnapshot?.snapshot.transcript;
+            stream.lastSnapshot = value;
+            const currentSubscribers = Array.from(stream.subscribers.values());
+            let sharedDelta:
+              | {
+                  readonly previousTranscript: SnapshotResponse["snapshot"]["transcript"];
+                  readonly delta: IpcSnapshotDelta;
+                }
+              | undefined;
+            if (
+              previousTranscript !== undefined &&
+              currentSubscribers.some(
+                (sub) => sub.revision !== undefined && sub.lastTranscript === previousTranscript,
+              )
+            ) {
+              sharedDelta = {
+                previousTranscript,
+                delta: encodeIpcSnapshotDelta(previousTranscript, 0, value),
+              };
+            }
+            for (const subscriber of currentSubscribers) {
+              deliverSnapshot(subscriber, value, sharedDelta);
+            }
+          },
+          (message) => {
+            if (!isCurrentStream()) return;
+            for (const subscriber of Array.from(stream.subscribers.values())) {
+              sendToSubscriber(subscriber, { type: "error", message });
+            }
+          },
+          path,
+        ),
+      )
+      .then((unsubscribe) => {
+        if (!isCurrentStream()) {
+          unsubscribe();
+          return;
+        }
+        stream.unsubscribe = unsubscribe;
+      })
+      .catch((error: unknown) => {
+        if (!isCurrentStream()) return;
+        const agentEvent: AgentIpcEvent = {
+          type: "error",
+          message: error instanceof Error ? error.message : String(error),
+          ...(error instanceof LocalizedError ? { localization: error.reference } : {}),
+        };
+        for (const subscriber of Array.from(stream.subscribers.values())) {
+          sendToSubscriber(subscriber, agentEvent);
+        }
+        closeStream(stream);
+      });
+
+    return stream;
   }
 
   ipcMain.on(
@@ -28,11 +223,11 @@ export function createAgentSubscriptions(service: () => Pick<DesktopApplication,
     (event, rawId: unknown, rawSubscriptionId: unknown, rawPath?: unknown) => {
       let id: string;
       let subscriptionId: string;
-      // 参数校验
+      let path: string | undefined;
       try {
         id = sessionId(rawId);
         subscriptionId = sessionId(rawSubscriptionId);
-        if (rawPath !== undefined) sessionId(rawPath);
+        if (rawPath !== undefined) path = sessionId(rawPath);
       } catch (error) {
         event.sender.send("agent:event", {
           sessionId: typeof rawId === "string" ? rawId : "",
@@ -46,49 +241,27 @@ export function createAgentSubscriptions(service: () => Pick<DesktopApplication,
         return;
       }
       const contents = event.sender;
-      let sessions = watchers.get(contents.id);
-      if (!sessions) watchers.set(contents.id, (sessions = new Map()));
-      if (sessions.has(subscriptionId)) return;
-      const watch: Watch = { token: Symbol() };
-      sessions.set(subscriptionId, watch);
-      // 安全发送器
-      const send = (agentEvent: AgentEvent) => {
-        // 确保窗口还没被用户关闭，避免对已销毁的 WebContents 发送 IPC导致崩溃。
-        // Token校验。确保当前的订阅依然是发起该请求时的同一个订阅，防止订阅在短时间内被取消重连时产生串话/脏消息。
-        if (!contents.isDestroyed() && sessions?.get(subscriptionId)?.token === watch.token)
-          contents.send("agent:event", { sessionId: id, subscriptionId, event: agentEvent });
+      const state = getWindow(contents.id);
+      if (state.subscribers.has(subscriptionId)) return;
+
+      const key = streamKey(id, path);
+      let stream = state.streams.get(key);
+      if (!stream || stream.closed) {
+        stream = openStream(state, contents, id, path, key);
+      }
+      const subscriber: Subscriber = {
+        token: Symbol(),
+        subscriptionId,
+        stream,
       };
-      // 加上 void 明确向编译器声明 这里有意将其放入后台执行（Fire-and-Forget），不需要等待它完成。
-      // 在同步执行时抛出异常（例如应用退出抛出RuntimeClosing 或尚未初始化抛出 Agent 尚未就绪） 由catch统一捕获
-      void Promise.resolve()
-        // 建立底层订阅通道
-        .then(() =>
-          service().subscribe(
-            id,
-            (value) => send({ type: "snapshot", value }),
-            (message) => send({ type: "error", message }),
-            typeof rawPath === "string" ? rawPath : undefined,
-          ),
-        )
-        // subscribe 会返回 unsubscribe 取消订阅函数
-        .then((unsubscribe) => {
-          // 如果这期间renderer把窗口关了或者已经调用了 unwatch（从 Map中删除了该项或被新订阅替代）；
-          if (contents.isDestroyed() || sessions?.get(subscriptionId)?.token !== watch.token)
-            unsubscribe();
-          // 如果依然有效：将 unsubscribe 保存到 watch.unsubscribe
-          // 上。后续当渲染进程主动发送 agent:unwatch
-          // 时，stopWatching 就能调用该函数完成清理。
-          else watch.unsubscribe = unsubscribe;
-        })
-        .catch((error: unknown) => {
-          send({
-            type: "error",
-            message: error instanceof Error ? error.message : String(error),
-            ...(error instanceof LocalizedError ? { localization: error.reference } : {}),
-          });
-          if (sessions?.get(subscriptionId)?.token === watch.token)
-            stopWatching(contents.id, subscriptionId);
-        });
+      state.subscribers.set(subscriptionId, subscriber);
+      stream.subscribers.set(subscriptionId, subscriber);
+
+      // Replay the latest snapshot synchronously so late joiners receive a full baseline
+      // before any subsequent upstream snapshot-delta can be emitted on this stream.
+      if (stream.lastSnapshot !== undefined) {
+        deliverSnapshot(subscriber, stream.lastSnapshot);
+      }
     },
   );
 
@@ -97,10 +270,15 @@ export function createAgentSubscriptions(service: () => Pick<DesktopApplication,
   });
 
   const disposeWindow = (contentsId: number) => {
-    for (const id of watchers.get(contentsId)?.keys() ?? []) stopWatching(contentsId, id);
+    const state = windows.get(contentsId);
+    if (!state) return;
+    for (const stream of state.streams.values()) {
+      closeStream(stream);
+    }
+    windows.delete(contentsId);
   };
   const dispose = () => {
-    for (const contentsId of watchers.keys()) disposeWindow(contentsId);
+    for (const contentsId of windows.keys()) disposeWindow(contentsId);
   };
   return { disposeWindow, dispose };
 }

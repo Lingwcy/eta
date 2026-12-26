@@ -2,6 +2,7 @@ import { inputRecords, projectQueuedInputs } from "../runs/inputs.ts";
 import type { InboxState } from "@eta/agent";
 import { toolIntents } from "@eta/agent/tools";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
+import type { Message } from "@earendil-works/pi-ai";
 import { estimateContextTokens } from "@earendil-works/pi-ai/utils/estimate";
 import { CompactionEntry, ToolResultEntry, UserEntry } from "@eta/agent";
 import type { AgentState, ConversationView, Cursor, LiveState, SubmissionRecord } from "@eta/agent";
@@ -12,6 +13,90 @@ import type { ThreadRuntime } from "../runtime/index.ts";
 import { SubagentsDoc, SubagentEventEntry } from "../../agent/extension/subagent/index.ts";
 import { SkillsDoc, skillSummary } from "../skills/extension.ts";
 import { AgentModeDoc } from "../runtime/codemode.ts";
+
+type HistoryEntry = ConversationView["entries"][number];
+
+interface HistoryDerived {
+  readonly conversationId: ThreadRuntime["conversation"]["id"];
+  readonly entries: ConversationView["entries"];
+  readonly byId: ReadonlyMap<number, HistoryEntry>;
+  readonly sources: ReadonlySet<HistoryEntry["conversationId"]>;
+  readonly systemMessages: readonly Message[];
+  readonly baseToolIntents: Record<string, string>;
+  readonly contextTokens: number;
+}
+
+interface HistoryCache {
+  entries?: ConversationView["entries"];
+  derived?: HistoryDerived;
+}
+
+function buildHistoryDerived(
+  conversationId: ThreadRuntime["conversation"]["id"],
+  history: ConversationView["entries"],
+): HistoryDerived {
+  const byId = new Map<number, HistoryEntry>();
+  const sources = new Set<HistoryEntry["conversationId"]>([conversationId]);
+  const allMessages: Message[] = [];
+  const systemMessages: Message[] = [];
+  let head: HistoryEntry | undefined;
+
+  for (const entry of history) {
+    byId.set(entry.id, entry);
+    sources.add(entry.conversationId);
+    if (entry.head !== undefined) head = entry;
+    if (entry.model) {
+      for (const message of entry.model) {
+        allMessages.push(message);
+        if (message.role === "system") systemMessages.push(message);
+      }
+    }
+  }
+
+  let activeMessages: readonly Message[];
+  if (head) {
+    const selected: Message[] = [];
+    if (head.model) selected.push(...head.model);
+    for (const entry of history) {
+      if (entry.id >= head.head! && entry.head === undefined && entry.model) {
+        selected.push(...entry.model);
+      }
+    }
+    activeMessages = selected;
+  } else {
+    activeMessages = allMessages;
+  }
+
+  return {
+    conversationId,
+    entries: history,
+    byId,
+    sources,
+    systemMessages,
+    baseToolIntents: toolIntents(allMessages),
+    contextTokens: estimateContextTokens(activeMessages).tokens,
+  };
+}
+
+function projectToolIntents(
+  derived: HistoryDerived,
+  streaming: Message | undefined,
+): Record<string, string> {
+  if (
+    !streaming ||
+    streaming.role !== "assistant" ||
+    !streaming.content.some((part) => part.type === "toolCall")
+  )
+    return derived.baseToolIntents;
+  const merged = new Map<string, string>(Object.entries(derived.baseToolIntents));
+  for (const part of streaming.content) {
+    if (part.type === "toolCall") merged.delete(part.id);
+  }
+  for (const [id, description] of Object.entries(toolIntents(derived.systemMessages, streaming))) {
+    merged.set(id, description);
+  }
+  return Object.fromEntries(merged);
+}
 
 export class ObservationService extends Context.Service<
   ObservationService,
@@ -42,7 +127,7 @@ export class ObservationService extends Context.Service<
           let stopped = false;
           let delivery: Promise<void> | undefined;
           let pending: ConversationView | undefined;
-          const historyCache: { entries?: ConversationView["entries"] } = {};
+          const historyCache: HistoryCache = {};
           const stop = () => {
             if (stopped) return;
             stopped = true;
@@ -97,7 +182,7 @@ export class ObservationService extends Context.Service<
 async function project(
   runtime: ThreadRuntime,
   view: ConversationView,
-  cache?: { entries?: ConversationView["entries"] },
+  cache?: HistoryCache,
 ): Promise<SnapshotResponse> {
   const live = (view.docs["pi.live"] ?? {}) as LiveState;
   const agent = (view.docs["pi.agent"] ?? {}) as AgentState;
@@ -111,6 +196,8 @@ async function project(
       overlap === view.entries.length - 1
         ? previous
         : [...previous, ...view.entries.slice(overlap + 1)];
+  } else if (previous && previous.length === 0 && view.entries.length === 0) {
+    history = previous;
   } else if (
     view.entries.length > 0 &&
     (view.before !== undefined || view.entries.some((entry) => entry.head !== undefined))
@@ -119,7 +206,7 @@ async function project(
       (highest, entry) => (entry.id > highest ? entry.id : highest),
       view.entries[0]!.id,
     );
-    const entries: (typeof view.entries)[number][] = [];
+    const entries: HistoryEntry[] = [];
     let pageCursor: Cursor | undefined;
     do {
       const page = await runtime.conversation.entries(
@@ -133,16 +220,21 @@ async function project(
     } while (pageCursor !== undefined);
     history = entries.reverse();
   }
-  if (cache) cache.entries = history;
+  const derived =
+    cache?.derived &&
+    cache.derived.entries === history &&
+    cache.derived.conversationId === runtime.conversation.id
+      ? cache.derived
+      : buildHistoryDerived(runtime.conversation.id, history);
+  if (cache) {
+    cache.entries = history;
+    cache.derived = derived;
+  }
   const receipts: SubmissionRecord[] = [];
   const reports = new Set<number>();
   const inputs = new Set<number>();
   // Fork history includes ancestor entries, whose submission receipts belong to the ancestor.
-  const sources = new Set([
-    runtime.conversation.id,
-    ...history.map((entry) => entry.conversationId),
-  ]);
-  for (const conversationId of sources) {
+  for (const conversationId of derived.sources) {
     let cursor: Cursor | undefined;
     do {
       const page = await runtime.storage.scanSubmissions(
@@ -164,12 +256,15 @@ async function project(
   for (const record of inputMetadata) {
     if (record.placedEntryId !== undefined) inputs.add(record.placedEntryId);
   }
+  const liveInputs = live.run ? new Set(live.run.inputs) : undefined;
   const terminal = receipts.findLast(
     (receipt) =>
       receipt.type === "input" &&
       receipt.entry !== undefined &&
-      ((receipt.status === "done" && history.some((entry) => entry.id === receipt.answer)) ||
-        (receipt.status === "unanswered" && !live.run?.inputs.includes(receipt.id))),
+      ((receipt.status === "done" &&
+        receipt.answer !== undefined &&
+        derived.byId.has(receipt.answer)) ||
+        (receipt.status === "unanswered" && !liveInputs?.has(receipt.id))),
   );
   const requestIds = new Map<number, string>(
     receipts.flatMap((receipt) =>
@@ -226,7 +321,7 @@ async function project(
     transcript.findLast(({ message }) => message.timestamp !== undefined)?.message.timestamp ??
     runtime.ref.metadata.createdAt;
   const entryTime = (id: number | undefined) =>
-    history.find((entry) => entry.id === id)?.model?.[0]?.timestamp ??
+    (id === undefined ? undefined : derived.byId.get(id)?.model?.[0]?.timestamp) ??
     runtime.ref.metadata.createdAt;
   const active = receipts.find((receipt) => receipt.id === live.run?.inputs[0]);
   const inputTime = (receipt: SubmissionRecord | undefined) =>
@@ -241,6 +336,24 @@ async function project(
       waiter.conversationId === runtime.conversation.id && waiter.taskId === live.run?.taskId,
   );
   const approvals = await runtime.approvals.list();
+  const approvalTaskIds = new Set(approvals.map((request) => request.toolTaskId));
+  const activeTools = live.run
+    ? [...(live.tools ?? []), ...(live.nestedTools ?? [])].filter(
+        (tool) => tool.status !== "done" || "parentCallId" in tool,
+      )
+    : [];
+  let toolCallArgs: Map<string, Record<string, unknown>> | undefined;
+  if (activeTools.some((tool) => !("arguments" in tool))) {
+    toolCallArgs = new Map();
+    for (const { message } of transcript) {
+      if (message.role !== "assistant") continue;
+      for (const part of message.content) {
+        if (part.type === "toolCall" && !toolCallArgs.has(part.id)) {
+          toolCallArgs.set(part.id, part.arguments);
+        }
+      }
+    }
+  }
   const snapshot: SnapshotResponse["snapshot"] = {
     inputQueueSupported: true,
     queuedInputs: projectQueuedInputs(
@@ -268,10 +381,7 @@ async function project(
           ?.mode ?? "standard",
     },
     transcript,
-    toolIntents: toolIntents(
-      history.flatMap((entry) => [...(entry.model ?? [])]),
-      live.generation?.message,
-    ),
+    toolIntents: projectToolIntents(derived, live.generation?.message),
     operation: live.run
       ? {
           id: String(live.run.inputs[0] ?? ""),
@@ -281,49 +391,39 @@ async function project(
           ...(waiting ? { waitingForSubagents: true } : {}),
           ...(approvals.length ? { waitingForApproval: true } : {}),
           fromTipId: null,
-          runningTools: [...(live.tools ?? []), ...(live.nestedTools ?? [])]
-            .filter((tool) => tool.status !== "done" || "parentCallId" in tool)
-            .map((tool) => {
-              const call = transcript
-                .flatMap(({ message }) => (message.role === "assistant" ? message.content : []))
-                .find((part) => part.type === "toolCall" && part.id === tool.callId);
-              const output = tool.output ?? ("summary" in tool ? tool.summary?.error : undefined);
-              return {
-                status:
-                  tool.status === "done"
-                    ? "settled"
-                    : approvals.some((request) => request.toolTaskId === String(tool.taskId))
-                      ? "waiting"
-                      : tool.status === "pending"
-                        ? "pending"
-                        : "running",
-                ...(tool.description ? { description: tool.description } : {}),
-                ...("summary" in tool ? { isError: tool.summary?.isError } : {}),
-                toolCallId: tool.callId,
-                ...(tool.taskId === undefined ? {} : { taskId: String(tool.taskId) }),
-                ...("parentCallId" in tool
-                  ? {
-                      parentToolCallId: tool.parentCallId,
-                      parentTaskId: String(tool.parentTaskId),
-                    }
-                  : {}),
-                toolName: tool.name,
-                args:
-                  "arguments" in tool
-                    ? tool.arguments
-                    : call?.type === "toolCall"
-                      ? call.arguments
-                      : {},
-                ...(output === undefined && tool.details === undefined
-                  ? {}
-                  : {
-                      result: {
-                        content: output === undefined ? [] : [{ type: "text", text: output }],
-                        details: tool.details,
-                      },
-                    }),
-              };
-            }),
+          runningTools: activeTools.map((tool) => {
+            const output = tool.output ?? ("summary" in tool ? tool.summary?.error : undefined);
+            return {
+              status:
+                tool.status === "done"
+                  ? "settled"
+                  : approvalTaskIds.has(String(tool.taskId))
+                    ? "waiting"
+                    : tool.status === "pending"
+                      ? "pending"
+                      : "running",
+              ...(tool.description ? { description: tool.description } : {}),
+              ...("summary" in tool ? { isError: tool.summary?.isError } : {}),
+              toolCallId: tool.callId,
+              ...(tool.taskId === undefined ? {} : { taskId: String(tool.taskId) }),
+              ...("parentCallId" in tool
+                ? {
+                    parentToolCallId: tool.parentCallId,
+                    parentTaskId: String(tool.parentTaskId),
+                  }
+                : {}),
+              toolName: tool.name,
+              args: "arguments" in tool ? tool.arguments : (toolCallArgs?.get(tool.callId) ?? {}),
+              ...(output === undefined && tool.details === undefined
+                ? {}
+                : {
+                    result: {
+                      content: output === undefined ? [] : [{ type: "text", text: output }],
+                      details: tool.details,
+                    },
+                  }),
+            };
+          }),
           ...(live.generation?.message && !waiting
             ? { streamingMessage: live.generation.message }
             : {}),
@@ -361,15 +461,10 @@ async function project(
       ? { blockedReason: runtime.error ?? runtime.blockedReason }
       : {}),
   };
-  const head = history.findLast((entry) => entry.head !== undefined);
-  const activeEntries = head
-    ? [head, ...history.filter((entry) => entry.id >= head.head! && entry.head === undefined)]
-    : history;
   return {
     // Detach mutable containers without encoding and reallocating large image/history strings.
     snapshot: copySnapshot(snapshot),
-    contextTokens: estimateContextTokens(activeEntries.flatMap((entry) => entry.model ?? []))
-      .tokens,
+    contextTokens: derived.contextTokens,
   };
 }
 
