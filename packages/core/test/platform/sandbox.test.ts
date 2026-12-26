@@ -8,7 +8,11 @@ import { BACKGROUND_CONTEXT as context } from "@earendil-works/chord/context";
 import type { FileChange } from "@eta/agent/env";
 import { getOrThrow } from "@eta/agent/env";
 import { SandboxedExecutionEnv } from "../../src/platform/sandbox/environment.ts";
-import { sandboxStatus } from "../../src/platform/sandbox/backend.ts";
+import {
+  DEFAULT_PROTECTED_HOME_PATHS,
+  prepareSandboxLaunch,
+  sandboxStatus,
+} from "../../src/platform/sandbox/backend.ts";
 import type { SandboxMode, SandboxPolicy } from "../../src/shared/sandbox.ts";
 
 const directories: string[] = [];
@@ -381,4 +385,71 @@ test.skipIf(!native.available).each([true, false])(
     }
   },
   15000,
+);
+
+test.skipIf(process.platform !== "linux" && process.platform !== "darwin")(
+  "native sandbox protects extended credential files and directories in HOME",
+  async () => {
+    const directory = await mkdtemp(join(tmpdir(), "eta-sandbox-creds-"));
+    directories.push(directory);
+    const fakeHome = join(directory, "home");
+    const workspaceRoot = join(directory, "project");
+    await mkdir(workspaceRoot, { recursive: true });
+    await mkdir(join(fakeHome, ".kube"), { recursive: true });
+    await mkdir(join(fakeHome, ".docker"), { recursive: true });
+    await mkdir(join(fakeHome, ".config", "gh"), { recursive: true });
+    await mkdir(join(fakeHome, ".claude"), { recursive: true });
+    await writeFile(join(fakeHome, ".kube", "config"), "kube-secret");
+    await writeFile(join(fakeHome, ".docker", "config.json"), "docker-secret");
+    await writeFile(join(fakeHome, ".npmrc"), "//registry.npmjs.org/:_authToken=secret");
+    await writeFile(join(fakeHome, ".netrc"), "machine example.com password secret");
+    await writeFile(join(fakeHome, ".config", "gh", "hosts.yml"), "oauth_token: secret");
+    await writeFile(join(fakeHome, ".claude", "credentials.json"), "claude-secret");
+
+    for (const rel of [".kube", ".docker", ".npmrc", ".netrc", ".config/gh", ".claude"] as const) {
+      expect(DEFAULT_PROTECTED_HOME_PATHS).toContain(rel);
+    }
+
+    vi.stubEnv("HOME", fakeHome);
+    const workerPath = fileURLToPath(
+      new URL("../../src/platform/sandbox/worker.ts", import.meta.url),
+    );
+    try {
+      for (const rel of [".kube", ".docker", ".npmrc", ".netrc", ".config/gh", ".claude"]) {
+        const credentialPath = join(fakeHome, rel);
+        if (process.platform === "linux") {
+          await expect(
+            prepareSandboxLaunch(
+              {
+                mode: "workspace-write",
+                workspaceRoot,
+                readableRoots: [credentialPath],
+              },
+              workerPath,
+              runtimeRoots,
+            ),
+          ).rejects.toThrow(/凭证目录/);
+        } else if (process.platform === "darwin") {
+          const launch = await prepareSandboxLaunch(
+            {
+              mode: "workspace-write",
+              workspaceRoot,
+              readableRoots: [credentialPath],
+            },
+            workerPath,
+            runtimeRoots,
+          );
+          try {
+            expect(launch.args[1]).toContain(
+              `(deny file-read-data file-read-metadata file-write* (subpath ${JSON.stringify(credentialPath)}))`,
+            );
+          } finally {
+            await launch.cleanup();
+          }
+        }
+      }
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  },
 );

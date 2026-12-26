@@ -512,6 +512,7 @@ describe("Pi adapter", () => {
         sandboxMode: "read-only",
       },
       "sess-123",
+      ["/tmp/ext-with-tools"],
     );
 
     expect(resumedReadOnly).toEqual([
@@ -527,6 +528,56 @@ describe("Pi adapter", () => {
       "--",
       "inspect",
     ]);
+
+    const fullAccessWithExt = buildPiArgs(
+      {
+        modelId: "anthropic/claude-sonnet-4-5",
+        prompt: "run",
+        cwd: "/tmp/repo",
+        sandboxMode: "danger-full-access",
+      },
+      "sess-123",
+      ["/tmp/ext-with-tools"],
+    );
+
+    expect(fullAccessWithExt).toEqual([
+      "--mode",
+      "json",
+      "-p",
+      "--model",
+      "anthropic/claude-sonnet-4-5",
+      "--session-id",
+      "sess-123",
+      "-e",
+      "/tmp/ext-with-tools",
+      "--",
+      "run",
+    ]);
+  });
+
+  it("refuses non-ephemeral workspace-write turns instead of silently running Pi unsandboxed", async () => {
+    const dir = await makeTempDir();
+    let spawned = false;
+    const adapter = createPiAdapter({
+      spawnStream: async () => {
+        spawned = true;
+        return { exitCode: 0, stderr: "" };
+      },
+    });
+
+    await expect(
+      adapter.runTurn(
+        "/usr/local/bin/pi",
+        {
+          modelId: "anthropic/claude-sonnet-4-5",
+          prompt: "edit files",
+          cwd: dir,
+          sandboxMode: "workspace-write",
+        },
+        () => {},
+      ),
+    ).rejects.toThrow(/workspace-write/i);
+    expect(spawned).toBe(false);
   });
 
   it("streams Pi NDJSON session, thinking, text, and tool events", async () => {
@@ -555,7 +606,7 @@ for (const e of events) process.stdout.write(JSON.stringify(e) + "\\n");
         modelId: "anthropic/claude-sonnet-4-5",
         prompt: "check readme",
         cwd: dir,
-        sandboxMode: "workspace-write",
+        sandboxMode: "danger-full-access",
       },
       (event) => received.push(event),
     );

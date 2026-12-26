@@ -162,6 +162,15 @@ export class BrowserManager {
     });
   }
 
+  /** Close all open pages while keeping the manager usable after a window reload. */
+  reset() {
+    if (this.disposed) return;
+    const pages = [...this.pages.values()];
+    this.pages.clear();
+    this.activeId = undefined;
+    for (const { page } of pages) page.close();
+  }
+
   dispose() {
     if (this.disposed) return;
     this.disposed = true;

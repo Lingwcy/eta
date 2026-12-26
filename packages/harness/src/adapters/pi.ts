@@ -83,9 +83,10 @@ export function buildPiArgs(
     }
     if (request.sandboxMode === "read-only") {
       args.push("--tools", "read");
-    }
-    for (const extPath of extensionPaths) {
-      if (extPath) args.push("-e", extPath);
+    } else {
+      for (const extPath of extensionPaths) {
+        if (extPath) args.push("-e", extPath);
+      }
     }
   }
   args.push("--", request.prompt);
@@ -129,6 +130,11 @@ export function createPiAdapter(options: PiAdapterOptions = {}): HarnessAdapter 
     },
 
     async runTurn(binaryPath, request, emit) {
+      if (!request.ephemeral && request.sandboxMode === "workspace-write") {
+        throw new Error(
+          "Pi CLI does not enforce a workspace-write sandbox. Switch this thread to read-only or danger-full-access, or use Codex / a direct API model.",
+        );
+      }
       let sessionId = request.ephemeral ? undefined : (request.nativeSessionId ?? randomUUID());
       if (sessionId) {
         emit({ type: "session", sessionId });

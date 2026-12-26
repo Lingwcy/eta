@@ -90,12 +90,6 @@ export function createDesktopWindows(
     const contentsId = currentWindow.webContents.id;
     browsers.set(contentsId, createWindowBrowser(currentWindow));
 
-    // // 窗口自己的页面一旦要重新加载，先把该窗口的内嵌网页全部关掉
-    // currentWindow.webContents.on("did-start-navigation", (_event, _url, _inPlace, isMainFrame) => {
-    //   if (!isMainFrame) return;
-    //   browsers.get(contentsId)?.dispose();
-    //   browsers.delete(contentsId);
-    // });
     currentWindow.webContents.setWindowOpenHandler(({ url }) => {
       const protocol = new URL(url).protocol;
       if (protocol === "https:" || protocol === "http:" || protocol === "mailto:") {
@@ -127,9 +121,15 @@ export function createDesktopWindows(
       onDestroyed(contentsId);
       onWindowReset?.(contentsId);
     });
-    currentWindow.webContents.on("render-process-gone", () => onWindowReset?.(contentsId));
+    currentWindow.webContents.on("render-process-gone", () => {
+      browsers.get(contentsId)?.reset();
+      onWindowReset?.(contentsId);
+    });
     currentWindow.webContents.on("did-start-navigation", (_event, _url, isInPlace, isMainFrame) => {
-      if (isMainFrame && !isInPlace) onWindowReset?.(contentsId);
+      if (isMainFrame && !isInPlace) {
+        browsers.get(contentsId)?.reset();
+        onWindowReset?.(contentsId);
+      }
     });
     currentWindow.on("closed", () => {
       browsers.get(contentsId)?.dispose();

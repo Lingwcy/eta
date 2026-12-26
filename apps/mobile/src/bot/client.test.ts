@@ -325,3 +325,101 @@ test("transport heartbeats keep a quiet stream alive", async () => {
     vi.useRealTimers();
   }
 });
+
+test("watch requests delta-v1 snapshots, applies incremental updates, and reconnects on sequence gaps", async () => {
+  const { thread } = await import("./fixtures.test-support.ts");
+  const baseSnapshot = {
+    contextTokens: thread.contextTokens,
+    snapshot: {
+      ...thread.snapshot,
+      transcript: [
+        {
+          id: "1",
+          message: { role: "user" as const, content: "hi" },
+        },
+        {
+          id: "2",
+          message: { role: "assistant" as const, content: [{ type: "text" as const, text: "a" }] },
+        },
+      ],
+    },
+  };
+  const { transcript: _ignored, ...snapshotMeta } = baseSnapshot.snapshot;
+  const delta1 = {
+    version: 1,
+    base: 0,
+    revision: 1,
+    contextTokens: 42,
+    snapshot: snapshotMeta,
+    transcript: {
+      prefix: 1,
+      suffix: 0,
+      insert: [
+        {
+          id: "2",
+          message: { role: "assistant", content: [{ type: "text", text: "ab" }] },
+        },
+      ],
+    },
+  };
+  const gapDelta = {
+    ...delta1,
+    base: 5,
+    revision: 6,
+  };
+
+  const seenHeaders: Array<string | null> = [];
+  let attemptCount = 0;
+  const controller = new AbortController();
+  const received: unknown[] = [];
+  const statuses: Array<{ message?: string; fatal?: boolean }> = [];
+  const encoder = new TextEncoder();
+
+  const client = new BotClient({ url: "https://bot", token: "secret" }, async (_url, init) => {
+    seenHeaders.push(new Headers(init?.headers).get("x-eta-snapshot"));
+    attemptCount++;
+    const frames =
+      attemptCount === 1
+        ? [
+            `event: snapshot\ndata: ${JSON.stringify(baseSnapshot)}\n\n`,
+            `event: snapshot-delta\ndata: ${JSON.stringify(delta1)}\n\n`,
+            `event: snapshot-delta\ndata: ${JSON.stringify(gapDelta)}\n\n`,
+          ]
+        : [`event: snapshot\ndata: ${JSON.stringify(baseSnapshot)}\n\n`];
+    return new Response(
+      new ReadableStream<Uint8Array>({
+        start(stream) {
+          for (const frame of frames) stream.enqueue(encoder.encode(frame));
+          stream.close();
+        },
+      }),
+      { headers: { "content-type": "text/event-stream" } },
+    );
+  });
+
+  await client.watch(
+    "thread",
+    controller.signal,
+    (value) => {
+      received.push(value);
+      if (received.length === 3) controller.abort();
+    },
+    (message, fatal) => statuses.push({ message, fatal }),
+  );
+
+  expect(seenHeaders).toEqual(["delta-v1", "delta-v1"]);
+  expect(received).toHaveLength(3);
+  expect(received[1]).toMatchObject({
+    contextTokens: 42,
+    snapshot: {
+      transcript: [
+        { id: "1", message: { role: "user", content: "hi" } },
+        { id: "2", message: { role: "assistant", content: [{ type: "text", text: "ab" }] } },
+      ],
+    },
+  });
+  expect(statuses).toContainEqual({
+    message: "Live connection lost, reconnecting",
+    fatal: false,
+  });
+});

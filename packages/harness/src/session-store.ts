@@ -86,6 +86,7 @@ export class ExternalHarnessSessionStore {
       Object.prototype.hasOwnProperty.call(this.bindings, key) &&
       this.bindings[key] === nativeSessionId
     ) {
+      await this.persistChain;
       return;
     }
     this.bindings[key] = nativeSessionId;

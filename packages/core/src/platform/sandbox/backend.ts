@@ -7,6 +7,21 @@ import { basename, dirname, isAbsolute, join, resolve, relative } from "node:pat
 import { proxyEnvironment } from "./proxy.ts";
 import type { SandboxPolicy, SandboxStatus } from "../../shared/sandbox.ts";
 
+/** User-home credential directories and files always withheld from sandboxed workers. */
+export const DEFAULT_PROTECTED_HOME_PATHS = [
+  ".ssh",
+  ".aws",
+  ".azure",
+  ".gnupg",
+  ".codex",
+  ".kube",
+  ".docker",
+  ".npmrc",
+  ".netrc",
+  ".config/gh",
+  ".claude",
+] as const;
+
 export interface SandboxLaunch {
   command: string;
   args: string[];
@@ -260,7 +275,7 @@ export async function prepareSandboxLaunch(
       ...(policy.mode === "workspace-write" ? [workspace] : []),
     ];
     const deniedPaths = [
-      ...[".ssh", ".aws", ".azure", ".gnupg", ".codex"].map((path) => join(homedir(), path)),
+      ...DEFAULT_PROTECTED_HOME_PATHS.map((path) => join(homedir(), path)),
       ...(policy.deniedRoots ?? []),
     ];
     const denied = [
