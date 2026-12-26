@@ -424,4 +424,9 @@ export default {
   "markdownLink.copyLink": "Copy link",
   "markdownLink.cannotOpenFile": "Cannot open file",
   "markdownLink.cannotOpenLink": "Cannot open link",
+  "toolDetails.webSearchCount_one": "{{count}} result",
+  "toolDetails.webSearchCount_other": "{{count}} results",
+  "toolDetails.webSearchCached": "cached",
+  "toolDetails.webSearchNoResults": "No results returned.",
+  "toolDetails.webFetchTruncated": "truncated",
 } as const;

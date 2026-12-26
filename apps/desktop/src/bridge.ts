@@ -52,6 +52,12 @@ import type { ThreadMetadata } from "@eta/core/shared/threads";
 import type { BrowserCommand, BrowserEvent, BrowserState } from "./browser/protocol.ts";
 import type { StorageReport, StorageTarget } from "./shared/storage.ts";
 import type { SkillCatalog } from "@eta/core/skills/types";
+import type {
+  WebSearchKeyedProviderId,
+  WebSearchProviderId,
+  WebSearchStatusSnapshot,
+  WebSearchTestResult,
+} from "@eta/core/shared/web-search";
 import type { SandboxMode } from "@eta/core/shared/sandbox";
 import type {
   SshBinding,
@@ -250,6 +256,13 @@ export interface DesktopBridge extends AgentBridge {
   resume(id: string): Promise<void>;
   compact(id: string): Promise<void>;
   updateSettings(patch: Partial<DesktopSettings>): Promise<DesktopSettings>;
+  webSearchStatus?(): Promise<WebSearchStatusSnapshot>;
+  setWebSearchKey?(
+    providerId: WebSearchKeyedProviderId,
+    apiKey: string,
+  ): Promise<WebSearchStatusSnapshot>;
+  removeWebSearchKey?(providerId: WebSearchKeyedProviderId): Promise<WebSearchStatusSnapshot>;
+  testWebSearch?(providerId: WebSearchProviderId): Promise<WebSearchTestResult>;
   computerStatus(): Promise<ComputerStatus>;
   openComputerPermissions(permission: ComputerPermission): Promise<void>;
   subscribeCompute(listener: () => void): () => void;

@@ -1734,7 +1734,7 @@ test("tool toggles change the model catalog for an existing thread and reenabled
         getCurrentTools(context.messages)
           .map((tool) => tool.name)
           .sort(),
-      ).toEqual(["edit", "schedule", "subagent", "write"]);
+      ).toEqual(["edit", "schedule", "subagent", "web_fetch", "web_search", "write"]);
       return fauxAssistantMessage("No file read");
     },
   ]);
@@ -1751,7 +1751,16 @@ test("tool toggles change the model catalog for an existing thread and reenabled
         getCurrentTools(context.messages)
           .map((tool) => tool.name)
           .sort(),
-      ).toEqual(["bash", "edit", "read", "schedule", "subagent", "write"]);
+      ).toEqual([
+        "bash",
+        "edit",
+        "read",
+        "schedule",
+        "subagent",
+        "web_fetch",
+        "web_search",
+        "write",
+      ]);
       return fauxAssistantMessage(
         fauxToolCall("read", { path: "available.txt" }, { id: "reenabled" }),
         { stopReason: "toolUse" },
@@ -1764,7 +1773,11 @@ test("tool toggles change the model catalog for an existing thread and reenabled
   expect(
     JSON.stringify((await runtime.runPromise(threads.open(created.id))).snapshot.transcript),
   ).toContain("Reenabled read content");
-  await runtime.runPromise(settings.update({ disabledTools: ["read", "write", "edit", "bash"] }));
+  await runtime.runPromise(
+    settings.update({
+      disabledTools: ["read", "write", "edit", "bash", "web_search", "web_fetch"],
+    }),
+  );
   provider.setResponses([
     (context) => {
       expect(getCurrentTools(context.messages).map((tool) => tool.name)).toEqual([

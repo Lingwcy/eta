@@ -2,6 +2,7 @@ import { Schema } from "effect";
 import { builtinToolNames } from "../tools.ts";
 import { SubagentSettingsSchema } from "./subagent-schema.ts";
 import { SandboxModeSchema } from "./sandbox.ts";
+import { WebSearchSettingsSchema } from "./web-search.ts";
 
 export const TitleModelSchema = Schema.NullOr(
   Schema.Struct({ provider: Schema.NonEmptyString, modelId: Schema.NonEmptyString }),
@@ -43,6 +44,7 @@ export const RuntimeSettingsSchema = Schema.Struct({
   approvalReviewer: Schema.optionalKey(Schema.NullOr(ApprovalReviewerSchema)),
   defaultThinkingLevel: ThinkingLevelSchema,
   disabledTools: Schema.optionalKey(Schema.Array(Schema.Literals(builtinToolNames))),
+  webSearch: Schema.optionalKey(WebSearchSettingsSchema),
   skillsEnabled: Schema.optionalKey(Schema.Boolean),
   skillDirectories: Schema.optionalKey(Schema.Array(Schema.NonEmptyString)),
   disabledSkills: Schema.optionalKey(Schema.Array(Schema.NonEmptyString)),

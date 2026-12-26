@@ -5,6 +5,11 @@ import { Context, Effect, Layer, Schema, SynchronizedRef } from "effect";
 import { AppPathsService } from "@eta/core/platform/app-paths";
 import { adapter, CoreError } from "@eta/core/service/errors";
 import { readJson, writeJson } from "@eta/core/service/json-file";
+import {
+  normalizeSearxngUrl,
+  normalizeWebSearchModelId,
+  webSearchModelProviderIds,
+} from "@eta/core/shared/web-search";
 import { ModelCatalogService } from "../models/index.ts";
 
 const FileSchema = Schema.Struct({ version: Schema.Literal(1), settings: SettingsSchema });
@@ -84,6 +89,29 @@ export class DesktopSettingsService extends Context.Service<
                     code: "InvalidInput",
                     message: "预设名称必须唯一，且只能包含字母、数字、下划线和连字符",
                   });
+              }
+              if (
+                decoded.webSearch?.searxngUrl !== undefined &&
+                decoded.webSearch.searxngUrl !== null &&
+                !normalizeSearxngUrl(decoded.webSearch.searxngUrl)
+              )
+                return yield* new CoreError({
+                  code: "InvalidInput",
+                  message: "SearXNG 地址必须为有效的 http(s) URL，且不能包含内嵌凭据",
+                });
+              if (decoded.webSearch?.models) {
+                for (const providerId of webSearchModelProviderIds) {
+                  const candidate = decoded.webSearch.models[providerId];
+                  if (
+                    candidate !== undefined &&
+                    candidate !== null &&
+                    !normalizeWebSearchModelId(candidate)
+                  )
+                    return yield* new CoreError({
+                      code: "InvalidInput",
+                      message: "搜索模型 ID 格式无效",
+                    });
+                }
               }
               const next = normalize(decoded);
               yield* adapter("无法保存设置", () =>

@@ -3,7 +3,7 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, expect, test, vi } from "vite-plus/test";
 import { fauxAssistantMessage, fauxToolCall } from "@earendil-works/pi-ai";
-import type { AgentSnapshot } from "@eta/core/agent/protocol";
+import type { AgentSnapshot, SnapshotTool } from "@eta/core/agent/protocol";
 import { HARNESS_TOOL_META_KEY } from "@eta/harness/types";
 import { i18n } from "@/i18n";
 import { getTools, indexTools, toolsForMessage } from "@/agent/selectors";
@@ -460,4 +460,136 @@ test("external harness native tool calls render as expandable Eta tool cards abo
   expect(container.textContent).toContain('"command": "ls ~/Desktop"');
   expect(container.textContent).toContain("software");
   expect(container.textContent).not.toContain(HARNESS_TOOL_META_KEY);
+});
+
+test("web_search and web_fetch render structured clickable source cards in ToolDetails", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    },
+  );
+  Object.defineProperty(HTMLElement.prototype, "getAnimations", {
+    configurable: true,
+    value: () => [],
+  });
+  await i18n.changeLanguage("en");
+  const opened: string[] = [];
+  window.eta = {
+    openExternalUrl: async (url: string) => {
+      opened.push(url);
+    },
+  } as unknown as typeof window.eta;
+
+  const container = document.createElement("div");
+  document.body.append(container);
+  root = createRoot(container);
+
+  const searchTool: SnapshotTool = {
+    toolCallId: "ws-1",
+    toolName: "web_search",
+    description: "Search Vite+ docs",
+    args: { query: "Vite+ docs" },
+    status: "settled",
+    isError: false,
+    result: {
+      content: [{ type: "text", text: "raw markdown" }],
+      details: {
+        kind: "web_search",
+        provider: "tavily",
+        providerName: "Tavily",
+        query: "Vite+ docs",
+        cached: true,
+        resultCount: 1,
+        results: [
+          {
+            url: "https://viteplus.dev/guide/",
+            title: "Vite+ Guide",
+            domain: "viteplus.dev",
+            publishedAt: "2026-10-01",
+            snippet: "Unified web toolchain.",
+          },
+        ],
+      },
+    },
+  };
+
+  const fetchTool: SnapshotTool = {
+    toolCallId: "wf-1",
+    toolName: "web_fetch",
+    description: "Read Vite+ guide",
+    args: { url: "https://viteplus.dev/guide/" },
+    status: "settled",
+    isError: false,
+    result: {
+      content: [{ type: "text", text: "# Vite+ Guide\n\nUnified CLI." }],
+      details: {
+        kind: "web_fetch",
+        url: "https://viteplus.dev/guide/",
+        finalUrl: "https://viteplus.dev/guide/",
+        status: 200,
+        contentType: "text/html",
+        format: "markdown",
+        truncated: true,
+        bytes: 4096,
+        title: "Vite+ Guide",
+      },
+    },
+  };
+
+  const codexSearchTool: SnapshotTool = {
+    toolCallId: "ws-2",
+    toolName: "web_search",
+    description: "Search SSD prices",
+    args: { query: "SSD prices" },
+    status: "settled",
+    isError: false,
+    result: {
+      content: [{ type: "text", text: "raw markdown" }],
+      details: {
+        kind: "web_search",
+        provider: "openai-codex",
+        providerName: "Codex",
+        model: "gpt-5.6-luna",
+        query: "SSD prices",
+        cached: false,
+        resultCount: 0,
+        results: [],
+      },
+    },
+  };
+
+  await act(async () => {
+    root!.render(createElement(TaskList, { tools: [searchTool, codexSearchTool, fetchTool] }));
+  });
+
+  const triggers = [...container.querySelectorAll<HTMLButtonElement>("button[aria-expanded]")];
+  expect(triggers).toHaveLength(3);
+  await act(async () => {
+    triggers[0]!.click();
+    triggers[1]!.click();
+    triggers[2]!.click();
+  });
+
+  expect(container.textContent).toContain("Tavily");
+  expect(container.textContent).toContain("Codex");
+  expect(container.textContent).toContain("gpt-5.6-luna");
+  expect(container.textContent).toContain("Vite+ Guide");
+  expect(container.textContent).toContain("Unified web toolchain.");
+  expect(container.textContent).toContain("HTTP 200");
+  expect(container.textContent).toContain("4.0 KB");
+
+  const providerLogos = [...container.querySelectorAll<HTMLImageElement>("img")];
+  expect(providerLogos).toHaveLength(2);
+  expect(providerLogos[0]?.getAttribute("src")).toMatch(/tavily-color\.svg|data:image\/svg\+xml/);
+  expect(providerLogos[1]?.getAttribute("src")).toMatch(/codex-color\.svg|data:image\/svg\+xml/);
+
+  const linkButton = [...container.querySelectorAll<HTMLButtonElement>("button")].find(
+    (btn) => btn.title === "https://viteplus.dev/guide/",
+  )!;
+  await act(async () => linkButton.click());
+  expect(opened).toEqual(["https://viteplus.dev/guide/"]);
 });
