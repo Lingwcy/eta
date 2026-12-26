@@ -139,7 +139,6 @@ export function createRuntimeTools({
                   codemode,
                   subagents.tool,
                   schedule,
-                  ...(registry.snapshot().extension("web-tools")?.tools ?? []),
                   ...(registry.snapshot().extension("computer")?.tools ?? []),
                   ...(registry.snapshot().extension("compute")?.tools ?? []),
                   ...pluginTools,
