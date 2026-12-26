@@ -9,6 +9,15 @@ export type WebSearchKeyedProviderId = (typeof webSearchKeyedProviderIds)[number
 export const webSearchNativeProviderIds = ["openai-codex", "deepseek", "google", "openai"] as const;
 export type WebSearchNativeProviderId = (typeof webSearchNativeProviderIds)[number];
 
+export const webSearchModelProviderIds = ["openai-codex", "google", "openai"] as const;
+export type WebSearchModelProviderId = (typeof webSearchModelProviderIds)[number];
+
+export const DEFAULT_WEB_SEARCH_MODELS: Readonly<Record<WebSearchModelProviderId, string>> = {
+  "openai-codex": "gpt-6-luna",
+  google: "gemini-2.5-flash",
+  openai: "gpt-4.1-mini",
+};
+
 export const webSearchProviderIds = [
   ...webSearchStandaloneProviderIds,
   ...webSearchNativeProviderIds,
@@ -31,9 +40,17 @@ export const WebSearchProviderIdSchema = Schema.Literals(webSearchProviderIds);
 export const WebSearchKeyedProviderIdSchema = Schema.Literals(webSearchKeyedProviderIds);
 export const WebSearchSelectionSchema = Schema.Literals(webSearchSelectionValues);
 
+export const WebSearchModelsSchema = Schema.Struct({
+  "openai-codex": Schema.optionalKey(Schema.NullOr(Schema.NonEmptyString)),
+  google: Schema.optionalKey(Schema.NullOr(Schema.NonEmptyString)),
+  openai: Schema.optionalKey(Schema.NullOr(Schema.NonEmptyString)),
+});
+export type WebSearchModels = typeof WebSearchModelsSchema.Type;
+
 export const WebSearchSettingsSchema = Schema.Struct({
   provider: Schema.optionalKey(WebSearchSelectionSchema),
   searxngUrl: Schema.optionalKey(Schema.NullOr(Schema.NonEmptyString)),
+  models: Schema.optionalKey(WebSearchModelsSchema),
 });
 export type WebSearchSettings = typeof WebSearchSettingsSchema.Type;
 
@@ -49,6 +66,7 @@ export type WebSearchToolDetails = {
   readonly kind: "web_search";
   readonly provider: WebSearchProviderId;
   readonly providerName: string;
+  readonly model?: string;
   readonly query: string;
   readonly cached: boolean;
   readonly resultCount: number;
@@ -76,6 +94,8 @@ export interface WebSearchProviderStatus {
   readonly available: boolean;
   readonly authSource: WebSearchAuthSource;
   readonly requiresKey: boolean;
+  readonly defaultModel?: string;
+  readonly model?: string;
   readonly coolingDownUntil?: number;
 }
 
@@ -102,6 +122,28 @@ export function webSearchCredentialKey(providerId: WebSearchKeyedProviderId): st
 
 export function isWebSearchKeyedProviderId(value: string): value is WebSearchKeyedProviderId {
   return (webSearchKeyedProviderIds as readonly string[]).includes(value);
+}
+
+export function isWebSearchModelProviderId(value: string): value is WebSearchModelProviderId {
+  return (webSearchModelProviderIds as readonly string[]).includes(value);
+}
+
+const VALID_WEB_SEARCH_MODEL_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/u;
+
+/** Validate and trim a user-selected search model ID without allowing URL path/query injection. */
+export function normalizeWebSearchModelId(raw: string | null | undefined): string | undefined {
+  if (typeof raw !== "string") return undefined;
+  const trimmed = raw.trim();
+  if (!trimmed || !VALID_WEB_SEARCH_MODEL_PATTERN.test(trimmed)) return undefined;
+  return trimmed;
+}
+
+export function resolveWebSearchModel(
+  providerId: WebSearchModelProviderId,
+  models?: WebSearchModels,
+): string {
+  const configured = models ? normalizeWebSearchModelId(models[providerId]) : undefined;
+  return configured ?? DEFAULT_WEB_SEARCH_MODELS[providerId];
 }
 
 function hasControlOrWhitespace(value: string): boolean {

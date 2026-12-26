@@ -609,3 +609,36 @@ test("visual mode crosses IPC, survives reopening, and invalid updates preserve 
     await final.runPromise((await final.runPromise(DesktopSettingsService)).read),
   ).toMatchObject({ theme: "system", blockImages: true });
 });
+
+test("webSearch per-provider model overrides persist, reopen cleanly, and reject invalid model IDs", async () => {
+  const { runtime, settings, directory, open } = await setup();
+  await runtime.runPromise(
+    settings.update({
+      webSearch: {
+        provider: "openai-codex",
+        models: { "openai-codex": "gpt-5.6-luna", google: "gemini-3-flash-preview" },
+      },
+    }),
+  );
+  const before = await readFile(join(directory, "settings.json"), "utf8");
+  for (const badModel of ["../evil", "gpt?x=1", "has spaces"]) {
+    await expect(
+      runtime.runPromise(
+        settings.update({
+          webSearch: { models: { "openai-codex": badModel } },
+        }),
+      ),
+    ).rejects.toMatchObject({ code: "InvalidInput" });
+    expect(await readFile(join(directory, "settings.json"), "utf8")).toBe(before);
+  }
+  await runtime.dispose();
+
+  const reopened = open();
+  const restored = await reopened.runPromise(
+    (await reopened.runPromise(DesktopSettingsService)).read,
+  );
+  expect(restored.webSearch).toEqual({
+    provider: "openai-codex",
+    models: { "openai-codex": "gpt-5.6-luna", google: "gemini-3-flash-preview" },
+  });
+});

@@ -172,4 +172,36 @@ describe("html conversion", () => {
     expect(plain).toContain("Getting Started");
     expect(plain).not.toContain("alert(");
   });
+
+  test("strips nav/footer/aside boilerplate and prefers main/article primary content", () => {
+    const bodyText =
+      "Eta ships built-in web search and page fetching with clean HTML-to-Markdown conversion. ".repeat(
+        4,
+      );
+    const html = `<!doctype html>
+      <html>
+        <body>
+          <nav><a href="/home">Home</a><a href="/login">Sign In</a></nav>
+          <aside>Sponsored sidebar banner</aside>
+          <main>
+            <article>
+              <h1>Release Notes</h1>
+              <p>${bodyText}</p>
+            </article>
+          </main>
+          <footer>Copyright 2026 Example Corp</footer>
+        </body>
+      </html>`;
+    const md = htmlToMarkdown(html, "https://eta.dev/releases");
+    expect(md).toContain("# Release Notes");
+    expect(md).toContain("Eta ships built-in web search");
+    expect(md).not.toContain("Sign In");
+    expect(md).not.toContain("Sponsored sidebar banner");
+    expect(md).not.toContain("Copyright 2026");
+
+    const plain = htmlToText(html);
+    expect(plain).toContain("Release Notes");
+    expect(plain).not.toContain("Sponsored sidebar banner");
+    expect(plain).not.toContain("Copyright 2026");
+  });
 });

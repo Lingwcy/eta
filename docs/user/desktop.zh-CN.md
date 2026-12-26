@@ -146,4 +146,4 @@ macOS 14 及以上版本中，在「设置 → 权限 → Computer use」开启�
 
 Eta 内置 `web_search`（网络搜索）和 `web_fetch`（网页抓取）工具，在普通模式、Code mode 和子智能体中均可使用。
 
-默认「自动」路由模式下，`web_search` 会优先使用已配置的独立搜索引擎（**Tavily**、配置了 Key 的 **Exa**、**Brave Search** 或自建 **SearXNG**），其次自动复用已在「模型连接」中登录的 **Codex**、**DeepSeek**、**Google Gemini** 或 **OpenAI** 凭证，未做任何配置时自动兜底内置免密 **Exa**；遇到限流或配额耗尽会自动进入冷却并故障转移。在**设置 → 工具函数**中可以独立开关这两个工具、锁定指定搜索引擎、配置搜索 API Key 或 SearXNG 地址，并一键测试连通性。
+默认「自动」路由模式下，`web_search` 会优先使用已配置的独立搜索引擎（**Tavily**、配置了 Key 的 **Exa**、**Brave Search** 或自建 **SearXNG**）以及直连搜索接口的 **DeepSeek**，其次自动复用已在「模型连接」中登录的 **Codex**、**Google Gemini** 或 **OpenAI** 凭证，未做任何配置时自动兜底内置免密 **Exa**；遇到限流或配额耗尽会自动进入冷却并故障转移。在**设置 → 工具函数**中可以独立开关这两个工具、锁定指定搜索引擎、为 Codex / Gemini / OpenAI 指定搜索使用的模型、配置搜索 API Key 或 SearXNG 地址，并一键测试连通性。

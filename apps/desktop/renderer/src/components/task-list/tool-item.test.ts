@@ -540,22 +540,52 @@ test("web_search and web_fetch render structured clickable source cards in ToolD
     },
   };
 
+  const codexSearchTool: SnapshotTool = {
+    toolCallId: "ws-2",
+    toolName: "web_search",
+    description: "Search SSD prices",
+    args: { query: "SSD prices" },
+    status: "settled",
+    isError: false,
+    result: {
+      content: [{ type: "text", text: "raw markdown" }],
+      details: {
+        kind: "web_search",
+        provider: "openai-codex",
+        providerName: "Codex",
+        model: "gpt-5.6-luna",
+        query: "SSD prices",
+        cached: false,
+        resultCount: 0,
+        results: [],
+      },
+    },
+  };
+
   await act(async () => {
-    root!.render(createElement(TaskList, { tools: [searchTool, fetchTool] }));
+    root!.render(createElement(TaskList, { tools: [searchTool, codexSearchTool, fetchTool] }));
   });
 
   const triggers = [...container.querySelectorAll<HTMLButtonElement>("button[aria-expanded]")];
-  expect(triggers).toHaveLength(2);
+  expect(triggers).toHaveLength(3);
   await act(async () => {
     triggers[0]!.click();
     triggers[1]!.click();
+    triggers[2]!.click();
   });
 
   expect(container.textContent).toContain("Tavily");
+  expect(container.textContent).toContain("Codex");
+  expect(container.textContent).toContain("gpt-5.6-luna");
   expect(container.textContent).toContain("Vite+ Guide");
   expect(container.textContent).toContain("Unified web toolchain.");
   expect(container.textContent).toContain("HTTP 200");
   expect(container.textContent).toContain("4.0 KB");
+
+  const providerLogos = [...container.querySelectorAll<HTMLImageElement>("img")];
+  expect(providerLogos).toHaveLength(2);
+  expect(providerLogos[0]?.getAttribute("src")).toMatch(/tavily-color\.svg|data:image\/svg\+xml/);
+  expect(providerLogos[1]?.getAttribute("src")).toMatch(/codex-color\.svg|data:image\/svg\+xml/);
 
   const linkButton = [...container.querySelectorAll<HTMLButtonElement>("button")].find(
     (btn) => btn.title === "https://viteplus.dev/guide/",

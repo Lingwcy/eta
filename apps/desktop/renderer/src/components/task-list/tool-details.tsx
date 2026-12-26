@@ -9,6 +9,7 @@ import type {
   WebSearchToolDetails,
 } from "@eta/core/shared/web-search";
 import { cn } from "@/lib/utils";
+import { WebSearchProviderIcon } from "./web-search-provider-icon";
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
@@ -40,6 +41,7 @@ function parseWebSearchDetails(raw: unknown): WebSearchToolDetails | undefined {
     kind: "web_search",
     provider: raw.provider as WebSearchToolDetails["provider"],
     providerName: raw.providerName,
+    ...(typeof raw.model === "string" && raw.model.trim() ? { model: raw.model } : {}),
     query: raw.query,
     cached: raw.cached === true,
     resultCount: typeof raw.resultCount === "number" ? raw.resultCount : results.length,
@@ -121,9 +123,19 @@ export function ToolDetails({
       <ul className="mt-0.5 ml-[15px] flex min-w-0 list-none flex-col p-0">
         <ToolBranch continued={webSearchDetails.results.length > 0}>
           <div className="flex flex-wrap items-center gap-1.5 text-xs">
-            <span className="inline-flex items-center gap-1 rounded-md border border-(--task-border)/50 bg-(--task-chip-bg) px-1.5 py-0.5 text-[11px]/[15px] font-medium text-(--task-primary)">
-              <Globe size={12} className="shrink-0" aria-hidden="true" />
+            <span
+              className="inline-flex items-center gap-1 rounded-md border border-(--task-border)/50 bg-(--task-chip-bg) px-1.5 py-0.5 text-[11px]/[15px] font-medium text-(--task-primary)"
+              title={
+                webSearchDetails.model
+                  ? `${webSearchDetails.providerName} · ${webSearchDetails.model}`
+                  : webSearchDetails.providerName
+              }
+            >
+              <WebSearchProviderIcon provider={webSearchDetails.provider} size={13} />
               <span>{webSearchDetails.providerName}</span>
+              {webSearchDetails.model && (
+                <span className="font-normal text-subtle">· {webSearchDetails.model}</span>
+              )}
             </span>
             <span className="min-w-0 truncate text-strong">{webSearchDetails.query}</span>
             <span className="text-[11px] text-subtle">

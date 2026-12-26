@@ -1,8 +1,14 @@
 import { Context, Effect, Layer } from "effect";
 import type { CredentialStore } from "@earendil-works/pi-ai";
 import {
+  isWebSearchModelProviderId,
   normalizeSearxngUrl,
+  normalizeWebSearchModelId,
+  resolveWebSearchModel,
+  webSearchModelProviderIds,
   type WebSearchMode,
+  type WebSearchModelProviderId,
+  type WebSearchModels,
   type WebSearchProviderId,
   type WebSearchProviderStatus,
   type WebSearchRecency,
@@ -55,6 +61,7 @@ export interface WebSearchExecutionOptions {
 export interface WebSearchResponse {
   readonly provider: WebSearchProviderId;
   readonly providerName: string;
+  readonly model?: string;
   readonly query: string;
   readonly cached: boolean;
   readonly results: readonly WebSearchResultItem[];
@@ -71,6 +78,7 @@ export interface WebSearchEngineOptions {
   readonly readSettings: () => Promise<{
     readonly provider?: WebSearchSelection;
     readonly searxngUrl?: string | null;
+    readonly models?: WebSearchModels;
   }>;
 }
 
@@ -176,8 +184,32 @@ export function createWebSearchEngine(options: WebSearchEngineOptions): WebSearc
     }
   };
 
+  const sanitizeModels = (
+    models: WebSearchModels | undefined,
+  ): Readonly<Partial<Record<WebSearchModelProviderId, string>>> => {
+    const resolved: Partial<Record<WebSearchModelProviderId, string>> = {};
+    if (!models) return resolved;
+    for (const id of webSearchModelProviderIds) {
+      const normalized = normalizeWebSearchModelId(models[id]);
+      if (normalized) resolved[id] = normalized;
+    }
+    return resolved;
+  };
+
+  const activeModelFor = (
+    adapter: WebSearchAdapter,
+    models: WebSearchModels | undefined,
+  ): string | undefined => {
+    if (!adapter.defaultModel) return undefined;
+    if (isWebSearchModelProviderId(adapter.id)) {
+      return resolveWebSearchModel(adapter.id, models);
+    }
+    return adapter.defaultModel;
+  };
+
   const buildAdapterContext = (
     searxngUrl: string | null | undefined,
+    models: WebSearchModels | undefined,
     signal?: AbortSignal,
   ): WebSearchAdapterContext => ({
     fetchImpl,
@@ -188,6 +220,7 @@ export function createWebSearchEngine(options: WebSearchEngineOptions): WebSearc
     env,
     credentials: options.credentials,
     searxngUrl: normalizeSearxngUrl(searxngUrl),
+    searchModels: sanitizeModels(models),
   });
 
   const orderedAutoCandidates = async (
@@ -208,7 +241,7 @@ export function createWebSearchEngine(options: WebSearchEngineOptions): WebSearc
 
     for (const { adapter, status } of entries) {
       if (!status.available) continue;
-      if (adapter.category === "search") {
+      if (adapter.category === "search" || adapter.id === "deepseek") {
         if (status.authSource === "keyless") {
           tier4KeylessFallback.push(adapter);
         } else {
@@ -251,11 +284,13 @@ export function createWebSearchEngine(options: WebSearchEngineOptions): WebSearc
   const cacheKeyFor = (
     selection: WebSearchSelection,
     preferredModelProvider: string | undefined,
+    models: WebSearchModels | undefined,
     query: NormalizedWebSearchQuery,
   ) =>
     JSON.stringify([
       selection,
       selection === "auto" ? (preferredModelProvider ?? "") : "",
+      webSearchModelProviderIds.map((id) => normalizeWebSearchModelId(models?.[id]) ?? ""),
       query.query.toLowerCase(),
       query.maxResults,
       query.mode,
@@ -291,9 +326,10 @@ export function createWebSearchEngine(options: WebSearchEngineOptions): WebSearc
     normalized: NormalizedWebSearchQuery,
     selection: WebSearchSelection,
     searxngUrl: string | null | undefined,
+    models: WebSearchModels | undefined,
     execOptions: WebSearchExecutionOptions,
   ): Promise<WebSearchResponse> => {
-    const ctx = buildAdapterContext(searxngUrl, execOptions.signal);
+    const ctx = buildAdapterContext(searxngUrl, models, execOptions.signal);
     const timestamp = now();
     pruneCooldowns(timestamp);
 
@@ -307,9 +343,11 @@ export function createWebSearchEngine(options: WebSearchEngineOptions): WebSearc
         });
       }
       const rawResults = await adapter.search(normalized, ctx);
+      const model = activeModelFor(adapter, models);
       return {
         provider: adapter.id,
         providerName: adapter.name,
+        ...(model ? { model } : {}),
         query: normalized.query,
         cached: false,
         results: deduplicateResults(rawResults, normalized.maxResults),
@@ -353,9 +391,11 @@ export function createWebSearchEngine(options: WebSearchEngineOptions): WebSearc
         if (execOptions.sessionId && deduped.length > 0) {
           sessionAffinity.set(execOptions.sessionId, adapter.id);
         }
+        const model = activeModelFor(adapter, models);
         return {
           provider: adapter.id,
           providerName: adapter.name,
+          ...(model ? { model } : {}),
           query: normalized.query,
           cached: false,
           results: deduped,
@@ -397,7 +437,12 @@ export function createWebSearchEngine(options: WebSearchEngineOptions): WebSearc
       const normalized = normalizeQuery(input);
       const settings = await options.readSettings();
       const selection: WebSearchSelection = input.providerOverride ?? settings.provider ?? "auto";
-      const key = cacheKeyFor(selection, execOptions.preferredModelProvider, normalized);
+      const key = cacheKeyFor(
+        selection,
+        execOptions.preferredModelProvider,
+        settings.models,
+        normalized,
+      );
 
       if (!execOptions.bypassCache) {
         const cached = readCache(key);
@@ -436,7 +481,13 @@ export function createWebSearchEngine(options: WebSearchEngineOptions): WebSearc
         });
       }
 
-      const promise = executeSearch(normalized, selection, settings.searxngUrl, execOptions);
+      const promise = executeSearch(
+        normalized,
+        selection,
+        settings.searxngUrl,
+        settings.models,
+        execOptions,
+      );
       if (!execOptions.bypassCache) {
         inFlight.set(key, promise);
       }
@@ -456,11 +507,12 @@ export function createWebSearchEngine(options: WebSearchEngineOptions): WebSearc
       const timestamp = now();
       pruneCooldowns(timestamp);
       const searxngUrl = normalizeSearxngUrl(settings.searxngUrl ?? env.SEARXNG_URL);
-      const ctx = buildAdapterContext(settings.searxngUrl);
+      const ctx = buildAdapterContext(settings.searxngUrl, settings.models);
       const providers: WebSearchProviderStatus[] = await Promise.all(
         adapters.map(async (adapter) => {
           const availability = await adapter.availability(ctx);
           const cooldown = cooldowns.get(adapter.id);
+          const model = activeModelFor(adapter, settings.models);
           return {
             id: adapter.id,
             name: adapter.name,
@@ -468,6 +520,8 @@ export function createWebSearchEngine(options: WebSearchEngineOptions): WebSearc
             available: availability.available,
             authSource: availability.authSource,
             requiresKey: adapter.requiresKey,
+            ...(adapter.defaultModel ? { defaultModel: adapter.defaultModel } : {}),
+            ...(model ? { model } : {}),
             ...(cooldown && cooldown.until > timestamp ? { coolingDownUntil: cooldown.until } : {}),
           };
         }),

@@ -63,10 +63,22 @@ function stripNonContentElements(html: string): string {
   return html
     .replace(/<!--[\s\S]*?-->/gu, "")
     .replace(
-      /<(script|style|noscript|svg|iframe|object|embed|template|canvas|head)\b[^>]*>[\s\S]*?<\/\1>/giu,
+      /<(script|style|noscript|svg|iframe|object|embed|template|canvas|head|nav|footer|aside)\b[^>]*>[\s\S]*?<\/\1>/giu,
       "",
     )
     .replace(/<(meta|link|base|input|button|select|textarea)\b[^>]*\/?>/giu, "");
+}
+
+function selectPrimaryHtmlRegion(html: string): string {
+  const mainMatch = html.match(/<main\b[^>]*>([\s\S]*?)<\/main>/iu);
+  if (mainMatch?.[1] && stripTagsInline(mainMatch[1]).length >= 200) {
+    return mainMatch[1];
+  }
+  const articleMatch = html.match(/<article\b[^>]*>([\s\S]*?)<\/article>/iu);
+  if (articleMatch?.[1] && stripTagsInline(articleMatch[1]).length >= 200) {
+    return articleMatch[1];
+  }
+  return html;
 }
 
 function resolveLinkHref(rawHref: string, baseUrl?: string): string | undefined {
@@ -92,7 +104,7 @@ function stripTagsInline(fragment: string): string {
 /** Convert HTML to clean, readable Markdown optimized for LLM consumption without external DOM dependencies. */
 export function htmlToMarkdown(html: string, baseUrl?: string): string {
   const codeBlocks: string[] = [];
-  let source = stripNonContentElements(html);
+  let source = selectPrimaryHtmlRegion(stripNonContentElements(html));
 
   // Preserve <pre><code> blocks verbatim before normalizing inline whitespace.
   source = source.replace(
@@ -215,7 +227,7 @@ export function htmlToMarkdown(html: string, baseUrl?: string): string {
 
 /** Extract clean plain text from HTML. */
 export function htmlToText(html: string): string {
-  const source = stripNonContentElements(html)
+  const source = selectPrimaryHtmlRegion(stripNonContentElements(html))
     .replace(/<br\b[^>]*\/?>/giu, "\n")
     .replace(
       /<\/(?:p|div|section|article|main|h[1-6]|li|tr|blockquote|pre|header|footer|table)>/giu,

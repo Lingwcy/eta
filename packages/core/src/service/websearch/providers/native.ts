@@ -1,4 +1,10 @@
-import type { WebSearchProviderId, WebSearchResultItem } from "../../../shared/web-search.ts";
+import {
+  DEFAULT_WEB_SEARCH_MODELS,
+  normalizeWebSearchModelId,
+  type WebSearchModelProviderId,
+  type WebSearchProviderId,
+  type WebSearchResultItem,
+} from "../../../shared/web-search.ts";
 import {
   MAX_SEARCH_RESPONSE_BYTES,
   applyDomainOperators,
@@ -24,13 +30,22 @@ import {
 const CODEX_RESPONSES_ENDPOINT = "https://chatgpt.com/backend-api/codex/responses";
 const OPENAI_RESPONSES_ENDPOINT = "https://api.openai.com/v1/responses";
 const DEEPSEEK_SEARCH_ENDPOINT = "https://api.deepseek.com/v1/tools/search";
-const GEMINI_SEARCH_ENDPOINT =
-  "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent";
+const GEMINI_API_BASE = "https://generativelanguage.googleapis.com/v1beta/models";
 const CODEX_JWT_CLAIM_PATH = "https://api.openai.com/auth";
 const NATIVE_SSE_MAX_BYTES = 512 * 1024;
 
+function resolveNativeModel(
+  providerId: WebSearchModelProviderId,
+  ctx: WebSearchAdapterContext,
+): string {
+  return (
+    normalizeWebSearchModelId(ctx.searchModels?.[providerId]) ??
+    DEFAULT_WEB_SEARCH_MODELS[providerId]
+  );
+}
+
 const NATIVE_SEARCH_INSTRUCTIONS =
-  "Use the web_search tool to find current, authoritative sources for the query. Return a concise factual digest with source links and key facts from each source. Do not invent URLs.";
+  "Use the web_search tool to find current, authoritative sources for the query. Write plain, concise sentences citing each source inline without Markdown tables. Do not invent URLs.";
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
@@ -338,6 +353,7 @@ export const codexNativeAdapter: WebSearchAdapter = {
   name: "Codex",
   category: "native",
   requiresKey: true,
+  defaultModel: DEFAULT_WEB_SEARCH_MODELS["openai-codex"],
   async availability(ctx) {
     const cred = await readStoredCredential(ctx.credentials, "openai-codex", ctx.signal);
     const token = extractBearerToken(cred);
@@ -358,6 +374,7 @@ export const codexNativeAdapter: WebSearchAdapter = {
           message: "Codex subscription is not signed in",
         });
       }
+      const model = resolveNativeModel("openai-codex", ctx);
       const { response } = await fetchWithSafeRedirects(
         CODEX_RESPONSES_ENDPOINT,
         {
@@ -372,7 +389,7 @@ export const codexNativeAdapter: WebSearchAdapter = {
             "User-Agent": ctx.userAgent,
           },
           body: JSON.stringify({
-            model: "gpt-6-luna",
+            model,
             store: false,
             stream: true,
             reasoning: { effort: "low" },
@@ -457,6 +474,7 @@ export const geminiNativeAdapter: WebSearchAdapter = {
   name: "Google Gemini",
   category: "native",
   requiresKey: true,
+  defaultModel: DEFAULT_WEB_SEARCH_MODELS.google,
   async availability(ctx) {
     const resolved = await resolveNativeKey(ctx, "google", ["GEMINI_API_KEY", "GOOGLE_API_KEY"]);
     return { available: Boolean(resolved.token), authSource: resolved.authSource };
@@ -471,8 +489,9 @@ export const geminiNativeAdapter: WebSearchAdapter = {
           message: "Google Gemini API key is not configured",
         });
       }
+      const model = resolveNativeModel("google", ctx);
       const { response } = await fetchWithSafeRedirects(
-        GEMINI_SEARCH_ENDPOINT,
+        `${GEMINI_API_BASE}/${encodeURIComponent(model)}:generateContent`,
         {
           method: "POST",
           headers: {
@@ -509,6 +528,7 @@ export const openaiNativeAdapter: WebSearchAdapter = {
   name: "OpenAI",
   category: "native",
   requiresKey: true,
+  defaultModel: DEFAULT_WEB_SEARCH_MODELS.openai,
   async availability(ctx) {
     const resolved = await resolveNativeKey(ctx, "openai", ["OPENAI_API_KEY"]);
     return { available: Boolean(resolved.token), authSource: resolved.authSource };
@@ -523,6 +543,7 @@ export const openaiNativeAdapter: WebSearchAdapter = {
           message: "OpenAI API key is not configured",
         });
       }
+      const model = resolveNativeModel("openai", ctx);
       const { response } = await fetchWithSafeRedirects(
         OPENAI_RESPONSES_ENDPOINT,
         {
@@ -534,7 +555,7 @@ export const openaiNativeAdapter: WebSearchAdapter = {
             Authorization: `Bearer ${token}`,
           },
           body: JSON.stringify({
-            model: "gpt-4.1-mini",
+            model,
             instructions: NATIVE_SEARCH_INSTRUCTIONS,
             tools: [{ type: "web_search" }],
             input: buildNativePrompt(input),

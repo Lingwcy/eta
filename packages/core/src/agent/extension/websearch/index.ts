@@ -150,6 +150,7 @@ export function createWebToolsExtension(options: {
         kind: "web_search",
         provider: result.provider,
         providerName: result.providerName,
+        ...(result.model ? { model: result.model } : {}),
         query: result.query,
         cached: result.cached,
         resultCount: result.results.length,

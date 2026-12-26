@@ -1,5 +1,6 @@
 import { describe, expect, test } from "vite-plus/test";
 import type { Credential, CredentialStore } from "@earendil-works/pi-ai";
+import { normalizeWebSearchModelId } from "../../../src/shared/web-search.ts";
 import { createWebSearchEngine } from "../../../src/service/websearch/index.ts";
 import { parseExaMcpBlocks } from "../../../src/service/websearch/providers/exa.ts";
 import {
@@ -63,7 +64,7 @@ function makeFakeAdapter(
 }
 
 describe("WebSearchEngine routing, failover, and caching", () => {
-  test("prioritizes configured search > matching native > other native > keyless fallback", async () => {
+  test("prioritizes configured/fast search > matching native > other native > keyless fallback", async () => {
     const calls: string[] = [];
     const okResult = (domain: string) => [
       { url: `https://${domain}/doc`, title: domain, domain, snippet: "ok" },
@@ -88,24 +89,24 @@ describe("WebSearchEngine routing, failover, and caching", () => {
             return okResult("openai.com");
           },
         }),
-        makeFakeAdapter("deepseek", {
+        makeFakeAdapter("google", {
           category: "native",
           authSource: "credential",
           onSearch: async () => {
-            calls.push("deepseek");
-            return okResult("deepseek.com");
+            calls.push("google");
+            return okResult("google.com");
           },
         }),
       ],
     });
 
-    // When chatting on deepseek with no standalone search keys, auto prefers matching native provider.
+    // When chatting on google with no fast search keys, auto prefers matching native provider.
     const r1 = await engine.search(
       { query: "vite plus release" },
-      { sessionId: "s1", preferredModelProvider: "deepseek" },
+      { sessionId: "s1", preferredModelProvider: "google" },
     );
-    expect(r1.provider).toBe("deepseek");
-    expect(calls).toEqual(["deepseek"]);
+    expect(r1.provider).toBe("google");
+    expect(calls).toEqual(["google"]);
 
     // When chatting on an unsupported model (e.g. local ollama), auto uses other logged-in native provider before keyless Exa.
     const r2 = await engine.search(
@@ -113,6 +114,28 @@ describe("WebSearchEngine routing, failover, and caching", () => {
       { sessionId: "s2", preferredModelProvider: "ollama" },
     );
     expect(r2.provider).toBe("openai-codex");
+
+    // DeepSeek's standalone search endpoint is fast and token-free, so auto prioritizes it as Tier-1 over LLM-backed native providers.
+    const fastEngine = createWebSearchEngine({
+      readSettings: async () => ({ provider: "auto" }),
+      adapters: [
+        makeFakeAdapter("openai-codex", {
+          category: "native",
+          authSource: "credential",
+          onSearch: async () => okResult("openai.com"),
+        }),
+        makeFakeAdapter("deepseek", {
+          category: "native",
+          authSource: "credential",
+          onSearch: async () => okResult("deepseek.com"),
+        }),
+      ],
+    });
+    const r3 = await fastEngine.search(
+      { query: "ssd prices" },
+      { sessionId: "s3", preferredModelProvider: "openai-codex" },
+    );
+    expect(r3.provider).toBe("deepseek");
   });
 
   test("fails over on 429 rate-limit with Retry-After cooldown and respects session affinity", async () => {
@@ -252,7 +275,6 @@ describe("WebSearchEngine routing, failover, and caching", () => {
         refresh: "ref",
         expires: Date.now() + 60_000,
       },
-      deepseek: { type: "api_key", key: "ds-test-key" },
     });
 
     let requestedUrl = "";
@@ -437,5 +459,134 @@ describe("WebSearchEngine routing, failover, and caching", () => {
         publishedAt: "2026-11-09",
       },
     ]);
+  });
+
+  test("honors custom per-provider search models, reports active models in status/results, and validates IDs", async () => {
+    expect(normalizeWebSearchModelId("gpt-5.6-luna")).toBe("gpt-5.6-luna");
+    expect(normalizeWebSearchModelId(" gemini-3-flash-preview ")).toBe("gemini-3-flash-preview");
+    expect(normalizeWebSearchModelId("../evil")).toBeUndefined();
+    expect(normalizeWebSearchModelId("model?foo=1")).toBeUndefined();
+    expect(normalizeWebSearchModelId("model with spaces")).toBeUndefined();
+    expect(normalizeWebSearchModelId("")).toBeUndefined();
+
+    const jwtPayload = Buffer.from(
+      JSON.stringify({ "https://api.openai.com/auth": { chatgpt_account_id: "acct_luna" } }),
+    ).toString("base64url");
+    const creds = memoryCredentials({
+      "openai-codex": {
+        type: "oauth",
+        access: `hdr.${jwtPayload}.sig`,
+        refresh: "ref",
+        expires: Date.now() + 60_000,
+      },
+      google: { type: "api_key", key: "gm-key" },
+      openai: { type: "api_key", key: "oa-key" },
+    });
+
+    let codexModel = "gpt-5.6-luna";
+    const seenRequests: Array<{ url: string; model?: string }> = [];
+    const engine = createWebSearchEngine({
+      credentials: creds,
+      env: {},
+      readSettings: async () => ({
+        provider: "auto",
+        models: {
+          "openai-codex": codexModel,
+          google: "gemini-3-flash-preview",
+          openai: "gpt-5.4-mini",
+        },
+      }),
+      fetchImpl: async (input, init) => {
+        const url = String(input);
+        const parsedBody =
+          typeof init?.body === "string"
+            ? (JSON.parse(init.body) as { model?: string })
+            : undefined;
+        seenRequests.push({ url, model: parsedBody?.model });
+
+        if (url.includes("/codex/responses")) {
+          const sse = `event: response.completed\ndata: ${JSON.stringify({
+            type: "response.completed",
+            response: {
+              output: [
+                {
+                  type: "web_search_call",
+                  action: {
+                    sources: [{ url: "https://codex.example/a", title: "Codex Hit" }],
+                  },
+                },
+              ],
+            },
+          })}`;
+          return new Response(sse, {
+            status: 200,
+            headers: { "content-type": "text/event-stream" },
+          });
+        }
+        if (url.includes("generativelanguage.googleapis.com")) {
+          return new Response(
+            JSON.stringify({
+              candidates: [
+                {
+                  content: { parts: [{ text: "Gemini hit" }] },
+                  groundingMetadata: {
+                    groundingChunks: [
+                      { web: { uri: "https://gemini.example/b", title: "Gemini" } },
+                    ],
+                  },
+                },
+              ],
+            }),
+            { status: 200, headers: { "content-type": "application/json" } },
+          );
+        }
+        return new Response(
+          JSON.stringify({
+            output: [
+              {
+                type: "web_search_call",
+                action: {
+                  sources: [{ url: "https://openai.example/c", title: "OpenAI Hit" }],
+                },
+              },
+            ],
+          }),
+          { status: 200, headers: { "content-type": "application/json" } },
+        );
+      },
+    });
+
+    const snap = await engine.status();
+    expect(snap.providers.find((p) => p.id === "openai-codex")).toMatchObject({
+      defaultModel: "gpt-6-luna",
+      model: "gpt-5.6-luna",
+    });
+    expect(snap.providers.find((p) => p.id === "google")).toMatchObject({
+      defaultModel: "gemini-2.5-flash",
+      model: "gemini-3-flash-preview",
+    });
+    expect(snap.providers.find((p) => p.id === "deepseek")?.defaultModel).toBeUndefined();
+
+    const rCodex = await engine.search({ query: "ssd prices", providerOverride: "openai-codex" });
+    expect(rCodex.model).toBe("gpt-5.6-luna");
+    expect(seenRequests[0]).toEqual({
+      url: "https://chatgpt.com/backend-api/codex/responses",
+      model: "gpt-5.6-luna",
+    });
+
+    // Switching the configured model misses the previous model's cache entry and dispatches the new model.
+    codexModel = "gpt-6.2-sol";
+    const rCodex2 = await engine.search({ query: "ssd prices", providerOverride: "openai-codex" });
+    expect(rCodex2.cached).toBe(false);
+    expect(rCodex2.model).toBe("gpt-6.2-sol");
+    expect(seenRequests[1]?.model).toBe("gpt-6.2-sol");
+
+    const rGemini = await engine.search({ query: "ssd prices", providerOverride: "google" });
+    expect(rGemini.model).toBe("gemini-3-flash-preview");
+    expect(seenRequests[2]?.url).toContain("/models/gemini-3-flash-preview:generateContent");
+
+    const rOpenAi = await engine.search({ query: "ssd prices", providerOverride: "openai" });
+    expect(rOpenAi.model).toBe("gpt-5.4-mini");
+    expect(seenRequests[3]?.model).toBe("gpt-5.4-mini");
   });
 });

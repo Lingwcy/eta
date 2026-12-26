@@ -115,6 +115,8 @@ test.each([
   { type: "settings", patch: { sshConfigPath: 123 } },
   { type: "settings", patch: { webSearch: { provider: "unknown" } } },
   { type: "settings", patch: { webSearch: { searxngUrl: "" } } },
+  { type: "settings", patch: { webSearch: { models: { "openai-codex": "" } } } },
+  { type: "settings", patch: { webSearch: { models: { deepseek: "deepseek-chat" } } } },
   { type: "web-search-set-key", providerId: "openai-codex", apiKey: "secret" },
   { type: "web-search-set-key", providerId: "tavily", apiKey: "" },
   { type: "web-search-remove-key", providerId: "unknown" },
@@ -574,9 +576,21 @@ test("dispatches web-search IPC commands and webSearch settings patches", async 
   await expect(
     dispatchCommand(application, {
       type: "settings",
-      patch: { webSearch: { provider: "tavily", searxngUrl: "http://localhost:8080" } },
+      patch: {
+        webSearch: {
+          provider: "tavily",
+          searxngUrl: "http://localhost:8080",
+          models: { "openai-codex": "gpt-5.6-luna", google: null },
+        },
+      },
     }),
-  ).resolves.toEqual({ webSearch: { provider: "tavily", searxngUrl: "http://localhost:8080" } });
+  ).resolves.toEqual({
+    webSearch: {
+      provider: "tavily",
+      searxngUrl: "http://localhost:8080",
+      models: { "openai-codex": "gpt-5.6-luna", google: null },
+    },
+  });
 
   expect(calls.map((c) => c.kind)).toEqual(["status", "set-key", "remove-key", "test", "settings"]);
 });

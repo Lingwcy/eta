@@ -100,6 +100,7 @@ export const settingsPanels = {
     <ToolSettings
       disabledTools={props.library.settings.disabledTools ?? []}
       webSearch={props.library.settings.webSearch}
+      models={props.library.models}
       active={props.active}
       busy={props.busy}
       onChange={(disabledTools) => update(props, { disabledTools })}

@@ -2,6 +2,7 @@ import type { Credential, CredentialStore } from "@earendil-works/pi-ai";
 import type {
   WebSearchAuthSource,
   WebSearchMode,
+  WebSearchModelProviderId,
   WebSearchProviderId,
   WebSearchRecency,
   WebSearchResultItem,
@@ -58,6 +59,7 @@ export interface WebSearchAdapterContext {
   readonly env: Readonly<Record<string, string | undefined>>;
   readonly credentials?: CredentialStore;
   readonly searxngUrl?: string;
+  readonly searchModels?: Readonly<Partial<Record<WebSearchModelProviderId, string>>>;
 }
 
 export interface WebSearchAvailability {
@@ -70,6 +72,7 @@ export interface WebSearchAdapter {
   readonly name: string;
   readonly category: "search" | "native";
   readonly requiresKey: boolean;
+  readonly defaultModel?: string;
   availability(ctx: WebSearchAdapterContext): Promise<WebSearchAvailability>;
   search(
     input: NormalizedWebSearchQuery,
