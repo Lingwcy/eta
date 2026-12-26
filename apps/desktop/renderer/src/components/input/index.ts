@@ -13,6 +13,7 @@ export { ActionToolbar } from "./action-toolbar";
 
 // 类型导出
 export type {
+  ComposerOpenFile,
   ContextIndicatorProps,
   PromptTextareaProps,
   ActionToolbarProps,

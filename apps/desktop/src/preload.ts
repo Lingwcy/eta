@@ -1,9 +1,11 @@
 import { parseInitialAppearance } from "./preload-appearance.ts";
 import type { AppearanceSnapshot } from "./appearance.ts";
-import { contextBridge, ipcRenderer } from "electron";
-import type { AgentEvent, DesktopBridge } from "./bridge.ts";
+import { contextBridge, ipcRenderer, webUtils } from "electron";
+import type { DesktopBridge } from "./bridge.ts";
 import type { CommandReply, UpdateState } from "./bridge.ts";
-import type { OperationAdmission } from "@eta/core/agent/protocol";
+import type { OperationAdmission, SnapshotResponse } from "@eta/core/agent/protocol";
+import { applyIpcSnapshotDelta } from "./ipc-snapshot-delta.ts";
+import type { AgentIpcEvent } from "./ipc-snapshot-delta.ts";
 import { unwrapReply } from "./command-reply.ts";
 import type { BrowserEvent } from "./browser/protocol.ts";
 import type { TerminalEvent } from "./shared/terminal.ts";
@@ -78,6 +80,17 @@ const bridge: DesktopBridge = {
   openThreadWindow: (id) => invoke("eta:thread-window", id),
   openThreadFile: (id, mode) => invoke("eta:thread-file", id, mode),
   readWorkspaceFile: (input) => invoke("eta:command", { type: "read-workspace-file", input }),
+  searchWorkspaceFiles: (input) => invoke("eta:command", { type: "search-workspace-files", input }),
+  prepareAttachment: (input) => invoke("eta:command", { type: "prepare-attachment", input }),
+  getPathForFile: (file) => {
+    try {
+      return webUtils?.getPathForFile(file) || null;
+    } catch {
+      return null;
+    }
+  },
+  chooseFiles: (options) => invoke("eta:choose-files", options),
+  readClipboardFiles: () => invoke("eta:read-clipboard-files"),
   availableEditors: () => invoke("eta:available-editors"),
   openFileTarget: (input) => invoke("eta:open-file-target", input),
   openExternalUrl: (url) => invoke("eta:open-external-url", url),
@@ -281,16 +294,40 @@ const bridge: DesktopBridge = {
   },
   subscribe(sessionId, listener, path) {
     const subscriptionId = globalThis.crypto.randomUUID();
+    let currentSnapshot: SnapshotResponse | undefined;
+    let currentRevision = 0;
     const onEvent = (
       _event: Electron.IpcRendererEvent,
-      message: { sessionId: string; subscriptionId: string; event: AgentEvent },
+      message: { sessionId: string; subscriptionId: string; event: AgentIpcEvent },
     ) => {
-      if (message.sessionId === sessionId && message.subscriptionId === subscriptionId)
+      if (message.sessionId !== sessionId || message.subscriptionId !== subscriptionId) return;
+      if (message.event.type === "snapshot") {
+        currentSnapshot = message.event.value;
+        currentRevision = 0;
         listener(message.event);
+        return;
+      }
+      if (message.event.type === "snapshot-delta") {
+        const applied = applyIpcSnapshotDelta(
+          currentSnapshot,
+          currentRevision,
+          message.event.value,
+        );
+        if (!applied) {
+          listener({ type: "error", message: "Snapshot delta sequence is out of sync." });
+          return;
+        }
+        currentSnapshot = applied.value;
+        currentRevision = applied.revision;
+        listener({ type: "snapshot", value: applied.value });
+        return;
+      }
+      listener(message.event);
     };
     ipcRenderer.on("agent:event", onEvent);
     ipcRenderer.send("agent:watch", sessionId, subscriptionId, path);
     return () => {
+      currentSnapshot = undefined;
       ipcRenderer.removeListener("agent:event", onEvent);
       ipcRenderer.send("agent:unwatch", subscriptionId);
     };

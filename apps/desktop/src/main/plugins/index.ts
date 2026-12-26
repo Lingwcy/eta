@@ -1,8 +1,9 @@
 import { spawn } from "node:child_process";
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { randomUUID } from "node:crypto";
+import { existsSync, readdirSync, readFileSync, realpathSync } from "node:fs";
 import { chmod, copyFile, mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
-import { basename, join, resolve } from "node:path";
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { pathToFileURL } from "node:url";
 import type { JsonValue } from "@earendil-works/chord/json";
 import { defineExtension, defineTool, section } from "@eta/agent";
@@ -38,6 +39,7 @@ interface RawEtaPluginManifest {
   readonly tags?: readonly string[];
   readonly entry?: string;
   readonly skills?: readonly string[];
+  readonly deferred?: boolean;
   readonly samplePrompt?: string;
   readonly samplePromptZh?: string;
   readonly tools?: readonly DesktopPluginToolInfo[];
@@ -63,6 +65,7 @@ interface RegisteredPluginTool {
   readonly label?: string;
   readonly description: string;
   readonly parameters: Record<string, unknown>;
+  readonly deferred?: boolean;
   readonly execute: (
     toolCallId: string,
     params: Record<string, unknown>,
@@ -92,6 +95,7 @@ interface DiscoveredPlugin {
   readonly readme?: string;
   readonly readmeZh?: string;
   readonly declaredTools: readonly DesktopPluginToolInfo[];
+  readonly deferred: boolean;
   readonly rootDir: string;
   readonly removablePackage: boolean;
   readonly entryPath: string;
@@ -113,6 +117,7 @@ interface LoadedPlugin {
   readonly extension: Extension;
   readonly tools: readonly DesktopPluginToolInfo[];
   readonly checkHealth?: (signal?: AbortSignal) => Promise<unknown>;
+  readonly dispose?: () => void | Promise<void>;
 }
 
 interface ActiveTask {
@@ -144,12 +149,53 @@ function toSectionKey(pluginId: string): string {
 }
 
 function normalizePluginId(raw: string): string {
-  return raw
+  const id = raw
     .trim()
     .replace(/^@[^/]+\//, "")
     .replace(/[^A-Za-z0-9._-]+/g, "-")
-    .replace(/^-+|-+$/g, "")
+    .replace(/^[.-]+|[.-]+$/g, "")
     .toLowerCase();
+  if (!id || id.includes("..")) return "";
+  return id;
+}
+
+function isInsideBase(base: string, candidate: string, allowBase: boolean): boolean {
+  const rel = relative(base, candidate);
+  if (rel === "") return allowBase;
+  return rel !== ".." && !rel.startsWith(`..${sep}`) && !isAbsolute(rel);
+}
+
+function canonicalExistingSync(target: string): string {
+  const abs = resolve(target);
+  try {
+    return realpathSync(abs);
+  } catch (error) {
+    if (!(error instanceof Error && "code" in error && error.code === "ENOENT")) throw error;
+    const parent = dirname(abs);
+    if (parent === abs) return abs;
+    return join(canonicalExistingSync(parent), basename(abs));
+  }
+}
+
+/** Resolve a manifest-declared path strictly inside `baseDir`, rejecting lexical and symlink escapes. */
+function resolveContainedPath(
+  baseDir: string,
+  rawPath: string,
+  options: { allowBase?: boolean } = {},
+): string | undefined {
+  if (typeof rawPath !== "string" || !rawPath.trim()) return undefined;
+  const base = resolve(baseDir);
+  const candidate = resolve(base, rawPath);
+  const allowBase = options.allowBase === true;
+  if (!isInsideBase(base, candidate, allowBase)) return undefined;
+  try {
+    const realBase = canonicalExistingSync(base);
+    const realCandidate = canonicalExistingSync(candidate);
+    if (!isInsideBase(realBase, realCandidate, allowBase)) return undefined;
+  } catch {
+    return undefined;
+  }
+  return candidate;
 }
 
 function readOptionalMarkdown(filePath: string, maxChars = 32_768): string | undefined {
@@ -384,9 +430,17 @@ export class DesktopPluginManager {
           [
             "-NoProfile",
             "-Command",
-            `Expand-Archive -Force -Path '${archivePath}' -DestinationPath '${this.managedBinDir}'`,
+            "Expand-Archive -Force -LiteralPath $env:ETA_PIXI_ARCHIVE -DestinationPath $env:ETA_PIXI_DEST",
           ],
-          { cwd: this.managedBinDir, signal },
+          {
+            cwd: this.managedBinDir,
+            env: {
+              ...process.env,
+              ETA_PIXI_ARCHIVE: archivePath,
+              ETA_PIXI_DEST: this.managedBinDir,
+            },
+            signal,
+          },
         );
       }
     } finally {
@@ -457,13 +511,18 @@ export class DesktopPluginManager {
 
   private async writePersistedState(): Promise<void> {
     await mkdir(this.dataRoot, { recursive: true });
-    const tmp = `${this.storePath}.tmp`;
-    await writeFile(
-      tmp,
-      `${JSON.stringify({ enabled: [...this.enabledIds].sort() }, null, 2)}\n`,
-      "utf8",
-    );
-    await rename(tmp, this.storePath);
+    const tmp = `${this.storePath}.${randomUUID()}.tmp`;
+    try {
+      await writeFile(
+        tmp,
+        `${JSON.stringify({ enabled: [...this.enabledIds].sort() }, null, 2)}\n`,
+        { encoding: "utf8", flag: "wx", mode: 0o600 },
+      );
+      await rename(tmp, this.storePath);
+    } catch (error) {
+      await rm(tmp, { force: true }).catch(() => {});
+      throw error;
+    }
   }
 
   private scanCatalog(): void {
@@ -496,22 +555,33 @@ export class DesktopPluginManager {
 
         const entryRel = meta?.entry || piExtEntry;
         if (!entryRel) continue;
-        const entryPath = resolve(pluginDir, entryRel);
-        if (!existsSync(entryPath)) continue;
+        const entryPath = resolveContainedPath(pluginDir, entryRel);
+        if (!entryPath || !existsSync(entryPath)) continue;
 
         const rawSkillDirs = meta?.skills ?? pkg.pi?.skills ?? [];
-        const skillDirs = rawSkillDirs.map((rel) => resolve(pluginDir, rel));
+        const skillDirs = rawSkillDirs
+          .map((rel) => resolveContainedPath(pluginDir, rel, { allowBase: true }))
+          .filter((dir): dir is string => Boolean(dir));
 
         let runtime: DiscoveredPlugin["runtime"];
         if (meta?.runtime?.kind === "pixi") {
-          runtime = {
-            kind: "pixi",
-            manifestPath: resolve(pluginDir, meta.runtime.manifest || "./pixi.toml"),
-            envDir: resolve(pluginDir, meta.runtime.envDir || "./.pixi"),
-            postInstallTask: meta.runtime.postInstallTask,
-            extraDirs: (meta.runtime.extraDirs ?? []).map((rel) => resolve(pluginDir, rel)),
-            estimatedSize: meta.runtime.estimatedSize,
-          };
+          const resolvedManifest = resolveContainedPath(
+            pluginDir,
+            meta.runtime.manifest || "./pixi.toml",
+          );
+          const resolvedEnvDir = resolveContainedPath(pluginDir, meta.runtime.envDir || "./.pixi");
+          if (resolvedManifest && resolvedEnvDir) {
+            runtime = {
+              kind: "pixi",
+              manifestPath: resolvedManifest,
+              envDir: resolvedEnvDir,
+              postInstallTask: meta.runtime.postInstallTask,
+              extraDirs: (meta.runtime.extraDirs ?? [])
+                .map((rel) => resolveContainedPath(pluginDir, rel))
+                .filter((dir): dir is string => Boolean(dir)),
+              estimatedSize: meta.runtime.estimatedSize,
+            };
+          }
         }
 
         const rawPublisher =
@@ -550,6 +620,7 @@ export class DesktopPluginManager {
           readme: readOptionalMarkdown(join(pluginDir, "README.md")),
           readmeZh: readOptionalMarkdown(join(pluginDir, "README.zh-CN.md")),
           declaredTools,
+          deferred: meta?.deferred === true,
           rootDir: pluginDir,
           removablePackage: resolve(rootDir) === resolve(this.userPluginsRoot),
           entryPath,
@@ -563,12 +634,30 @@ export class DesktopPluginManager {
     }
   }
 
+  private async disposeLoadedPlugin(id: string): Promise<void> {
+    const existing = this.loaded.get(id);
+    if (!existing) return;
+    this.loaded.delete(id);
+    if (existing.dispose) {
+      try {
+        await existing.dispose();
+      } catch {
+        // Never allow a faulty plugin disposer to block disabling, reloading, or shutdown.
+      }
+    }
+  }
+
   private async loadPlugin(id: string): Promise<void> {
     const plugin = this.discovered.get(id);
     if (!plugin) return;
+    await this.disposeLoadedPlugin(id);
     this.errors.delete(id);
     try {
-      const modUrl = `${pathToFileURL(plugin.entryPath).href}?v=${Date.now()}`;
+      const safeEntryPath = resolveContainedPath(plugin.rootDir, plugin.entryPath);
+      if (!safeEntryPath) {
+        throw new Error(`Plugin entry '${plugin.entryPath}' escapes plugin directory.`);
+      }
+      const modUrl = `${pathToFileURL(safeEntryPath).href}?v=${Date.now()}`;
       const mod = (await import(modUrl)) as {
         default?: (api: {
           readonly runtimeDir?: string;
@@ -578,8 +667,9 @@ export class DesktopPluginManager {
           on?: (...args: unknown[]) => void;
           registerShortcut?: (...args: unknown[]) => void;
           registerFlag?: (...args: unknown[]) => void;
-        }) => void | Promise<void>;
+        }) => void | (() => void | Promise<void>) | Promise<void | (() => void | Promise<void>)>;
         checkHealth?: (signal?: AbortSignal) => Promise<unknown>;
+        dispose?: () => void | Promise<void>;
       };
       if (typeof mod.default !== "function") {
         throw new Error(
@@ -588,7 +678,7 @@ export class DesktopPluginManager {
       }
       const collected: RegisteredPluginTool[] = [];
       const runtimeLocation = plugin.runtime ? this.resolveRuntimeLocation(plugin) : undefined;
-      await mod.default({
+      const returnedCleanup = await mod.default({
         runtimeDir: runtimeLocation?.runtimeDir,
         pixiBin: this.findPixiBinary(),
         registerTool: (tool) => {
@@ -599,12 +689,26 @@ export class DesktopPluginManager {
         registerShortcut: () => {},
         registerFlag: () => {},
       });
+      const cleanupFns = [
+        typeof returnedCleanup === "function" ? returnedCleanup : undefined,
+        typeof mod.dispose === "function" ? mod.dispose : undefined,
+      ].filter((fn): fn is () => void | Promise<void> => Boolean(fn));
+      const dispose =
+        cleanupFns.length > 0
+          ? async () => {
+              for (const fn of cleanupFns) {
+                await fn();
+              }
+            }
+          : undefined;
 
-      const etaTools: ToolRegistration[] = collected.map((tool) =>
-        defineTool({
+      const etaTools: ToolRegistration[] = collected.map((tool) => {
+        const deferred = tool.deferred ?? plugin.deferred;
+        return defineTool({
           name: tool.name,
           description: tool.description,
           parameters: tool.parameters,
+          ...(deferred ? { deferred: true } : {}),
           structuredOutputSchema: { type: "object", additionalProperties: true },
           replay: "unsafe",
           executionMode: "sequential",
@@ -624,8 +728,8 @@ export class DesktopPluginManager {
               };
             }
           },
-        }),
-      );
+        });
+      });
 
       const skills = collectSkillMarkdown(plugin.skillDirs);
       const extSections = skills.body
@@ -651,6 +755,7 @@ export class DesktopPluginManager {
           description: t.description,
         })),
         checkHealth: typeof mod.checkHealth === "function" ? mod.checkHealth : undefined,
+        ...(dispose ? { dispose } : {}),
       });
     } catch (error) {
       this.loaded.delete(id);
@@ -736,7 +841,7 @@ export class DesktopPluginManager {
       if (this.discovered.has(id) && !this.loaded.has(id)) {
         await this.loadPlugin(id);
       } else if (!this.discovered.has(id)) {
-        this.loaded.delete(id);
+        await this.disposeLoadedPlugin(id);
       }
     }
     this.notify();
@@ -753,7 +858,7 @@ export class DesktopPluginManager {
       await this.loadPlugin(pluginId);
     } else {
       this.enabledIds.delete(pluginId);
-      this.loaded.delete(pluginId);
+      await this.disposeLoadedPlugin(pluginId);
       this.errors.delete(pluginId);
     }
     await this.writePersistedState();
@@ -919,25 +1024,36 @@ export class DesktopPluginManager {
     try {
       // 1) Disable immediately so open threads unload tools & skill prompt sections
       this.enabledIds.delete(pluginId);
-      this.loaded.delete(pluginId);
+      await this.disposeLoadedPlugin(pluginId);
       this.errors.delete(pluginId);
       await this.writePersistedState();
 
       // 2) Delete managed writable runtime dir (<dataRoot>/plugin-runtimes/<id>)
-      const managedRuntimeDir = join(this.runtimesRoot, plugin.id);
-      await rm(managedRuntimeDir, { recursive: true, force: true });
+      const managedRuntimeDir = resolveContainedPath(this.runtimesRoot, plugin.id);
+      if (managedRuntimeDir) {
+        await rm(managedRuntimeDir, { recursive: true, force: true });
+      }
 
-      // 3) Delete in-place runtime dirs inside plugin root (dev checkout .pixi / extraDirs like .p2rank)
+      // 3) Delete in-place runtime dirs strictly inside plugin root (dev checkout .pixi / extraDirs)
       if (plugin.runtime) {
-        await rm(plugin.runtime.envDir, { recursive: true, force: true });
+        const safeEnvDir = resolveContainedPath(plugin.rootDir, plugin.runtime.envDir);
+        if (safeEnvDir) {
+          await rm(safeEnvDir, { recursive: true, force: true });
+        }
         for (const extraDir of plugin.runtime.extraDirs) {
-          await rm(extraDir, { recursive: true, force: true });
+          const safeExtraDir = resolveContainedPath(plugin.rootDir, extraDir);
+          if (safeExtraDir) {
+            await rm(safeExtraDir, { recursive: true, force: true });
+          }
         }
       }
 
       // 4) If user-installed under userData/plugins/<id>, remove the plugin package folder too
       if (plugin.removablePackage) {
-        await rm(plugin.rootDir, { recursive: true, force: true });
+        const safePackageDir = resolveContainedPath(this.userPluginsRoot, plugin.rootDir);
+        if (safePackageDir) {
+          await rm(safePackageDir, { recursive: true, force: true });
+        }
         this.scanCatalog();
       }
 
@@ -986,7 +1102,7 @@ export class DesktopPluginManager {
       return { ok: true, summary: `Loaded ${loaded?.tools.length ?? 0} tool(s)` };
     } finally {
       if (!wasEnabled && !wasLoaded) {
-        this.loaded.delete(pluginId);
+        await this.disposeLoadedPlugin(pluginId);
         this.errors.delete(pluginId);
       }
     }
@@ -1018,5 +1134,16 @@ export class DesktopPluginManager {
       if (plugin?.piExtensionDir) paths.push(plugin.piExtensionDir);
     }
     return paths;
+  }
+
+  /** Cancels in-flight tasks and runs dispose hooks for all loaded plugins on shutdown. */
+  async dispose(): Promise<void> {
+    for (const active of this.activeTasks.values()) {
+      active.controller.abort();
+    }
+    this.activeTasks.clear();
+    for (const id of this.loaded.keys()) {
+      await this.disposeLoadedPlugin(id);
+    }
   }
 }

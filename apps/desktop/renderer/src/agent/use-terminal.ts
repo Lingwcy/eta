@@ -50,6 +50,7 @@ export interface TerminalViewHandles {
   write: (data: string) => void;
   clear: () => void;
   focus: () => void;
+  readBuffer?: (maxLines?: number) => string;
 }
 
 /** Imperative stream hub keeps raw PTY stdout completely out of React state. */
@@ -98,6 +99,10 @@ export class TerminalStreamHub {
 
   focus(terminalId: string) {
     this.handles.get(terminalId)?.focus();
+  }
+
+  readBuffer(terminalId: string, maxLines = 120): string {
+    return this.handles.get(terminalId)?.readBuffer?.(maxLines) ?? "";
   }
 
   remove(terminalId: string) {

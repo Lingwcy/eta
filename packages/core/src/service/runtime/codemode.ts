@@ -1,6 +1,7 @@
 import { AgentDoc, NestedCallDoc, defineDoc } from "@eta/agent";
-import type { ConversationId, Tx } from "@eta/agent";
+import type { ConversationId, RegistrySnapshot, Tx } from "@eta/agent";
 import { CodemodeRunDoc, createCodemodeExtension } from "@eta/agent/codemode";
+import type { CodemodeNamespace } from "@eta/agent/codemode";
 import { CodemodeSandbox, loadQuickJSWasm } from "@earendil-works/pi-codemode";
 import type { CodemodeRunOptions } from "@earendil-works/pi-codemode";
 import type { AgentMode } from "../../shared/runtime-settings.ts";
@@ -25,6 +26,95 @@ export const codemodeLimits = {
   memoryLimitBytes: 128 * 1024 * 1024,
   workers: 4,
 } as const;
+
+export const BUILT_IN_CODEMODE_NAMESPACES: readonly CodemodeNamespace[] = [
+  {
+    name: "subagent",
+    prefix: "subagent",
+    description: "Durable child-agent delegation and coordination.",
+  },
+  {
+    name: "schedule",
+    prefix: "schedule",
+    description: "Recurring and one-off scheduled tasks.",
+  },
+  {
+    name: "computer",
+    prefix: "computer",
+    description: "Desktop GUI accessibility observation, screenshots, and input control.",
+  },
+  {
+    name: "compute",
+    prefix: "compute",
+    description: "Cloud GPU/TPU compute accounts, sessions, execution, and tunnels.",
+  },
+];
+
+function commonUnderscorePrefix(names: readonly string[]): string | undefined {
+  if (names.length === 0) return undefined;
+  const firstParts = names[0]!.split("_");
+  if (firstParts.length < 2 || !firstParts[0]) return undefined;
+  let shared = firstParts.slice(0, -1);
+  for (let i = 1; i < names.length; i++) {
+    const parts = names[i]!.split("_");
+    let matched = 0;
+    while (
+      matched < shared.length &&
+      matched < parts.length - 1 &&
+      parts[matched] === shared[matched]
+    ) {
+      matched++;
+    }
+    shared = shared.slice(0, matched);
+    if (shared.length === 0) return undefined;
+  }
+  return `${shared.join("_")}_`;
+}
+
+/** Build Code mode namespaces from built-in domains, MCP prefixes, and installed plugins. */
+export function deriveCodemodeNamespaces(snapshot: RegistrySnapshot): readonly CodemodeNamespace[] {
+  const namespaces: CodemodeNamespace[] = [...BUILT_IN_CODEMODE_NAMESPACES];
+  const seenNames = new Set(namespaces.map((ns) => ns.name));
+  const seenPrefixes = new Set(namespaces.map((ns) => ns.prefix));
+  const allTools = snapshot.tools();
+
+  for (const { tool } of allTools) {
+    const match = /^mcp__(.+?)__/.exec(tool.name);
+    if (!match) continue;
+    const server = match[1]!;
+    const prefix = `mcp__${server}__`;
+    if (seenPrefixes.has(prefix) || seenNames.has(server)) continue;
+    seenNames.add(server);
+    seenPrefixes.add(prefix);
+    namespaces.push({
+      name: server,
+      prefix,
+      description: `MCP server "${server}" tools.`,
+    });
+  }
+
+  for (const ext of snapshot.installed()) {
+    if (!ext.name.startsWith("plugin:")) continue;
+    const pluginId = ext.name.slice("plugin:".length);
+    if (!pluginId || seenNames.has(pluginId)) continue;
+    const toolNames = (ext.tools ?? []).map((tool) => tool.name);
+    const prefix = commonUnderscorePrefix(toolNames);
+    if (!prefix || seenPrefixes.has(prefix)) continue;
+    const collides = allTools.some(
+      ({ extension, tool }) => extension.name !== ext.name && tool.name.startsWith(prefix),
+    );
+    if (collides) continue;
+    seenNames.add(pluginId);
+    seenPrefixes.add(prefix);
+    namespaces.push({
+      name: pluginId,
+      prefix,
+      description: `Tools provided by plugin "${pluginId}".`,
+    });
+  }
+
+  return namespaces;
+}
 
 // Capacity belongs to the host, across threads, and is released only on actual worker exit.
 let workers = 0;
@@ -62,8 +152,19 @@ export class RuntimeCodemodeSandbox extends CodemodeSandbox {
   }
 }
 
-export function runtimeCodemode(sandbox: RuntimeCodemodeSandbox) {
-  const extension = createCodemodeExtension({ sandbox, models: false });
+export function runtimeCodemode(
+  sandbox: RuntimeCodemodeSandbox,
+  namespaces:
+    | readonly CodemodeNamespace[]
+    | (() => readonly CodemodeNamespace[]) = BUILT_IN_CODEMODE_NAMESPACES,
+) {
+  const extension = createCodemodeExtension({
+    sandbox,
+    models: false,
+    get namespaces() {
+      return typeof namespaces === "function" ? namespaces() : namespaces;
+    },
+  });
   return {
     ...extension,
     // Deferred keeps legacy conversations in standard mode without a migration that rewrites work.

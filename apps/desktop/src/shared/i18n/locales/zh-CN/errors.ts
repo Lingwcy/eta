@@ -62,4 +62,9 @@ export default {
   "terminal.sshTargetRequired": "打开远程终端前请先选择 SSH 主机",
   "terminal.startFailed": "无法启动终端会话",
   "terminal.notFound": "找不到该终端会话",
+  "attachment.missing": "找不到该文件或文件夹",
+  "attachment.tooLarge": "文件过大，无法添加为附件",
+  "attachment.unsupportedBinary": "暂不支持直接附加二进制文件",
+  "attachment.pdfNoText": "此 PDF 未包含可提取的文本",
+  "attachment.unreadable": "无法读取该附件",
 } as const;

@@ -11,7 +11,7 @@ import { dirname, sep } from "node:path";
 import { AppPathsService } from "../../platform/app-paths.ts";
 import { WorkspaceOwnershipService } from "../workspaces/ownership.ts";
 import { clampThinkingLevel } from "@earendil-works/pi-ai";
-import { Context, DateTime, Effect, Layer, SynchronizedRef } from "effect";
+import { Context, DateTime, Effect, Layer, Semaphore } from "effect";
 import type { OperationAdmission, SessionResponse, ThinkingLevel } from "../../agent/protocol.ts";
 import { ScheduleLifecycleService } from "../schedules/lifecycle.ts";
 import { CoreEnvironmentService } from "../environment.ts";
@@ -135,10 +135,27 @@ export class ThreadService extends Context.Service<
       const conversations = yield* ConversationService;
       const observations = yield* ObservationService;
       const runs = yield* RunSupervisorService;
-      const mutations = yield* SynchronizedRef.make(0);
-      const locked = <A, E>(action: Effect.Effect<A, E>) =>
-        SynchronizedRef.modifyEffect(mutations, () =>
-          action.pipe(Effect.map((result) => [result, 0] as const)),
+      const createLock = yield* Semaphore.make(1);
+      const threadLocks = new Map<string, { semaphore: Semaphore.Semaphore; users: number }>();
+      // Lock order is strictly `lockedCreate` -> `lockedThread(id)`, never the reverse.
+      const lockedCreate = <A, E>(action: Effect.Effect<A, E>) =>
+        createLock.withPermit(action).pipe(Effect.uninterruptible);
+      const lockedThread = <A, E>(id: string, action: Effect.Effect<A, E>) =>
+        Effect.acquireUseRelease(
+          Effect.sync(() => {
+            let entry = threadLocks.get(id);
+            if (!entry) {
+              entry = { semaphore: Semaphore.makeUnsafe(1), users: 0 };
+              threadLocks.set(id, entry);
+            }
+            entry.users++;
+            return entry;
+          }),
+          (entry) => entry.semaphore.withPermit(action),
+          (entry) =>
+            Effect.sync(() => {
+              if (--entry.users === 0 && threadLocks.get(id) === entry) threadLocks.delete(id);
+            }),
         ).pipe(Effect.uninterruptible);
       const get = Effect.fn("ThreadService.get")(function* (id: string) {
         const thread = (yield* catalog.read).threads.find((value) => value.id === id);
@@ -241,7 +258,8 @@ export class ThreadService extends Context.Service<
       });
       return ThreadService.of({
         decideApproval: (id, requestId, approved, reuse) =>
-          locked(
+          lockedThread(
+            id,
             Effect.gen(function* () {
               const runtime = yield* runtimeFor(id, true);
               if (runtime.recoveryRequired)
@@ -298,7 +316,7 @@ export class ThreadService extends Context.Service<
             return yield* adapter("无法读取子智能体", runtime.subagents.list);
           });
           // A read wait must yield both the mutation lock and its fiber when Core closes.
-          return command.action === "wait" ? execute : locked(execute);
+          return command.action === "wait" ? execute : lockedThread(id, execute);
         },
         openSubagent: (id, path) =>
           Effect.gen(function* () {
@@ -307,7 +325,8 @@ export class ThreadService extends Context.Service<
             return yield* observations.snapshot(child);
           }),
         unloadSkill: (id, name) =>
-          locked(
+          lockedThread(
+            id,
             Effect.gen(function* () {
               const runtime = yield* runtimeFor(id);
               if (
@@ -339,9 +358,10 @@ export class ThreadService extends Context.Service<
               ),
             ),
           ),
-        open: (id) => locked(open(id)),
+        open: (id) => lockedThread(id, open(id)),
         configureSandbox: (id, mode) =>
-          locked(
+          lockedThread(
+            id,
             Effect.gen(function* () {
               const selected = yield* adapter(
                 "无效沙盒模式",
@@ -378,7 +398,8 @@ export class ThreadService extends Context.Service<
             return yield* adapter("无法检查恢复状态", () => readRecovery(runtime));
           }),
         enqueueTask: (id, kind, input, requestId) =>
-          locked(
+          lockedThread(
+            id,
             Effect.gen(function* () {
               const runtime = yield* runtimeFor(id, true);
               return yield* adapter("无法接收宿主任务", () =>
@@ -392,7 +413,7 @@ export class ThreadService extends Context.Service<
             return yield* adapter("无法读取宿主任务", () => readTask(runtime, taskId));
           }),
         create: (workspaceId, requestId, configuration) =>
-          locked(
+          lockedCreate(
             Effect.gen(function* () {
               const ssh: SshBinding | undefined =
                 configuration?.ssh !== undefined
@@ -421,7 +442,7 @@ export class ThreadService extends Context.Service<
                       code: "InvalidInput",
                       message: "此创建请求已经绑定到另一个工作区",
                     });
-                  return yield* open(existing.id);
+                  return yield* lockedThread(existing.id, open(existing.id));
                 }
               }
               const selectedWorkspace =
@@ -463,40 +484,46 @@ export class ThreadService extends Context.Service<
                 ...(requestId ? { requestId } : {}),
                 ...(ssh ? { ssh } : {}),
               };
-              yield* Effect.gen(function* () {
-                yield* registry.acquire(
-                  ref,
-                  {
-                    model: { provider: model.provider, modelId: model.id },
-                    thinkingLevel: thinkingLevel === "off" ? null : thinkingLevel,
-                    cwd: workspace.cwd,
-                    instructions,
-                  },
-                  configuration?.sandboxMode,
-                  ssh,
-                );
-                yield* catalog.update((state) => ({
-                  ...state,
-                  threads: [...state.threads, thread],
-                }));
-              }).pipe(
-                Effect.catch((error) =>
-                  Effect.gen(function* () {
-                    yield* registry
-                      .close(ref)
-                      .pipe(Effect.catch((cleanup) => Effect.logError(cleanup.message)));
-                    yield* repository
-                      .quarantine(ref)
-                      .pipe(Effect.catch((cleanup) => Effect.logError(cleanup.message)));
-                    return yield* Effect.fail(error);
-                  }),
-                ),
+              return yield* lockedThread(
+                thread.id,
+                Effect.gen(function* () {
+                  yield* Effect.gen(function* () {
+                    yield* registry.acquire(
+                      ref,
+                      {
+                        model: { provider: model.provider, modelId: model.id },
+                        thinkingLevel: thinkingLevel === "off" ? null : thinkingLevel,
+                        cwd: workspace.cwd,
+                        instructions,
+                      },
+                      configuration?.sandboxMode,
+                      ssh,
+                    );
+                    yield* catalog.update((state) => ({
+                      ...state,
+                      threads: [...state.threads, thread],
+                    }));
+                  }).pipe(
+                    Effect.catch((error) =>
+                      Effect.gen(function* () {
+                        yield* registry
+                          .close(ref)
+                          .pipe(Effect.catch((cleanup) => Effect.logError(cleanup.message)));
+                        yield* repository
+                          .quarantine(ref)
+                          .pipe(Effect.catch((cleanup) => Effect.logError(cleanup.message)));
+                        return yield* Effect.fail(error);
+                      }),
+                    ),
+                  );
+                  return yield* open(thread.id);
+                }),
               );
-              return yield* open(thread.id);
             }),
           ),
         move: (id, projectId) =>
-          locked(
+          lockedThread(
+            id,
             Effect.gen(function* () {
               if (
                 projectId !== null &&
@@ -510,7 +537,8 @@ export class ThreadService extends Context.Service<
           schedules.coordinate(
             id,
             "delete",
-            locked(
+            lockedThread(
+              id,
               Effect.gen(function* () {
                 const thread = yield* get(id);
                 if (yield* registry.busy(thread.sessionRef))
@@ -582,12 +610,16 @@ export class ThreadService extends Context.Service<
         rename: (id, title) =>
           !title.trim()
             ? Effect.fail(new CoreError({ code: "InvalidInput", message: "标题不能为空" }))
-            : locked(change(id, (thread) => applyManualTitle(thread, title))),
+            : lockedThread(
+                id,
+                change(id, (thread) => applyManualTitle(thread, title)),
+              ),
         archive: (id, archived) =>
           schedules.coordinate(
             id,
             archived ? "archive" : "restore",
-            locked(
+            lockedThread(
+              id,
               Effect.gen(function* () {
                 const existing = yield* get(id);
                 const runtime = yield* registry.peek(existing.sessionRef);
@@ -613,7 +645,8 @@ export class ThreadService extends Context.Service<
             ),
           ),
         submit: (id, prompt, requestId, images, whenBusy) =>
-          locked(
+          lockedThread(
+            id,
             Effect.gen(function* () {
               const runtime = yield* runtimeFor(id, true);
               const current = yield* get(id);
@@ -645,32 +678,37 @@ export class ThreadService extends Context.Service<
             }),
           ),
         withdrawInput: (id, operationId) =>
-          locked(
+          lockedThread(
+            id,
             Effect.gen(function* () {
               const runtime = yield* runtimeFor(id);
               return yield* adapter("无法撤回消息", () => withdrawInput(runtime, operationId));
             }),
           ),
         stop: (id) =>
-          locked(
+          lockedThread(
+            id,
             Effect.gen(function* () {
               yield* runs.stop(yield* runtimeFor(id));
             }),
           ),
         resume: (id) =>
-          locked(
+          lockedThread(
+            id,
             Effect.gen(function* () {
               yield* runs.resume(yield* runtimeFor(id, true));
             }),
           ),
         compact: (id) =>
-          locked(
+          lockedThread(
+            id,
             Effect.gen(function* () {
               yield* runs.compact(yield* runtimeFor(id, true));
             }),
           ),
         configure: (id, provider, modelId, level) =>
-          locked(
+          lockedThread(
+            id,
             Effect.gen(function* () {
               yield* conversations.configure(yield* runtimeFor(id, true), provider, modelId, level);
               return yield* open(id);

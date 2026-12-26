@@ -76,6 +76,12 @@ import type {
   WorkspaceFilePreviewInput,
   WorkspaceFilePreviewResult,
 } from "./shared/workspace-files.ts";
+import type {
+  PrepareAttachmentInput,
+  PreparedAttachmentResult,
+  WorkspaceFileSearchInput,
+  WorkspaceFileSearchResult,
+} from "./shared/composer-context.ts";
 
 export type AgentEvent =
   | { type: "snapshot"; value: SnapshotResponse }
@@ -201,6 +207,11 @@ export interface DesktopBridge extends AgentBridge {
   openThreadWindow(id: string): Promise<void>;
   openThreadFile(id: string, mode: "default" | "reveal" | "choose"): Promise<void>;
   readWorkspaceFile(input: WorkspaceFilePreviewInput): Promise<WorkspaceFilePreviewResult>;
+  searchWorkspaceFiles?(input: WorkspaceFileSearchInput): Promise<WorkspaceFileSearchResult>;
+  prepareAttachment?(input: PrepareAttachmentInput): Promise<PreparedAttachmentResult>;
+  getPathForFile?(file: File): string | null;
+  chooseFiles?(options?: { cwd?: string; multiple?: boolean }): Promise<readonly string[]>;
+  readClipboardFiles?(): Promise<readonly string[]>;
   availableEditors(): Promise<readonly FileEditorOption[]>;
   openFileTarget(input: OpenFileTargetInput): Promise<void>;
   openExternalUrl(url: string): Promise<void>;

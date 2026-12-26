@@ -42,6 +42,7 @@ catalog:
   expo-image-picker: ~57.0.21
   expo-file-system: ~57.0.7
   "@pierre/diffs": 1.6.2
+  unpdf: 3.1.0
 overrides:
   # The adapter's ^rc range also accepts incompatible stable releases.
   "@effect/platform-node-shared": "catalog:"

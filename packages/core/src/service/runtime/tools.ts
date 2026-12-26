@@ -1,6 +1,14 @@
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import { GenerationTask, LiveDoc, ROOT_CONVERSATION_ID, hook } from "@eta/agent";
-import type { Harness, Registry, Conversation, Extension, Storage } from "@eta/agent";
+import type {
+  Harness,
+  Registry,
+  Conversation,
+  Extension,
+  Storage,
+  ToolRegistration,
+} from "@eta/agent";
+import { createToolSearchTool } from "@eta/agent/tool-search";
 import { omitImages } from "../../images/content.ts";
 import type { RuntimeSettings } from "../../shared/runtime-settings.ts";
 import type { SkillCatalog } from "../../skills/types.ts";
@@ -9,6 +17,37 @@ import type { CoreEnvironment } from "../environment.ts";
 import { createSkillsExtension, SkillsDoc } from "../skills/extension.ts";
 import { InputsDoc, RecoveryDoc } from "../runs/inputs.ts";
 import { boundComputerImages } from "../../computer/images.ts";
+
+/**
+ * Wrap `@eta/agent/tool-search` so Standard Mode never discovers or lifts `codemode`
+ * out of `modelTools.remove`, while still discovering deferred plugin/host tools on demand.
+ */
+function createRuntimeToolSearchTool() {
+  const base = createToolSearchTool();
+  return {
+    ...base,
+    execute: (
+      input: Parameters<typeof base.execute>[0],
+      api: Parameters<typeof base.execute>[1],
+      context: Parameters<typeof base.execute>[2],
+    ) =>
+      base.execute(
+        input,
+        Object.create(api, {
+          agent: {
+            value: async (ctx: Parameters<typeof api.agent>[0]) => {
+              const agent = await api.agent(ctx);
+              return {
+                ...agent,
+                deferred: agent.deferred.filter((tool) => tool.name !== "codemode"),
+              };
+            },
+          },
+        }),
+        context,
+      ),
+  };
+}
 
 export function createRuntimeTools({
   registry,
@@ -32,6 +71,7 @@ export function createRuntimeTools({
   const codingTools = registry.snapshot().extension("coding-tools")!;
   const webTools = registry.snapshot().extension("web-tools");
   const codemode = registry.snapshot().extension("codemode")!.tools![0]!;
+  const toolSearch = createRuntimeToolSearchTool();
   let computer: Extension | undefined;
   const installedPlugins = new Set<string>();
   let skills = createSkillsExtension(
@@ -128,6 +168,18 @@ export function createRuntimeTools({
       registry.install(pluginExtension);
       installedPlugins.add(pluginExtension.name);
     }
+    const effectiveTools = new Map<string, ToolRegistration>();
+    for (const { tool } of registry.snapshot().tools()) effectiveTools.set(tool.name, tool);
+    const hasDiscoverableDeferred = [...effectiveTools.values()].some(
+      (tool) =>
+        tool.deferred === true &&
+        tool.name !== "codemode" &&
+        (tool.callers === undefined || tool.callers.includes("model")),
+    );
+    registry.install({
+      name: "tool-search",
+      tools: hasDiscoverableDeferred ? [toolSearch] : [],
+    });
     const pluginTools = activePlugins.flatMap((ext) => ext.tools ?? []);
     if (harness()) {
       const root = await harness()!.conversation(ROOT_CONVERSATION_ID, BACKGROUND_CONTEXT);
@@ -137,6 +189,7 @@ export function createRuntimeTools({
             subagentsEnabled && settings.subagents?.mode === "orchestrator"
               ? [
                   codemode,
+                  ...(hasDiscoverableDeferred ? [toolSearch] : []),
                   subagents.tool,
                   schedule,
                   ...(registry.snapshot().extension("computer")?.tools ?? []),

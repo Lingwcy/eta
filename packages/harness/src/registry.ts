@@ -19,7 +19,7 @@ import {
 import { createAntigravityAdapter } from "./adapters/antigravity.ts";
 import { createCodexAdapter } from "./adapters/codex.ts";
 import { createPiAdapter } from "./adapters/pi.ts";
-import { buildHarnessPrompt } from "./handoff.ts";
+import { buildHarnessPrompt, latestUserHasImageContent } from "./handoff.ts";
 import { ExternalHarnessSessionStore } from "./session-store.ts";
 import {
   HARNESS_TOOL_META_KEY,
@@ -81,7 +81,8 @@ function toPiModel(harnessId: ExternalHarnessId, spec: HarnessModelSpec): Model<
     provider: harnessId,
     api: `external-harness-${harnessId}`,
     baseUrl: `local-harness://${harnessId}`,
-    input: [...spec.input],
+    // Local CLI bridges only forward text prompts; do not advertise unsupported image input.
+    input: ["text"],
     reasoning: spec.reasoning && spec.thinkingLevels.length > 0,
     thinkingLevelMap,
     contextWindow: spec.contextWindow,
@@ -484,17 +485,22 @@ export class ExternalHarnessRegistry {
             threadId &&
             typeof rawSessionId === "string" &&
             rawSessionId.length > 0 &&
-            rawSessionId !== threadId
+            rawSessionId !== threadId &&
+            threadContext?.getRootSessionId
           ) {
-            const rootSessionId = threadContext?.getRootSessionId
-              ? await threadContext.getRootSessionId().catch(() => undefined)
-              : undefined;
-            if (rootSessionId && rawSessionId !== rootSessionId) {
+            const rootSessionId = await threadContext.getRootSessionId().catch(() => undefined);
+            if (!rootSessionId || rawSessionId !== rootSessionId) {
               sessionKey = `${threadId}\0${rawSessionId}`;
             }
           }
           const nativeSessionId =
             !ephemeral && sessionKey ? await this.sessions.get(sessionKey, adapter.id) : undefined;
+
+          if (latestUserHasImageContent(context)) {
+            throw new Error(
+              `Local external harness (${adapter.name}) does not support image attachments. Switch to a direct API model to send images.`,
+            );
+          }
 
           const prompt = buildHarnessPrompt(context, {
             hasNativeSession: Boolean(nativeSessionId),

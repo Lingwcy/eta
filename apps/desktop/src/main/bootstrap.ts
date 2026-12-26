@@ -88,7 +88,14 @@ import type { StorageTarget } from "../shared/storage.ts";
 import type { DesktopComputer } from "./computer/capability.ts";
 import type { ComputerPermission, ComputerStatus } from "../shared/computer.ts";
 import type { WorkspaceFilePreviewInput } from "../shared/workspace-files.ts";
+import type {
+  PrepareAttachmentInput,
+  WorkspaceFileSearchInput,
+  WorkspaceFileSearchResult,
+} from "../shared/composer-context.ts";
 import { readWorkspaceFilePreview, resolveWorkspaceFilePath } from "./platform/workspace-file.ts";
+import { searchWorkspaceFiles as searchLocalWorkspaceFiles } from "./platform/workspace-search.ts";
+import { prepareComposerAttachment } from "./platform/attachments.ts";
 import type { ResolvedTerminalContext } from "./terminal/registry.ts";
 
 async function createLocalDesktopApplication(
@@ -377,6 +384,55 @@ async function createLocalDesktopApplication(
       },
       readWorkspaceFile: async (input: WorkspaceFilePreviewInput) =>
         readWorkspaceFilePreview(input.path, await workspaceCwdFor(input.workspaceId)),
+      searchWorkspaceFiles: async (
+        input: WorkspaceFileSearchInput,
+      ): Promise<WorkspaceFileSearchResult> => {
+        let targetCwd: string | undefined;
+        if (input.threadId) {
+          let thread;
+          try {
+            thread = await run(threads.get(input.threadId));
+          } catch {
+            return { status: "unavailable", reason: "missing" };
+          }
+          if (thread.ssh) {
+            return { status: "unavailable", reason: "ssh-unsupported" };
+          }
+          try {
+            targetCwd = (await run(workspaces.get(thread.workspaceId))).cwd;
+          } catch {
+            return { status: "unavailable", reason: "missing" };
+          }
+        } else if (input.workspaceId) {
+          try {
+            targetCwd = (await run(workspaces.get(input.workspaceId))).cwd;
+          } catch {
+            return { status: "unavailable", reason: "missing" };
+          }
+        }
+        if (!targetCwd) {
+          return { status: "unavailable", reason: "missing" };
+        }
+        return searchLocalWorkspaceFiles(targetCwd, input.query, {
+          limit: input.limit,
+          includeDirs: input.includeDirs,
+        });
+      },
+      prepareAttachment: async (input: PrepareAttachmentInput) => {
+        const workspaceCwd = input.workspaceId
+          ? await workspaceCwdFor(input.workspaceId).catch(() => input.cwd)
+          : input.cwd;
+        const model =
+          input.provider && input.modelId
+            ? models.models.getModel(input.provider, input.modelId)
+            : undefined;
+        return prepareComposerAttachment({
+          ...input,
+          workspaceCwd,
+          processImage,
+          imageResize: model?.inputLimits?.images?.resize,
+        });
+      },
       resolveWorkspaceFilePath: async (path: string, workspaceId?: string) =>
         resolveWorkspaceFilePath(path, await workspaceCwdFor(workspaceId)),
       resolveTerminalContext: async (input: {
@@ -459,6 +515,7 @@ async function createLocalDesktopApplication(
       ) => run(threads.subscribe(id, onSnapshot, onError, path)),
       close: () =>
         (closing ??= (async () => {
+          await plugins.dispose();
           await sshConnect.dispose();
           compute.dispose();
           stopQuotaInvalidation();
@@ -475,6 +532,7 @@ async function createLocalDesktopApplication(
         })()),
     };
   } catch (error) {
+    await plugins.dispose();
     await sshConnect.dispose();
     compute.dispose();
     await runtime.dispose();

@@ -44,6 +44,7 @@ import { SandboxedExecutionEnv } from "../../platform/sandbox/environment.ts";
 import { gitReadRoots } from "../git/metadata.ts";
 import {
   configureAgentMode,
+  deriveCodemodeNamespaces,
   inheritAgentMode,
   runtimeCodemode,
   RuntimeCodemodeSandbox,
@@ -117,9 +118,18 @@ export class RuntimeRegistryService extends Context.Service<
       const serviceContext = yield* Effect.context<never>();
       const run = Effect.runPromiseWith(serviceContext);
       const opening = new Map<string, Promise<ThreadRuntime>>();
+      const settled = new Map<string, ThreadRuntime>();
+      const lastUsed = new Map<string, { readonly at: number; readonly epoch: number }>();
       const releasing = new Map<string, Promise<void>>();
+      const evicting = new Map<string, Promise<void>>();
+      const maxOpenRuntimes = environment.maxOpenRuntimes ?? 16;
+      const idleEvictMs = environment.idleEvictMs ?? 30_000;
+      let touchSequence = 0;
       let closing = false;
       const key = (ref: EtaSessionMetadata) => ref.metadata.id;
+      const touch = (id: string) => {
+        lastUsed.set(id, { at: Date.now(), epoch: ++touchSequence });
+      };
       const open = async (
         ref: EtaSessionMetadata,
         initial?: AgentChange,
@@ -179,7 +189,9 @@ export class RuntimeRegistryService extends Context.Service<
         );
         try {
           const registry = resources.registry(models, fileChanges.recorder(ref));
-          registry.install(runtimeCodemode(codemode));
+          registry.install(
+            runtimeCodemode(codemode, () => deriveCodemodeNamespaces(registry.snapshot())),
+          );
           // A worktree's shared Git metadata is readable without approval so status, log and diff work.
           const gitReadable = gitReadRoots(ref.metadata.cwd).catch(() => []);
           const approvals = createSandboxApprovals(
@@ -688,28 +700,128 @@ export class RuntimeRegistryService extends Context.Service<
         }
       };
       const cleanups = new WeakMap<ThreadRuntime, () => Promise<void>>();
+      const inFlightAcquires = new Map<string, number>();
+      let evictionTask: Promise<void> | undefined;
+      let evictionPending = false;
+      let evictionExcludeId: string | undefined;
+
+      const evictIdle = async (excludeId?: string) => {
+        if (closing || !Number.isFinite(maxOpenRuntimes) || maxOpenRuntimes < 1) return;
+        while (!closing && settled.size > maxOpenRuntimes) {
+          const now = Date.now();
+          const candidates = [...settled.entries()]
+            .flatMap(([id, record]) => {
+              if (
+                id === excludeId ||
+                releasing.has(id) ||
+                evicting.has(id) ||
+                (inFlightAcquires.get(id) ?? 0) > 0 ||
+                record.disposed ||
+                record.watches.size > 0 ||
+                record.running ||
+                record.recoveryRequired
+              ) {
+                return [];
+              }
+              const usage = lastUsed.get(id);
+              if (!usage || now - usage.at < idleEvictMs) return [];
+              const pending = opening.get(id);
+              if (!pending) return [];
+              return [{ id, record, pending, epoch: usage.epoch }];
+            })
+            .sort((a, b) => a.epoch - b.epoch);
+          if (candidates.length === 0) break;
+          let evictedAny = false;
+          for (const candidate of candidates) {
+            if (closing || settled.size <= maxOpenRuntimes) break;
+            let hasActiveWork = true;
+            try {
+              const inspection = await candidate.record.harness.inspect(BACKGROUND_CONTEXT);
+              hasActiveWork = inspection.submissions.length > 0 || inspection.tasks.length > 0;
+            } catch {
+              hasActiveWork = true;
+            }
+            if (hasActiveWork) continue;
+            // Re-validate exact runtime identity, recency epoch, and idle state across the await.
+            if (
+              closing ||
+              releasing.has(candidate.id) ||
+              evicting.has(candidate.id) ||
+              (inFlightAcquires.get(candidate.id) ?? 0) > 0 ||
+              opening.get(candidate.id) !== candidate.pending ||
+              settled.get(candidate.id) !== candidate.record ||
+              lastUsed.get(candidate.id)?.epoch !== candidate.epoch ||
+              candidate.record.disposed ||
+              candidate.record.watches.size > 0 ||
+              candidate.record.running ||
+              candidate.record.recoveryRequired
+            ) {
+              continue;
+            }
+            opening.delete(candidate.id);
+            settled.delete(candidate.id);
+            lastUsed.delete(candidate.id);
+            const eviction = Promise.resolve()
+              .then(() => cleanups.get(candidate.record)?.())
+              .catch(() => {})
+              .finally(() => {
+                if (evicting.get(candidate.id) === eviction) evicting.delete(candidate.id);
+              });
+            evicting.set(candidate.id, eviction);
+            await eviction;
+            evictedAny = true;
+          }
+          if (!evictedAny) break;
+        }
+      };
+
+      const scheduleEviction = (excludeId: string) => {
+        if (closing || !Number.isFinite(maxOpenRuntimes) || maxOpenRuntimes < 1) return;
+        if (settled.size <= maxOpenRuntimes) return;
+        evictionExcludeId = excludeId;
+        evictionPending = true;
+        if (evictionTask) return;
+        evictionTask = (async () => {
+          while (evictionPending && !closing) {
+            evictionPending = false;
+            const currentExclude = evictionExcludeId;
+            await evictIdle(currentExclude);
+          }
+        })().finally(() => {
+          evictionTask = undefined;
+          if (evictionPending && !closing && settled.size > maxOpenRuntimes) {
+            scheduleEviction(evictionExcludeId ?? excludeId);
+          }
+        });
+      };
+
       const closeOne = (ref: EtaSessionMetadata): Promise<void> => {
-        const existing = releasing.get(key(ref));
+        const id = key(ref);
+        const existing = releasing.get(id);
         if (existing) return existing;
-        const pending = opening.get(key(ref));
-        if (!pending) return Promise.resolve();
+        const pending = opening.get(id);
+        if (!pending) return evicting.get(id) ?? Promise.resolve();
         const release = pending.then(async (record) => {
           try {
             await cleanups.get(record)?.();
           } finally {
-            opening.delete(key(ref));
+            if (opening.get(id) === pending) opening.delete(id);
+            if (settled.get(id) === record) settled.delete(id);
+            lastUsed.delete(id);
           }
         });
-        releasing.set(key(ref), release);
+        releasing.set(id, release);
         void release
           .finally(() => {
-            releasing.delete(key(ref));
+            if (releasing.get(id) === release) releasing.delete(id);
           })
           .catch(() => {});
         return release;
       };
       const shutdown = adapter("运行资源关闭失败", async () => {
         closing = true;
+        await evictionTask;
+        await Promise.allSettled(evicting.values());
         const records = await Promise.allSettled(opening.values());
         const closed = await Promise.allSettled(
           records.flatMap((result) =>
@@ -724,22 +836,42 @@ export class RuntimeRegistryService extends Context.Service<
       );
       return RuntimeRegistryService.of({
         acquire: (ref, initial, sandboxMode, ssh) =>
-          adapter("无法打开持久会话", () => {
-            if (closing) throw new CoreError({ code: "RuntimeClosing", message: "服务正在关闭" });
-            if (releasing.has(key(ref)))
-              throw new CoreError({
-                code: "RuntimeClosing",
-                message: "会话正在释放运行资源",
-              });
-            let pending = opening.get(key(ref));
-            if (!pending) {
-              pending = open(ref, initial, sandboxMode, ssh);
-              opening.set(key(ref), pending);
-              void pending.catch(() => {
-                if (opening.get(key(ref)) === pending) opening.delete(key(ref));
-              });
-            }
-            return pending.then((record) => {
+          adapter("无法打开持久会话", async () => {
+            const id = key(ref);
+            inFlightAcquires.set(id, (inFlightAcquires.get(id) ?? 0) + 1);
+            try {
+              while (evicting.has(id)) {
+                await evicting.get(id);
+              }
+              if (closing) throw new CoreError({ code: "RuntimeClosing", message: "服务正在关闭" });
+              if (releasing.has(id))
+                throw new CoreError({
+                  code: "RuntimeClosing",
+                  message: "会话正在释放运行资源",
+                });
+              touch(id);
+              let pending = opening.get(id);
+              if (!pending) {
+                const opened = open(ref, initial, sandboxMode, ssh);
+                pending = opened;
+                opening.set(id, opened);
+                void opened.then(
+                  (record) => {
+                    if (opening.get(id) === opened && !record.disposed) {
+                      settled.set(id, record);
+                      touch(id);
+                      scheduleEviction(id);
+                    }
+                  },
+                  () => {
+                    if (opening.get(id) === opened) {
+                      opening.delete(id);
+                      lastUsed.delete(id);
+                    }
+                  },
+                );
+              }
+              const record = await pending;
               if (
                 record.ref.metadata.cwd !== ref.metadata.cwd ||
                 record.ref.metadata.path !== ref.metadata.path ||
@@ -750,12 +882,24 @@ export class RuntimeRegistryService extends Context.Service<
                   code: "StorageCorrupt",
                   message: "同一会话身份被绑定到不同存储位置",
                 });
+              if (opening.get(id) === pending && !record.disposed) {
+                touch(id);
+                scheduleEviction(id);
+              }
               return record;
-            });
+            } finally {
+              const remaining = (inFlightAcquires.get(id) ?? 1) - 1;
+              if (remaining <= 0) inFlightAcquires.delete(id);
+              else inFlightAcquires.set(id, remaining);
+            }
           }).pipe(Effect.uninterruptible),
         peek: (ref) => adapter("无法读取运行资源状态", async () => opening.get(key(ref))),
         busy: Effect.fn("RuntimeRegistryService.busy")(function* (ref: EtaSessionMetadata) {
-          const pending = opening.get(key(ref));
+          const id = key(ref);
+          while (evicting.has(id)) {
+            yield* adapter("无法读取运行资源状态", () => evicting.get(id)!);
+          }
+          const pending = opening.get(id);
           if (pending) {
             const record = yield* adapter("无法读取运行资源状态", () => pending);
             return (

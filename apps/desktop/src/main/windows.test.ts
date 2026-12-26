@@ -1,12 +1,22 @@
 import type { BrowserWindowConstructorOptions } from "electron";
 import { afterEach, expect, test, vi } from "vite-plus/test";
 const fake = vi.hoisted(() => {
+  const browsers: Array<{ dispose: ReturnType<typeof vi.fn>; reset: ReturnType<typeof vi.fn> }> =
+    [];
   class Window {
     static all: Window[] = [];
+    readonly webContentsListeners = new Map<string, Array<(...args: unknown[]) => void>>();
     readonly webContents = {
       id: Window.all.length + 1,
       setWindowOpenHandler() {},
-      on() {},
+      on: (event: string, listener: (...args: unknown[]) => void) => {
+        const list = this.webContentsListeners.get(event) ?? [];
+        list.push(listener);
+        this.webContentsListeners.set(event, list);
+      },
+      emit: (event: string, ...args: unknown[]) => {
+        for (const listener of this.webContentsListeners.get(event) ?? []) listener(...args);
+      },
       send: vi.fn(),
     };
     listeners = new Map<string, () => void>();
@@ -43,7 +53,7 @@ const fake = vi.hoisted(() => {
       return Promise.resolve();
     }
   }
-  return { Window };
+  return { Window, browsers };
 });
 vi.mock("electron", () => ({
   app: { getAppPath: () => "/tmp/eta" },
@@ -51,13 +61,20 @@ vi.mock("electron", () => ({
   dialog: {},
   shell: {},
 }));
-vi.mock("./browser/electron.ts", () => ({ createWindowBrowser: () => ({ dispose() {} }) }));
+vi.mock("./browser/electron.ts", () => ({
+  createWindowBrowser: () => {
+    const browser = { dispose: vi.fn(), reset: vi.fn() };
+    fake.browsers.push(browser);
+    return browser;
+  },
+}));
 vi.mock("./i18n.ts", () => ({ t: (key: string) => key, errorMessage: String }));
 import { createDesktopWindows } from "./windows.ts";
 
 afterEach(() => {
   vi.unstubAllGlobals();
   fake.Window.all = [];
+  fake.browsers.length = 0;
 });
 
 test.each(["win32", "darwin", "linux"])(
@@ -174,3 +191,41 @@ test.each(["win32", "darwin", "linux"])(
     }
   },
 );
+
+test("reload and renderer crash reset embedded browser views while preserving window tracking", () => {
+  const resets: number[] = [];
+  const windows = createDesktopWindows(
+    () => {},
+    () => false,
+    () => ({ preference: "light", resolved: "light", revision: 0 }),
+    (id) => resets.push(id),
+  );
+  try {
+    windows.open();
+    const win = fake.Window.all[0]!;
+    const browser = fake.browsers[0]!;
+
+    // Subframe and in-place navigations must not tear down browser views.
+    win.webContents.emit("did-start-navigation", {}, "file:///index.html#tab", true, true);
+    win.webContents.emit("did-start-navigation", {}, "https://example.com", false, false);
+    expect(browser.reset).not.toHaveBeenCalled();
+    expect(resets).toEqual([]);
+
+    // Full main-frame reload resets native WebContentsViews without disposing the window entry.
+    win.webContents.emit("did-start-navigation", {}, "file:///index.html", false, true);
+    expect(browser.reset).toHaveBeenCalledTimes(1);
+    expect(browser.dispose).not.toHaveBeenCalled();
+    expect(resets).toEqual([win.webContents.id]);
+
+    // Renderer crash also resets native views.
+    win.webContents.emit("render-process-gone");
+    expect(browser.reset).toHaveBeenCalledTimes(2);
+    expect(resets).toEqual([win.webContents.id, win.webContents.id]);
+
+    // Window stays registered for subsequent appearance updates after reload.
+    windows.updateAppearance({ preference: "dark", resolved: "dark", revision: 1 });
+    expect(win.setBackgroundColor).toHaveBeenCalledWith("#131416");
+  } finally {
+    windows.dispose();
+  }
+});

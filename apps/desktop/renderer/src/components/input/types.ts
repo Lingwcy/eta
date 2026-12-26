@@ -2,7 +2,7 @@ import type { ImageAttachment } from "@eta/core/images/types";
 import type { InputMode, ThinkingLevel } from "@eta/core/agent/protocol";
 import type { AgentModel } from "@eta/core/agent/protocol";
 import type { AuthProvider } from "../../../../src/authentication.ts";
-import type { ReactNode } from "react";
+import type { ReactNode, Ref } from "react";
 import type { SandboxMode } from "@eta/core/shared/sandbox";
 import type { QuotaConnection } from "@eta/core/shared/subscription-quota";
 
@@ -10,6 +10,11 @@ export type InputModel = Pick<AgentModel, "id" | "provider" | "name" | "thinking
   Pick<AgentModel, "input" | "inputLimits">;
 
 export type InputProvider = Pick<AuthProvider, "id" | "name">;
+
+export interface ComposerOpenFile {
+  readonly path: string;
+  readonly name: string;
+}
 
 export interface ContextIndicatorProps {
   readonly percentage?: number;
@@ -22,6 +27,11 @@ export interface PromptTextareaProps {
   readonly value: string;
   readonly onChange: (value: string) => void;
   readonly onSubmit: (mode?: InputMode) => void;
+  readonly textareaRef?: Ref<HTMLTextAreaElement>;
+  readonly onCaretChange?: (caret: number) => void;
+  readonly onBeforeKeyDown?: (event: React.KeyboardEvent<HTMLTextAreaElement>) => boolean | void;
+  readonly onKeyUp?: (event: React.KeyboardEvent<HTMLTextAreaElement>) => void;
+  readonly onBlur?: (event: React.FocusEvent<HTMLTextAreaElement>) => void;
   readonly allowFollowUp?: boolean;
   readonly placeholder?: string;
   readonly disabled?: boolean;
@@ -70,6 +80,17 @@ export interface CompositeInputProps extends Omit<
   readonly onChange?: (value: string) => void;
   /** Resolves when the harness admits the prompt. Rejection preserves the draft. */
   readonly cwd?: string;
+  readonly workspaceId?: string | null;
+  readonly threadId?: string | null;
+  readonly openFiles?: readonly ComposerOpenFile[];
+  readonly diffAvailable?: boolean;
+  readonly onOpenDiff?: () => void;
+  readonly onToggleTerminal?: () => void;
+  readonly readActiveTerminalOutput?: () => string;
+  readonly onCompact?: () => void | Promise<void>;
+  readonly onNewChat?: () => void;
+  readonly onOpenSkills?: () => void;
+  readonly onOpenFile?: (request: { path: string; line?: number; endLine?: number }) => void;
   readonly onSubmit?: (
     text: string,
     images?: readonly ImageAttachment[],

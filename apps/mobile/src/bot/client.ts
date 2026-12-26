@@ -70,6 +70,7 @@ export class BotClient {
           authorization: `Bearer ${this.connection.token}`,
           "content-type": "application/json",
           accept: streaming ? "text/event-stream" : "application/json",
+          ...(streaming ? { "x-eta-snapshot": "delta-v1" } : {}),
         },
         ...(body === undefined ? {} : { body: JSON.stringify(body) }),
       });
@@ -221,6 +222,8 @@ export class BotClient {
       };
       arm();
       try {
+        let lastSnapshot: z.infer<typeof SnapshotResponseSchema> | undefined;
+        let revision = 0;
         const response = await this.response(
           this.route(id) + "/events",
           undefined,
@@ -238,6 +241,59 @@ export class BotClient {
               const parsed = SnapshotResponseSchema.safeParse(JSON.parse(data));
               if (!parsed.success)
                 throw new BotError(getMessages().errors.streamIncompatible, "InvalidResponse");
+              lastSnapshot = parsed.data;
+              revision = 0;
+              attempt = 0;
+              snapshot(parsed.data);
+              status();
+            }
+            if (event === "snapshot-delta") {
+              const raw = JSON.parse(data) as {
+                version?: unknown;
+                base?: unknown;
+                revision?: unknown;
+                contextTokens?: unknown;
+                snapshot?: unknown;
+                transcript?: { prefix?: unknown; suffix?: unknown; insert?: unknown };
+              };
+              const previous = lastSnapshot?.snapshot.transcript;
+              const change = raw?.transcript;
+              if (
+                !previous ||
+                raw.version !== 1 ||
+                raw.base !== revision ||
+                raw.revision !== revision + 1 ||
+                typeof raw.snapshot !== "object" ||
+                raw.snapshot === null ||
+                Array.isArray(raw.snapshot) ||
+                !change ||
+                typeof change.prefix !== "number" ||
+                typeof change.suffix !== "number" ||
+                !Number.isSafeInteger(change.prefix) ||
+                !Number.isSafeInteger(change.suffix) ||
+                change.prefix < 0 ||
+                change.suffix < 0 ||
+                change.prefix + change.suffix > previous.length ||
+                !Array.isArray(change.insert)
+              ) {
+                throw new Error(getMessages().errors.streamLostReconnecting);
+              }
+              const merged = {
+                contextTokens: raw.contextTokens,
+                snapshot: {
+                  ...(raw.snapshot as Record<string, unknown>),
+                  transcript: [
+                    ...previous.slice(0, change.prefix),
+                    ...change.insert,
+                    ...previous.slice(previous.length - change.suffix),
+                  ],
+                },
+              };
+              const parsed = SnapshotResponseSchema.safeParse(merged);
+              if (!parsed.success)
+                throw new BotError(getMessages().errors.streamIncompatible, "InvalidResponse");
+              lastSnapshot = parsed.data;
+              revision = raw.revision;
               attempt = 0;
               snapshot(parsed.data);
               status();
