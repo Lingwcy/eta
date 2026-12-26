@@ -343,7 +343,10 @@ export function TerminalDrawer({
           role="alert"
           className="flex shrink-0 items-center justify-between gap-2 border-b border-danger-border-200 bg-danger-tint-50 px-3 py-1.5 text-xs text-danger-text-600"
         >
-          <span className="min-w-0 truncate">
+          <span
+            className="min-w-0 truncate"
+            title={renderMessage(activeSession.error) ?? t("terminal:drawer.startFailed")}
+          >
             {renderMessage(activeSession.error) ?? t("terminal:drawer.startFailed")}
           </span>
           <Button

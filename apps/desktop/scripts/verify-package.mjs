@@ -144,6 +144,14 @@ try {
       );
     }
   }
+  const ptyManifest = JSON.parse(
+    await readFile(join(unpackedElectronDir, "pty", "package.json"), "utf8"),
+  );
+  assert.equal(
+    ptyManifest.type,
+    "commonjs",
+    "Staged node-pty directory must declare CommonJS package type",
+  );
   const stagedPty = compiled.exports.loadNodePty();
   assert.equal(typeof stagedPty?.spawn, "function", "Packaged node-pty must load from staged dir");
   {

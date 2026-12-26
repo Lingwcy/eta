@@ -190,9 +190,11 @@ export function resolveTabTerminalTarget(
     const base = pathBasename(workspace.cwd);
     const targetLabel = isWorktree
       ? base
-      : workspace.kind === "project-root"
-        ? base || project?.name || t("terminal:drawer.localHome")
-        : base || t("terminal:drawer.localHome");
+      : workspace.kind === "temporary"
+        ? t("terminal:drawer.temporaryWorkspace")
+        : workspace.kind === "project-root"
+          ? base || project?.name || t("terminal:drawer.localHome")
+          : base || t("terminal:drawer.localHome");
     return {
       kind: "ready",
       target: {

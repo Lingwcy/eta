@@ -67,6 +67,13 @@ function makeLibrary(overrides?: Partial<DesktopLibrary>): DesktopLibrary {
         cwd: "/srv/cloud",
         createdAt: 3,
       },
+      {
+        id: "ws-temp",
+        kind: "temporary",
+        projectId: null,
+        cwd: "/Users/dev/.eta/temporary/1968d2dc77297d3325051674b1234567",
+        createdAt: 4,
+      },
     ],
     threads: [
       {
@@ -244,6 +251,14 @@ test("resolveTabTerminalTarget resolves workspace, authoritative worktree, SSH, 
   ).toEqual({
     kind: "cloud-unsupported",
     targetLabel: "Terminal",
+  });
+
+  // Temporary workspace uses friendly label instead of raw UUID directory basename
+  expect(resolveTabTerminalTarget(makeTab({ workspaceId: "ws-temp" }), library)).toEqual({
+    kind: "ready",
+    target: { kind: "workspace", workspaceId: "ws-temp" },
+    targetLabel: "Temporary",
+    isWorktree: false,
   });
 
   // Local draft without workspace falls back to local-home

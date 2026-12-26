@@ -15,6 +15,7 @@ export default {
   "drawer.exitedWithCode": "已退出 ({{code}})",
   "drawer.error": "出错",
   "drawer.localHome": "本地",
+  "drawer.temporaryWorkspace": "临时工作区",
   "drawer.sshPrefix": "SSH · {{target}}",
   "drawer.fallbackHomeWarning": "目录不存在，已在主目录打开",
   "drawer.openLocalTerminal": "打开本地终端",

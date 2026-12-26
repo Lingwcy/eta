@@ -15,6 +15,7 @@ export default {
   "drawer.exitedWithCode": "Exited ({{code}})",
   "drawer.error": "Error",
   "drawer.localHome": "Local",
+  "drawer.temporaryWorkspace": "Temporary",
   "drawer.sshPrefix": "SSH · {{target}}",
   "drawer.fallbackHomeWarning": "Directory not found; opened in home folder",
   "drawer.openLocalTerminal": "Open local terminal",

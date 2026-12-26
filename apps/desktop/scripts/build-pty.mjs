@@ -15,7 +15,8 @@ import {
 import { createRequire } from "node:module";
 import { dirname, join, relative, resolve } from "node:path";
 
-const CACHE_SCHEMA_VERSION = "v1";
+const CACHE_SCHEMA_VERSION = "v2";
+const PTY_PACKAGE_JSON = `${JSON.stringify({ type: "commonjs" }, null, 2)}\n`;
 
 async function statIfExists(filePath) {
   try {
@@ -182,6 +183,7 @@ for (const inputPath of nativeInputFiles) {
 const key = hash.digest("hex");
 
 const expectedRelPaths = [
+  "package.json",
   ...libFiles.map((relPath) => `lib/${relPath}`),
   ...copySpecs.map((spec) => spec.destRel),
   ...lipoSpecs.map((spec) => spec.destRel),
@@ -218,6 +220,8 @@ if (!upToDate) {
   await rm(ptyOutDir, { recursive: true, force: true });
   await mkdir(libOutDir, { recursive: true });
   await mkdir(releaseOutDir, { recursive: true });
+  // Ensure staged node-pty .js files always load as CommonJS even under an ESM parent package.json.
+  await writeFile(join(ptyOutDir, "package.json"), PTY_PACKAGE_JSON, "utf8");
 
   for (const relPath of libFiles) {
     const srcPath = join(ptyLibDir, relPath);

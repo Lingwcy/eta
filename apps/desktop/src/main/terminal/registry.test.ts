@@ -1,6 +1,9 @@
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { execFileSync } from "node:child_process";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { createRequire } from "node:module";
 import { homedir, tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import { describe, expect, it, vi } from "vite-plus/test";
 import type { TerminalEvent } from "../../shared/terminal.ts";
 import {
@@ -142,6 +145,67 @@ describe("resolveStagedPtyPaths", () => {
     );
     expect(alreadyUnpacked.stagedEntry).not.toContain("app.asar.unpacked.unpacked");
     expect(alreadyUnpacked.stagedEntry).toBe(fromAsar.stagedEntry);
+  });
+
+  it("stages CommonJS node-pty that loads and spawns under an ESM parent package.json", async () => {
+    const tempRoot = await mkdtemp(join(tmpdir(), "eta-pty-esm-"));
+    try {
+      await writeFile(join(tempRoot, "package.json"), JSON.stringify({ type: "module" }), "utf8");
+      const outDir = join(tempRoot, "dist", "electron");
+      const scriptPath = resolve(
+        fileURLToPath(new URL("../../../scripts/build-pty.mjs", import.meta.url)),
+      );
+      execFileSync(process.execPath, [scriptPath, outDir, "--dev"], { stdio: "pipe" });
+
+      const manifest = JSON.parse(await readFile(join(outDir, "pty", "package.json"), "utf8")) as {
+        type?: string;
+      };
+      expect(manifest.type).toBe("commonjs");
+
+      const { stagedEntry } = resolveStagedPtyPaths(outDir);
+      const requireFromTest = createRequire(import.meta.url);
+      const stagedModule = requireFromTest(stagedEntry) as NodePtyModule;
+      expect(typeof stagedModule.spawn).toBe("function");
+
+      const shellFile = process.platform === "win32" ? process.env.COMSPEC || "cmd.exe" : "/bin/sh";
+      const shellArgs =
+        process.platform === "win32"
+          ? ["/c", "echo eta-dev-esm-ok"]
+          : ["-c", "printf eta-dev-esm-ok"];
+      const proc = stagedModule.spawn(shellFile, shellArgs, {
+        name: "xterm-256color",
+        cols: 80,
+        rows: 24,
+        cwd: tempRoot,
+        env: process.env,
+        ...(process.platform === "win32" ? { useConptyDll: true } : {}),
+      });
+      let output = "";
+      const dataSub = proc.onData((chunk) => {
+        output += chunk;
+      });
+      try {
+        const exitCode = await new Promise<number>((resolveExit, rejectExit) => {
+          const timer = setTimeout(() => rejectExit(new Error("Staged PTY timed out")), 10_000);
+          const exitSub = proc.onExit((event) => {
+            clearTimeout(timer);
+            exitSub.dispose();
+            resolveExit(event.exitCode);
+          });
+        });
+        expect(exitCode).toBe(0);
+        expect(output).toContain("eta-dev-esm-ok");
+      } finally {
+        dataSub.dispose();
+        try {
+          proc.kill();
+        } catch {
+          // Already exited.
+        }
+      }
+    } finally {
+      await rm(tempRoot, { recursive: true, force: true });
+    }
   });
 });
 
