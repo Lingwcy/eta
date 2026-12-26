@@ -44,6 +44,18 @@ Use **Settings → Application → Storage (设置 → 应用 → 存储)** to c
 
 Back up the entire session directory, not just the main JSONL transcript. Subagents share that transcript, and task recovery also needs the adjacent state files. Reopening unfinished work requires an explicit resume or stop.
 
+## Context mentions, slash commands, and attachments
+
+Type **@** at the start of a message or after a space to attach workspace context without copying paths manually:
+
+- **Files and folders**: search the current workspace, press **Enter** to attach a file or folder tree, or press **Tab** on a folder to continue narrowing inside it. Append `:line` or `:start-end` (for example, `@src/app.ts:42`) to focus a specific line range. Open files from the file viewer appear at the top when the query is empty.
+- **@diff**: attach a summary and patches of the workspace’s current Git changes when changes exist.
+- **@terminal**: attach recent output from the current chat’s active embedded terminal.
+
+Type **/** at the start of a message (or `、` in an empty box with a Chinese input method) to run quick actions—`/compact`, `/new`, `/terminal`, `/diff`, `/skills`, `/clear`, and `/stop` while a reply is running—or select an enabled skill to insert `$skill-name`. Paths such as `/usr/bin` do not open the command menu.
+
+Attach images, code and text files, PDFs, or folders from the attachment picker, by dragging and dropping into the message box, or by pasting files copied from Finder or File Explorer. Pasting more than 4,000 characters or 60 lines collapses the text into a removable attachment so the draft stays readable; hold **Shift** while pasting to insert long text inline. Attached files and context can be sent with or without additional text, and workspace file chips open directly in the file viewer when clicked.
+
 ## Add instructions while Eta is working
 
 Keep typing while a reply or tool is running. The existing stop action becomes send again when you enter a new message. **Enter** or send adds a steering message at the next safe boundary, after the current request and tool round finish. **Cmd+Enter** sends a follow-up that waits until the current work and all steering messages finish. **Shift+Enter** still inserts a newline. Neither mode cancels an active request, tool, or approval wait; steering messages take priority even over earlier follow-ups.

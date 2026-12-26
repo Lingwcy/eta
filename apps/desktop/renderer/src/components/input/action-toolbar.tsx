@@ -74,8 +74,8 @@ export function ActionToolbar({
             size="icon-xs"
             onClick={onAttach}
             disabled={disabled || (isRunning && !allowSubmitWhileRunning)}
-            aria-label={t("chat:actionToolbar.addImages")}
-            title={t("chat:actionToolbar.addImages")}
+            aria-label={t("chat:actionToolbar.attachFiles")}
+            title={t("chat:actionToolbar.attachFiles")}
           >
             <Paperclip size={17} aria-hidden="true" />
           </Button>

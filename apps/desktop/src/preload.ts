@@ -1,6 +1,6 @@
 import { parseInitialAppearance } from "./preload-appearance.ts";
 import type { AppearanceSnapshot } from "./appearance.ts";
-import { contextBridge, ipcRenderer } from "electron";
+import { contextBridge, ipcRenderer, webUtils } from "electron";
 import type { AgentEvent, DesktopBridge } from "./bridge.ts";
 import type { CommandReply, UpdateState } from "./bridge.ts";
 import type { OperationAdmission } from "@eta/core/agent/protocol";
@@ -78,6 +78,17 @@ const bridge: DesktopBridge = {
   openThreadWindow: (id) => invoke("eta:thread-window", id),
   openThreadFile: (id, mode) => invoke("eta:thread-file", id, mode),
   readWorkspaceFile: (input) => invoke("eta:command", { type: "read-workspace-file", input }),
+  searchWorkspaceFiles: (input) => invoke("eta:command", { type: "search-workspace-files", input }),
+  prepareAttachment: (input) => invoke("eta:command", { type: "prepare-attachment", input }),
+  getPathForFile: (file) => {
+    try {
+      return webUtils?.getPathForFile(file) || null;
+    } catch {
+      return null;
+    }
+  },
+  chooseFiles: (options) => invoke("eta:choose-files", options),
+  readClipboardFiles: () => invoke("eta:read-clipboard-files"),
   availableEditors: () => invoke("eta:available-editors"),
   openFileTarget: (input) => invoke("eta:open-file-target", input),
   openExternalUrl: (url) => invoke("eta:open-external-url", url),

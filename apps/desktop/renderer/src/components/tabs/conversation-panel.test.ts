@@ -664,7 +664,7 @@ test("switching model and thinking level keeps sidebar entries and toolbar contr
       )!;
     const attachButton = () =>
       document.querySelector<HTMLButtonElement>(
-        '[aria-label="' + i18n.t("chat:actionToolbar.addImages") + '"]',
+        '[aria-label="' + i18n.t("chat:actionToolbar.attachFiles") + '"]',
       )!;
     const picker = () =>
       document.querySelector<HTMLButtonElement>(

@@ -6,9 +6,10 @@ import { CoreError } from "@eta/core/service/errors";
 import type { createAppearanceController } from "../platform/appearance.ts";
 import { LocalizedError } from "../../shared/i18n/messages.ts";
 import { isCloudId } from "../../shared/bot.ts";
-import { app, dialog, ipcMain, shell } from "electron";
+import { app, clipboard, dialog, ipcMain, shell } from "electron";
 import type { DesktopApplication } from "../bootstrap.ts";
 import { commandReply, dispatchCommand } from "../ipc.ts";
+import { readClipboardFilePaths } from "../platform/clipboard-files.ts";
 import { detectInstalledEditors, openFileWithEditor } from "../platform/external-editors.ts";
 import { openWithApplication } from "../platform/thread-file.ts";
 import { releaseUrl } from "../platform/updater.ts";
@@ -43,6 +44,13 @@ const decodeOpenFileTarget = Schema.decodeUnknownSync(OpenFileTargetSchema, {
   onExcessProperty: "error",
 });
 const decodeTerminalCommand = Schema.decodeUnknownSync(TerminalCommandSchema, {
+  onExcessProperty: "error",
+});
+const ChooseFilesOptionsSchema = Schema.Struct({
+  cwd: Schema.optional(Schema.String),
+  multiple: Schema.optional(Schema.Boolean),
+});
+const decodeChooseFilesOptions = Schema.decodeUnknownSync(ChooseFilesOptionsSchema, {
   onExcessProperty: "error",
 });
 const MAX_TERMINAL_ID_LENGTH = 256;
@@ -278,5 +286,30 @@ export function registerDesktopIpc({
       });
       return result.canceled ? null : (result.filePaths[0] ?? null);
     }),
+  );
+
+  ipcMain.handle("eta:choose-files", (_event, rawOptions: unknown) =>
+    commandReply(async () => {
+      let options: typeof ChooseFilesOptionsSchema.Type | undefined;
+      if (rawOptions !== undefined) {
+        try {
+          options = decodeChooseFilesOptions(rawOptions);
+        } catch {
+          throw new CoreError({ code: "InvalidInput", message: "请求参数无效" });
+        }
+      }
+      const properties: Array<"openFile" | "multiSelections"> =
+        options?.multiple === false ? ["openFile"] : ["openFile", "multiSelections"];
+      const cwd = options?.cwd?.trim();
+      const result = await dialog.showOpenDialog({
+        ...(cwd ? { defaultPath: cwd } : {}),
+        properties,
+      });
+      return result.canceled ? [] : result.filePaths;
+    }),
+  );
+
+  ipcMain.handle("eta:read-clipboard-files", () =>
+    commandReply(async () => readClipboardFilePaths(clipboard)),
   );
 }

@@ -12,11 +12,13 @@ import { DraftThread } from "../renderer/src/agent/draft-thread.ts";
 const transport = vi.hoisted(() => ({
   invoke: vi.fn(),
   send: vi.fn(),
+  getPathForFile: vi.fn(),
   events: new Set<(event: unknown, payload: unknown) => void>(),
   expose: vi.fn(),
 }));
 vi.mock("electron", () => ({
   contextBridge: { exposeInMainWorld: transport.expose },
+  webUtils: { getPathForFile: transport.getPathForFile },
   ipcRenderer: {
     invoke: transport.invoke,
     send: transport.send,
@@ -34,6 +36,7 @@ beforeEach(async () => {
   transport.events.clear();
   transport.invoke.mockReset();
   transport.send.mockClear();
+  transport.getPathForFile.mockReset();
   transport.expose.mockClear();
   await import("./preload.ts");
   bridge = transport.expose.mock.calls[0]![1] as DesktopBridge;
@@ -313,4 +316,62 @@ test("terminal bridge invokes terminal:command, forwards fire-and-forget I/O, an
   expect(received).toEqual([payload]);
   off();
   expect(transport.events.size).toBe(0);
+});
+
+test("composer context and attachment bridge methods invoke expected IPC channels and handle webUtils safely", async () => {
+  const searchResult = {
+    status: "ready" as const,
+    items: [{ path: "src/app.ts", name: "app.ts", kind: "file" as const }],
+    truncated: false,
+  };
+  transport.invoke.mockResolvedValueOnce({ ok: true, value: searchResult });
+  await expect(
+    bridge.searchWorkspaceFiles!({ workspaceId: "ws-1", query: "app", limit: 20 }),
+  ).resolves.toEqual(searchResult);
+  expect(transport.invoke).toHaveBeenLastCalledWith("eta:command", {
+    type: "search-workspace-files",
+    input: { workspaceId: "ws-1", query: "app", limit: 20 },
+  });
+
+  const attachmentResult = {
+    status: "ready" as const,
+    kind: "text" as const,
+    name: "notes.md",
+    content: "hello",
+    truncated: false,
+    totalLines: 1,
+    size: 5,
+  };
+  transport.invoke.mockResolvedValueOnce({ ok: true, value: attachmentResult });
+  await expect(
+    bridge.prepareAttachment!({ source: { path: "/tmp/notes.md" }, workspaceId: "ws-1" }),
+  ).resolves.toEqual(attachmentResult);
+  expect(transport.invoke).toHaveBeenLastCalledWith("eta:command", {
+    type: "prepare-attachment",
+    input: { source: { path: "/tmp/notes.md" }, workspaceId: "ws-1" },
+  });
+
+  transport.invoke.mockResolvedValueOnce({ ok: true, value: ["/tmp/a.ts", "/tmp/b.pdf"] });
+  await expect(bridge.chooseFiles!({ cwd: "/repo", multiple: true })).resolves.toEqual([
+    "/tmp/a.ts",
+    "/tmp/b.pdf",
+  ]);
+  expect(transport.invoke).toHaveBeenLastCalledWith("eta:choose-files", {
+    cwd: "/repo",
+    multiple: true,
+  });
+
+  transport.invoke.mockResolvedValueOnce({ ok: true, value: ["/tmp/copied.txt"] });
+  await expect(bridge.readClipboardFiles!()).resolves.toEqual(["/tmp/copied.txt"]);
+  expect(transport.invoke).toHaveBeenLastCalledWith("eta:read-clipboard-files");
+
+  const fakeFile = {} as File;
+  transport.getPathForFile.mockReturnValueOnce("/Users/alice/file.ts");
+  expect(bridge.getPathForFile!(fakeFile)).toBe("/Users/alice/file.ts");
+  transport.getPathForFile.mockReturnValueOnce("");
+  expect(bridge.getPathForFile!(fakeFile)).toBeNull();
+  transport.getPathForFile.mockImplementationOnce(() => {
+    throw new Error("not backed by disk");
+  });
+  expect(bridge.getPathForFile!(fakeFile)).toBeNull();
 });

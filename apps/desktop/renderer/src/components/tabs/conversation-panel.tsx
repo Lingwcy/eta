@@ -11,8 +11,9 @@ import type { DesktopLibraryController } from "@/agent/use-desktop-library";
 import type { DesktopTabController } from "@/agent/use-desktop-tabs";
 import { useDesktopController } from "@/agent/use-desktop-controller";
 import { ThinkingSlot } from "@/components/agent-thinking/thinking-slot";
-import { CompositeInput } from "@/components/input";
+import { CompositeInput, type ComposerOpenFile } from "@/components/input";
 import { ComposerContext } from "@/components/input/composer-context";
+import { parseComposerPrompt } from "../../../../src/shared/composer-context.ts";
 import { ChatTranscript } from "@/components/chat/chat-transcript";
 import { ChatWelcome } from "@/components/chat/chat-welcome";
 import { RecoveryNotice } from "@/components/chat/recovery-notice";
@@ -34,6 +35,12 @@ export function ConversationPanel({
   onPreview,
   selectedSubagent,
   onRoot,
+  openFiles,
+  diffAvailable,
+  onOpenDiff,
+  onToggleTerminal,
+  readActiveTerminalOutput,
+  onOpenFile,
 }: {
   tab: ConversationTab;
   desktop: DesktopLibraryController;
@@ -44,6 +51,12 @@ export function ConversationPanel({
   onPreview: (id: string, text: string) => void;
   selectedSubagent?: string;
   onRoot: () => void;
+  openFiles?: readonly ComposerOpenFile[];
+  diffAvailable?: boolean;
+  onOpenDiff?: () => void;
+  onToggleTerminal?: () => void;
+  readActiveTerminalOutput?: () => string;
+  onOpenFile?: (request: { path: string; line?: number; endLine?: number }) => void;
 }) {
   const { i18n } = useTranslation();
   const view = useDesktopController(tab, desktop, navigation, active, version);
@@ -55,11 +68,14 @@ export function ConversationPanel({
     if (running || !messages) return;
     const last = messages.findLast((entry) => entry.message.role === "user");
     const content = last?.message.content;
-    const text =
+    const raw =
       typeof content === "string"
         ? content
         : content?.flatMap((part) => (part.type === "text" ? [part.text] : [])).join("\n");
-    if (text) onPreview(tab.id, text.slice(0, 600));
+    if (!raw) return;
+    const parsed = parseComposerPrompt(raw);
+    const preview = parsed.text.trim() || parsed.contexts.map((item) => item.label).join(", ");
+    if (preview) onPreview(tab.id, preview.slice(0, 600));
   }, [messages, running, onPreview, tab.id]);
   const origins = useMemo(
     () =>
@@ -168,6 +184,29 @@ export function ConversationPanel({
             <CompositeInput
               key={tab.id}
               {...view.composer}
+              workspaceId={
+                desktop.library?.threads.find((thread) => thread.id === tab.threadId)
+                  ?.workspaceId ??
+                tab.workspaceId ??
+                undefined
+              }
+              threadId={tab.threadId}
+              openFiles={openFiles}
+              diffAvailable={diffAvailable}
+              onOpenDiff={onOpenDiff}
+              onToggleTerminal={onToggleTerminal}
+              readActiveTerminalOutput={readActiveTerminalOutput}
+              onCompact={() => {
+                if (!tab.threadId) return;
+                return desktop.act(async () => {
+                  await window.eta.compact(tab.threadId!);
+                });
+              }}
+              onNewChat={() => navigation.tabs.newConversation()}
+              onOpenSkills={() =>
+                navigation.tabs.openSettings(view.composer.cloud ? "bot" : "skills")
+              }
+              onOpenFile={onOpenFile}
               skillsControl={
                 <SkillPicker
                   active={active}

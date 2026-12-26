@@ -47,6 +47,7 @@
     "react-markdown": "^10.1.0",
     "remark-gfm": "catalog:",
     "tailwind-merge": "^3.4.0",
+    "unpdf": "catalog:",
     "yaml": "catalog:"
   },
   "devDependencies": {
