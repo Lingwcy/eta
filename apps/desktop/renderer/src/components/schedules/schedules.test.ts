@@ -48,6 +48,7 @@ afterEach(async () => {
   for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
   delete (HTMLElement.prototype as Partial<HTMLElement>).getAnimations;
   document.body.replaceChildren();
+  localStorage.clear();
   vi.unstubAllGlobals();
 });
 async function setup() {
@@ -1179,6 +1180,10 @@ test("project thread markers follow actual schedule creation and deletion and th
   }
   await act(async () => root.render(createElement(ToastProvider, null, createElement(Sidebar))));
   // The open chat's project is already expanded.
+  const projectButton = [...document.querySelectorAll<HTMLButtonElement>("button")].find(
+    (item) => item.title === `${workspace.cwd}-root`,
+  )!;
+  expect(projectButton.getAttribute("aria-expanded")).toBe("true");
   await expect.poll(() => document.querySelector('[aria-label="使用 worktree"]')).not.toBeNull();
   expect(document.querySelector('[aria-label="有定时任务"]')).toBeNull();
   let scheduleId: string | undefined;
@@ -1319,11 +1324,14 @@ test("the bell shows cross-project input priority and opening a row preserves th
       setItem: () => {},
     }).getSnapshot()[0].threadId,
   ).toBe(first.id);
-  await act(async () =>
-    document.querySelector<HTMLButtonElement>('[aria-label="最近聊天"]')!.click(),
-  );
-  // Back in the project list, only the open chat's project is expanded.
-  expect(rows().map((row) => row.title)).toEqual(["First visited"]);
+  const recentToggle = document.querySelector<HTMLButtonElement>('[aria-label="最近聊天"]')!;
+  await act(async () => recentToggle.click());
+  expect(recentToggle.getAttribute("aria-pressed")).toBe("false");
+  expect(
+    [...document.querySelectorAll<HTMLButtonElement>("button")]
+      .find((button) => button.title === workspace.cwd)
+      ?.getAttribute("aria-expanded"),
+  ).toBe("true");
   await act(async () => root.unmount());
   recents = new ThreadRecents({
     getItem: (key) => saved.get(key) ?? null,
