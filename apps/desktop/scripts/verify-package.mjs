@@ -35,6 +35,7 @@ if (!process.env[ISOLATED_TEMP_ENV]) {
       [...process.execArgv, fileURLToPath(import.meta.url), ...process.argv.slice(2)],
       {
         stdio: "inherit",
+        timeout: 120_000,
         env: { ...process.env, [ISOLATED_TEMP_ENV]: temporary },
       },
     );

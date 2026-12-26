@@ -15,7 +15,7 @@ import {
 import { createRequire } from "node:module";
 import { dirname, join, relative, resolve } from "node:path";
 
-const CACHE_SCHEMA_VERSION = "v2";
+const CACHE_SCHEMA_VERSION = "v3";
 const PTY_PACKAGE_JSON = `${JSON.stringify({ type: "commonjs" }, null, 2)}\n`;
 
 async function statIfExists(filePath) {
@@ -42,8 +42,10 @@ async function collectJsFiles(rootDir, currentDir = rootDir) {
 }
 
 /**
- * Prevents node-pty's naive `.replace('app.asar', 'app.asar.unpacked')` from turning
- * an already-unpacked `app.asar.unpacked` path into `app.asar.unpacked.unpacked`.
+ * Patches staged node-pty sources to:
+ * 1. Prevent `.replace('app.asar', 'app.asar.unpacked')` from duplicating `.unpacked`.
+ * 2. Dispose the Windows ConPTY conout worker thread when `useConptyDll: true` exits or is killed
+ *    without emitting further output, avoiding leaked worker threads and hanging process exits.
  */
 function patchStagedLibSource(relPath, content) {
   if (relPath === "unixTerminal.js") {
@@ -62,6 +64,26 @@ function patchStagedLibSource(relPath, content) {
       "var scriptPath = __dirname.replace('node_modules.asar', 'node_modules.asar.unpacked');",
       "var scriptPath = __dirname.replace(/app\\.asar(?=[/\\\\])/, 'app.asar.unpacked').replace(/node_modules\\.asar(?=[/\\\\])/, 'node_modules.asar.unpacked');",
     );
+  }
+  if (relPath === "windowsPtyAgent.js") {
+    const killPattern =
+      /(\/\/ Close the input write handle to signal the end of session\.\r?\n(\s*)this\._inSocket\.destroy\(\);\r?\n)\2(this\._ptyNative\.kill\(this\._pty, this\._useConptyDll\);)(\r?\n\2this\._outSocket\.on\('data', function \(\) \{\r?\n\s*_this\._conoutSocketWorker\.dispose\(\);\r?\n\2\}\);)/;
+    if (!killPattern.test(content)) {
+      throw new Error("Unable to patch node-pty windowsPtyAgent.js kill() conout worker cleanup");
+    }
+    let patched = content.replace(killPattern, "$1$2this._conoutSocketWorker.dispose();$4\n$2$3");
+    const exitPattern =
+      /(if \(!this\._useConptyDll\) \{\r?\n(\s*)this\._flushDataAndCleanUp\(\);\r?\n\2this\._outSocket\.on\('data', function \(\) \{ return _this\._flushDataAndCleanUp\(\); \}\);\r?\n(\s*)\})/;
+    if (!exitPattern.test(patched)) {
+      throw new Error(
+        "Unable to patch node-pty windowsPtyAgent.js _$onProcessExit() conout worker cleanup",
+      );
+    }
+    patched = patched.replace(
+      exitPattern,
+      "$1\n$3else {\n$2this._inSocket.destroy();\n$2this._conoutSocketWorker.dispose();\n$2this._outSocket.on('data', function () { return _this._conoutSocketWorker.dispose(); });\n$3}",
+    );
+    return patched;
   }
   return content;
 }
@@ -227,7 +249,11 @@ if (!upToDate) {
     const srcPath = join(ptyLibDir, relPath);
     const destPath = join(libOutDir, relPath);
     await mkdir(dirname(destPath), { recursive: true });
-    if (relPath === "unixTerminal.js" || relPath === "windowsConoutConnection.js") {
+    if (
+      relPath === "unixTerminal.js" ||
+      relPath === "windowsConoutConnection.js" ||
+      relPath === "windowsPtyAgent.js"
+    ) {
       const source = await readFile(srcPath, "utf8");
       await writeFile(destPath, patchStagedLibSource(relPath, source), "utf8");
     } else {
