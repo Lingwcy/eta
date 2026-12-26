@@ -80,10 +80,10 @@ function SessionPill({
   return (
     <div
       className={cn(
-        "group flex h-6 max-w-40 shrink-0 items-center rounded-md border text-xs transition-colors",
+        "group flex h-6 max-w-40 shrink-0 items-center rounded-md text-xs transition-colors duration-(--eta-duration-fast)",
         selected
-          ? "border-border bg-surface text-heading"
-          : "border-transparent text-subtle hover:bg-surface-hover/60 hover:text-heading",
+          ? "bg-contrast/[0.07] text-heading"
+          : "text-subtle hover:bg-contrast/[0.045] hover:text-heading",
       )}
     >
       <button
@@ -106,17 +106,25 @@ function SessionPill({
         ) : session.isWorktree ? (
           <GitBranch size={12} className="shrink-0 text-muted" aria-hidden="true" />
         ) : (
-          <TerminalIcon size={12} className="shrink-0 text-muted" aria-hidden="true" />
+          <span
+            aria-hidden="true"
+            className={cn(
+              "size-1.5 shrink-0 rounded-full transition-colors",
+              selected ? "bg-success-text-500" : "bg-muted/50",
+            )}
+          />
         )}
-        <span className="truncate">{session.title}</span>
+        <span className={cn("truncate", selected && "font-medium")}>{session.title}</span>
       </button>
       <button
         type="button"
         aria-label={t("terminal:drawer.closeSession", { title: session.title })}
         onClick={onClose}
         className={cn(
-          "mr-0.5 flex size-4 shrink-0 cursor-pointer items-center justify-center rounded-sm text-muted outline-none transition-colors hover:bg-surface-hover hover:text-heading focus-visible:ring-2 focus-visible:ring-focus-ring-400",
-          selected ? "opacity-80" : "opacity-0 group-hover:opacity-80 focus:opacity-100",
+          "mr-0.5 flex size-4 shrink-0 cursor-pointer items-center justify-center rounded-sm text-muted outline-none transition-opacity duration-(--eta-duration-fast) hover:bg-contrast/[0.08] hover:text-heading focus-visible:ring-2 focus-visible:ring-focus-ring-400",
+          selected
+            ? "opacity-70 hover:opacity-100"
+            : "opacity-0 group-hover:opacity-75 focus:opacity-100",
         )}
       >
         <X size={11} aria-hidden="true" />
@@ -344,162 +352,166 @@ export function TerminalPanel({
       aria-label={t("terminal:drawer.regionLabel")}
       className="flex min-h-0 flex-1 flex-col overflow-hidden"
     >
-      {/* Shared Inspector 32px top toolbar: session tabs + new/launcher buttons */}
+      {/* Shared Inspector 32px top toolbar: borderless session tabs + adjacent launcher */}
       <InspectorToolbar>
-        <div
-          role="tablist"
-          aria-label={t("terminal:drawer.sessions")}
-          className="flex min-w-0 flex-1 items-center gap-0.5 overflow-x-auto [scrollbar-width:none]"
-        >
-          {tabSessions.map((session) => (
-            <SessionPill
-              key={session.id}
-              session={session}
-              selected={session.id === activeSession?.id}
-              active={active}
-              onSelect={() => terminal.selectSession(activeTabId, session.id)}
-              onClose={() => {
-                handleSelectionChange(session.id, "");
-                terminal.killSession(activeTabId, session.id);
-              }}
-            />
-          ))}
-        </div>
+        <div className="flex min-w-0 items-center gap-0.5">
+          <div
+            role="tablist"
+            aria-label={t("terminal:drawer.sessions")}
+            className="flex min-w-0 items-center gap-0.5 overflow-x-auto [scrollbar-width:none]"
+          >
+            {tabSessions.map((session) => (
+              <SessionPill
+                key={session.id}
+                session={session}
+                selected={session.id === activeSession?.id}
+                active={active}
+                onSelect={() => terminal.selectSession(activeTabId, session.id)}
+                onClose={() => {
+                  handleSelectionChange(session.id, "");
+                  terminal.killSession(activeTabId, session.id);
+                }}
+              />
+            ))}
+          </div>
 
-        <Button
-          variant="ghost-muted"
-          size="icon-tiny"
-          aria-label={t("terminal:drawer.newTerminal")}
-          title={t("terminal:drawer.newTerminal")}
-          onClick={handleCreateSession}
-        >
-          <Plus size={13} aria-hidden="true" />
-        </Button>
+          <Button
+            variant="ghost-muted"
+            size="icon-tiny"
+            aria-label={t("terminal:drawer.newTerminal")}
+            title={t("terminal:drawer.newTerminal")}
+            onClick={handleCreateSession}
+          >
+            <Plus size={13} aria-hidden="true" />
+          </Button>
 
-        <Popover open={menuOpen} onOpenChange={setMenuOpen}>
-          <Tooltip content={t("terminal:sidebar.newInLocation")} side="bottom">
-            <PopoverTrigger
-              render={
-                <Button
-                  variant="ghost-muted"
-                  size="icon-tiny"
-                  selected={menuOpen}
-                  aria-label={t("terminal:sidebar.newInLocation")}
-                />
-              }
-            >
-              <ChevronDown size={13} aria-hidden="true" />
-            </PopoverTrigger>
-          </Tooltip>
-          <PopoverContent variant="menu" side="bottom">
-            {showMenuSearch && (
-              <div className="mb-1 flex items-center gap-1.5 border-b border-contrast/8 px-2 pb-1">
-                <Search size={12} className="shrink-0 text-subtle" aria-hidden="true" />
-                <Input
-                  variant="embedded-compact"
-                  value={query}
-                  onChange={(event) => setQuery(event.target.value)}
-                  placeholder={t("terminal:sidebar.filterTargets")}
-                  aria-label={t("terminal:sidebar.filterTargets")}
-                />
-              </div>
-            )}
-            <ScrollArea className="max-h-72" gutter="overlay">
-              <div className="flex flex-col gap-0.5">
-                {localItems.map((item) => (
+          <Popover open={menuOpen} onOpenChange={setMenuOpen}>
+            <Tooltip content={t("terminal:sidebar.newInLocation")} side="bottom">
+              <PopoverTrigger
+                render={
                   <Button
-                    key={item.key}
-                    variant="menu"
-                    size="menu-item"
-                    onClick={() => handleLaunchOverride(item.override)}
-                  >
-                    <Home aria-hidden="true" />
-                    <span className="min-w-0 flex-1 truncate">{item.label}</span>
-                    {item.detail && (
-                      <span className="shrink-0 text-[11px] opacity-60">{item.detail}</span>
-                    )}
-                  </Button>
-                ))}
+                    variant="ghost-muted"
+                    size="icon-tiny"
+                    selected={menuOpen}
+                    aria-label={t("terminal:sidebar.newInLocation")}
+                  />
+                }
+              >
+                <ChevronDown size={13} aria-hidden="true" />
+              </PopoverTrigger>
+            </Tooltip>
+            <PopoverContent variant="menu" side="bottom">
+              {showMenuSearch && (
+                <div className="mb-1 flex items-center gap-1.5 border-b border-contrast/8 px-2 pb-1">
+                  <Search size={12} className="shrink-0 text-subtle" aria-hidden="true" />
+                  <Input
+                    variant="embedded-compact"
+                    value={query}
+                    onChange={(event) => setQuery(event.target.value)}
+                    placeholder={t("terminal:sidebar.filterTargets")}
+                    aria-label={t("terminal:sidebar.filterTargets")}
+                  />
+                </div>
+              )}
+              <ScrollArea className="max-h-72" gutter="overlay">
+                <div className="flex flex-col gap-0.5">
+                  {localItems.map((item) => (
+                    <Button
+                      key={item.key}
+                      variant="menu"
+                      size="menu-item"
+                      onClick={() => handleLaunchOverride(item.override)}
+                    >
+                      <Home aria-hidden="true" />
+                      <span className="min-w-0 flex-1 truncate">{item.label}</span>
+                      {item.detail && (
+                        <span className="shrink-0 text-[11px] opacity-60">{item.detail}</span>
+                      )}
+                    </Button>
+                  ))}
 
-                {workspaceItems.length > 0 && (
-                  <>
-                    <div className="px-2 pt-2 pb-0.5 text-[11px] font-medium text-subtle">
-                      {t("terminal:sidebar.sectionWorkspaces")}
-                    </div>
-                    {workspaceItems.map((item) => (
-                      <Button
-                        key={item.key}
-                        variant="menu"
-                        size="menu-item"
-                        onClick={() => handleLaunchOverride(item.override)}
-                      >
-                        {item.isWorktree ? (
-                          <GitBranch aria-hidden="true" />
-                        ) : (
-                          <Folder aria-hidden="true" />
-                        )}
-                        <span className="min-w-0 flex-1 truncate">{item.label}</span>
-                        {item.detail && (
-                          <span className="max-w-20 shrink-0 truncate text-[11px] opacity-60">
-                            {item.detail}
-                          </span>
-                        )}
-                      </Button>
-                    ))}
-                  </>
-                )}
+                  {workspaceItems.length > 0 && (
+                    <>
+                      <div className="px-2 pt-2 pb-0.5 text-[11px] font-medium text-subtle">
+                        {t("terminal:sidebar.sectionWorkspaces")}
+                      </div>
+                      {workspaceItems.map((item) => (
+                        <Button
+                          key={item.key}
+                          variant="menu"
+                          size="menu-item"
+                          onClick={() => handleLaunchOverride(item.override)}
+                        >
+                          {item.isWorktree ? (
+                            <GitBranch aria-hidden="true" />
+                          ) : (
+                            <Folder aria-hidden="true" />
+                          )}
+                          <span className="min-w-0 flex-1 truncate">{item.label}</span>
+                          {item.detail && (
+                            <span className="max-w-20 shrink-0 truncate text-[11px] opacity-60">
+                              {item.detail}
+                            </span>
+                          )}
+                        </Button>
+                      ))}
+                    </>
+                  )}
 
-                {(sshItems.length > 0 || sshLoading) && (
-                  <>
-                    <div className="flex items-center justify-between px-2 pt-2 pb-0.5 text-[11px] font-medium text-subtle">
-                      <span>{t("terminal:sidebar.sectionSsh")}</span>
-                      {sshLoading && <Spinner size="xs" active={menuOpen} />}
-                    </div>
-                    {sshItems.map((item) => (
-                      <Button
-                        key={item.key}
-                        variant="menu"
-                        size="menu-item"
-                        onClick={() => handleLaunchOverride(item.override)}
-                      >
-                        <Server aria-hidden="true" />
-                        <span className="min-w-0 flex-1 truncate">{item.label}</span>
-                        {item.detail && (
-                          <span className="max-w-24 shrink-0 truncate text-[11px] opacity-60">
-                            {item.detail}
-                          </span>
-                        )}
-                      </Button>
-                    ))}
-                  </>
-                )}
+                  {(sshItems.length > 0 || sshLoading) && (
+                    <>
+                      <div className="flex items-center justify-between px-2 pt-2 pb-0.5 text-[11px] font-medium text-subtle">
+                        <span>{t("terminal:sidebar.sectionSsh")}</span>
+                        {sshLoading && <Spinner size="xs" active={menuOpen} />}
+                      </div>
+                      {sshItems.map((item) => (
+                        <Button
+                          key={item.key}
+                          variant="menu"
+                          size="menu-item"
+                          onClick={() => handleLaunchOverride(item.override)}
+                        >
+                          <Server aria-hidden="true" />
+                          <span className="min-w-0 flex-1 truncate">{item.label}</span>
+                          {item.detail && (
+                            <span className="max-w-24 shrink-0 truncate text-[11px] opacity-60">
+                              {item.detail}
+                            </span>
+                          )}
+                        </Button>
+                      ))}
+                    </>
+                  )}
 
-                {filteredOptions.length === 0 && (
-                  <p className="px-2 py-2 text-xs text-subtle">
-                    {t("terminal:sidebar.noMatchingTargets")}
-                  </p>
-                )}
-              </div>
-            </ScrollArea>
-          </PopoverContent>
-        </Popover>
+                  {filteredOptions.length === 0 && (
+                    <p className="px-2 py-2 text-xs text-subtle">
+                      {t("terminal:sidebar.noMatchingTargets")}
+                    </p>
+                  )}
+                </div>
+              </ScrollArea>
+            </PopoverContent>
+          </Popover>
+        </div>
       </InspectorToolbar>
 
-      {/* Secondary context & actions bar — matches FileViewerPanel's 32px breadcrumb rhythm */}
+      {/* Secondary context & actions bar — blends cleanly onto the terminal surface */}
       {(contextLabel || activeSession) && (
-        <div className="flex h-8 shrink-0 items-center justify-between gap-2 border-b border-border-soft bg-surface-soft/50 px-3">
+        <div className="flex h-8 shrink-0 items-center justify-between gap-2 border-b border-contrast/6 bg-surface px-3">
           <div className="flex min-w-0 items-center gap-1.5 text-xs text-subtle">
             <span className="flex shrink-0 items-center text-muted" aria-hidden="true">
               {contextIsSsh ? (
-                <Server size={13} />
+                <Server size={12} />
               ) : activeSession?.isWorktree ? (
-                <GitBranch size={13} />
+                <GitBranch size={12} />
+              ) : activeSession?.target.kind === "local-home" ? (
+                <Home size={12} />
               ) : (
-                <TerminalIcon size={13} />
+                <Folder size={12} />
               )}
             </span>
             {contextLabel && (
-              <span className="truncate font-medium text-heading" title={contextTooltip}>
+              <span className="truncate text-subtle" title={contextTooltip}>
                 {contextLabel}
               </span>
             )}

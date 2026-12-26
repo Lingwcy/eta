@@ -358,6 +358,8 @@ export function TerminalView({
     let pendingAck = 0;
     let ackTimer: number | null = null;
     let resizeFrame: number | null = null;
+    let resizeDebounceTimer: number | null = null;
+    let hasInitialFit = false;
 
     const pasteQueue: string[] = [];
     let pasteTimer: number | null = null;
@@ -491,12 +493,17 @@ export function TerminalView({
         if (host.clientWidth <= 0 || host.clientHeight <= 0) return;
         try {
           fitAddon.fit();
+          hasInitialFit = true;
         } catch {
           // Ignore layout race in headless/non-canvas environments.
         }
       };
 
-      const scheduleFit = () => {
+      const scheduleFitImmediate = () => {
+        if (resizeDebounceTimer !== null) {
+          window.clearTimeout(resizeDebounceTimer);
+          resizeDebounceTimer = null;
+        }
         if (resizeFrame !== null) return;
         resizeFrame = requestAnimationFrame(() => {
           resizeFrame = null;
@@ -504,12 +511,28 @@ export function TerminalView({
         });
       };
 
+      // Debounce continuous ResizeObserver events so sidebar width dragging stays locked at 120fps
+      // without per-frame WebGL buffer reallocation or SIGWINCH prompt redraw storms.
+      const scheduleFitDebounced = () => {
+        if (!hasInitialFit) {
+          scheduleFitImmediate();
+          return;
+        }
+        if (resizeDebounceTimer !== null) window.clearTimeout(resizeDebounceTimer);
+        resizeDebounceTimer = window.setTimeout(() => {
+          resizeDebounceTimer = null;
+          scheduleFitImmediate();
+        }, 75);
+      };
+
       const observer =
-        typeof ResizeObserver === "undefined" ? undefined : new ResizeObserver(scheduleFit);
+        typeof ResizeObserver === "undefined"
+          ? undefined
+          : new ResizeObserver(scheduleFitDebounced);
       observer?.observe(host);
       disposables.push({ dispose: () => observer?.disconnect() });
 
-      scheduleFit();
+      scheduleFitImmediate();
     } catch {
       // jsdom or headless environments without canvas measurements safely degrade.
       term = null;
@@ -559,6 +582,7 @@ export function TerminalView({
       detachStream();
       if (ackTimer !== null) window.clearTimeout(ackTimer);
       if (pasteTimer !== null) window.clearTimeout(pasteTimer);
+      if (resizeDebounceTimer !== null) window.clearTimeout(resizeDebounceTimer);
       if (resizeFrame !== null) cancelAnimationFrame(resizeFrame);
       pasteQueue.length = 0;
       disposeWebgl();

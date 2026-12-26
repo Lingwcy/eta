@@ -2,7 +2,7 @@ import { useTranslation } from "react-i18next";
 import { t } from "@/i18n";
 import { createContext, useContext, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { Bot, FileCode2, FileDiff, Github, SquareTerminal } from "lucide-react";
+import { Bot, FileCode2, FileDiff, Github, Terminal } from "lucide-react";
 
 export type InspectorContent = "files" | "github" | "subagents" | "diff" | "terminal";
 import { Tabs, TabsList, TabsTrigger, TabsPanel } from "@/components/ui/tabs";
@@ -123,7 +123,7 @@ export function InspectorTabs({
               aria-label={t("inspector:inspectorTabs.terminal")}
               title={t("inspector:inspectorTabs.terminal")}
             >
-              <SquareTerminal aria-hidden="true" />
+              <Terminal aria-hidden="true" />
             </TabsTrigger>
           )}
         </TabsList>
