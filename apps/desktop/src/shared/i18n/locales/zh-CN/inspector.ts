@@ -5,6 +5,7 @@ export default {
   "desktopInspector.rightSidebar": "右侧栏",
   "inspectorTabs.sidebarFeatures": "右侧栏功能",
   "inspectorTabs.subagents": "子智能体",
+  "inspectorTabs.terminal": "终端",
   "githubPanel.githubListOptions": "GitHub 列表选项",
   "githubPanel.browseRepository": "浏览仓库",
   "githubPanel.chooseRemote": "选择 remote",

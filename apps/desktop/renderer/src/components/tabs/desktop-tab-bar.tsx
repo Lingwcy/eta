@@ -298,7 +298,7 @@ export function DesktopTabBar({
         </Suspense>
       </div>
       {inspectorAvailable && (
-        <div className="ml-2 border-l border-border pl-2 [-webkit-app-region:no-drag]">
+        <div className="ml-2 flex shrink-0 items-center border-l border-border pl-2 [-webkit-app-region:no-drag]">
           <Button
             variant="ghost-muted"
             size="icon-xs"

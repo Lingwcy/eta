@@ -83,6 +83,7 @@ export default {
   "threadSearchContent.scheduledTasks": "Scheduled tasks",
   "threadSearchContent.skillSettings": "Skill settings",
   "threadSearchContent.openFolder": "Open folder",
+  "threadSearchContent.toggleTerminal": "Toggle terminal",
   "threadSearchContent.archivedChats": "Archived chats",
   "threadSearchContent.chat": "Chat",
   "threadSearchContent.quickActions": "Quick actions",

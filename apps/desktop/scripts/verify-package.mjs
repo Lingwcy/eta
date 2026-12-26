@@ -34,6 +34,7 @@ try {
       ok: true,
       value: { preference: "dark", resolved: "dark", revision: 7 },
     }),
+    send: () => {},
   });
   let bridge;
   runInNewContext(await readFile(join(appRoot, "dist/electron/preload.cjs"), "utf8"), {
@@ -63,6 +64,17 @@ try {
   ipc.emit("eta:appearance-changed", {}, { preference: "dark", resolved: "dark", revision: 9 });
   assert.deepEqual(appearances, [{ preference: "light", resolved: "light", revision: 8 }]);
   assert.equal(ipc.listenerCount("eta:appearance-changed"), 0);
+  const terminalEvents = [];
+  const offTerminal = bridge.subscribeTerminal((value) => terminalEvents.push(value));
+  ipc.emit("terminal:event", {}, { type: "data", terminalId: "term-1", data: "ok" });
+  offTerminal();
+  ipc.emit("terminal:event", {}, { type: "exit", terminalId: "term-1", exitCode: 0 });
+  assert.deepEqual(terminalEvents, [{ type: "data", terminalId: "term-1", data: "ok" }]);
+  assert.equal(ipc.listenerCount("terminal:event"), 0);
+  assert.equal(typeof bridge.terminal, "function");
+  assert.equal(typeof bridge.terminalWrite, "function");
+  assert.equal(typeof bridge.terminalResize, "function");
+  assert.equal(typeof bridge.terminalAck, "function");
 
   const entry = join(appRoot, "dist/electron/main.cjs");
   const compiled = new Module(entry);
@@ -91,19 +103,19 @@ try {
     };
     compiled._compile(
       sourceText +
-        "\nmodule.exports = { createDesktopApplication, processImage, RuntimeCodemodeSandbox, createElectronComputer };\n",
+        "\nmodule.exports = { createDesktopApplication, processImage, RuntimeCodemodeSandbox, createElectronComputer, loadNodePty };\n",
       entry,
     );
   } finally {
     Module._load = load;
   }
+  const unpackedElectronDir = join(
+    isolated,
+    asar ? "app.asar.unpacked/dist/electron" : "dist/electron",
+  );
   // Construct the settings-controlled host from the staged entry without capturing or injecting input.
   if (process.platform === "darwin") {
-    const native = join(
-      isolated,
-      asar ? "app.asar.unpacked/dist/electron" : "dist/electron",
-      "computer-native/eta-accessibility",
-    );
+    const native = join(unpackedElectronDir, "computer-native/eta-accessibility");
     assert.deepEqual(
       JSON.parse(execFileSync(native, ["--self-test"], { encoding: "utf8", timeout: 10_000 })),
       { protocol: 1, accessibility: true, backgroundInput: true },
@@ -117,6 +129,79 @@ try {
       "The desktop host must resolve the packaged helper",
     );
     assert.equal(typeof computer.service.screenshot, "function");
+
+    const ptyReleaseDir = join(unpackedElectronDir, "pty", "build", "Release");
+    for (const binary of ["pty.node", "spawn-helper"]) {
+      const archs = execFileSync("lipo", ["-archs", join(ptyReleaseDir, binary)], {
+        encoding: "utf8",
+        timeout: 10_000,
+      })
+        .trim()
+        .split(/\s+/);
+      assert.ok(
+        archs.includes("arm64") && archs.includes("x86_64"),
+        `Packaged ${binary} must be a universal macOS binary (found: ${archs.join(", ")})`,
+      );
+    }
+  }
+  const ptyManifest = JSON.parse(
+    await readFile(join(unpackedElectronDir, "pty", "package.json"), "utf8"),
+  );
+  assert.equal(
+    ptyManifest.type,
+    "commonjs",
+    "Staged node-pty directory must declare CommonJS package type",
+  );
+  const stagedPty = compiled.exports.loadNodePty();
+  assert.equal(typeof stagedPty?.spawn, "function", "Packaged node-pty must load from staged dir");
+  {
+    const ptyFile = process.platform === "win32" ? process.env.COMSPEC || "cmd.exe" : "/bin/sh";
+    const ptyArgs =
+      process.platform === "win32"
+        ? ["/c", "echo eta-pty-ok"]
+        : ["-c", "stty size; printf eta-pty-ok"];
+    const ptyProc = stagedPty.spawn(ptyFile, ptyArgs, {
+      name: "xterm-256color",
+      cols: 80,
+      rows: 24,
+      cwd: temporary,
+      env: process.env,
+      ...(process.platform === "win32" ? { useConptyDll: true } : {}),
+    });
+    let ptyOutput = "";
+    const dataDisposable = ptyProc.onData((chunk) => {
+      ptyOutput += chunk;
+    });
+    try {
+      const exitResult = await new Promise((resolveExit, rejectExit) => {
+        const timer = setTimeout(() => {
+          rejectExit(
+            new Error(`Packaged PTY smoke test timed out; output=${JSON.stringify(ptyOutput)}`),
+          );
+        }, 10_000);
+        const exitDisposable = ptyProc.onExit((event) => {
+          clearTimeout(timer);
+          exitDisposable.dispose();
+          resolveExit(event);
+        });
+      });
+      assert.equal(exitResult.exitCode, 0, `Packaged PTY exited with ${exitResult.exitCode}`);
+      assert.match(ptyOutput, /eta-pty-ok/, `Unexpected PTY output: ${JSON.stringify(ptyOutput)}`);
+      if (process.platform !== "win32") {
+        assert.match(
+          ptyOutput,
+          /\b24\s+80\b/,
+          `Expected stty size 24 80, got: ${JSON.stringify(ptyOutput)}`,
+        );
+      }
+    } finally {
+      dataDisposable.dispose();
+      try {
+        ptyProc.kill();
+      } catch {
+        // Already exited.
+      }
+    }
   }
   const image = await compiled.exports.processImage(
     Buffer.from("R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7", "base64"),

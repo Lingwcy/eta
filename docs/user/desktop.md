@@ -62,6 +62,12 @@ See the [sandbox guide](./sandbox.md#在-worktree-中提交) for Git approvals a
 
 Desktop stores new worktrees in a separate directory beside its protected data directory. Existing chats keep their execution directories.
 
+## Embedded terminal
+
+Press **Ctrl+\`** (or **Cmd+J** on macOS), select **Toggle terminal** in **Cmd/Ctrl+K**, or open the right sidebar (**Alt+←**) and switch to the **Terminal** tab alongside Files, Code diff, GitHub, and Subagents. Each chat tab keeps its own terminal sessions and stays alive when you switch inspector tabs or close the right sidebar; closing the chat tab or clicking a terminal tab’s **×** ends its process.
+
+New terminals open in the chat’s active project folder, linked worktree, or remote SSH host (reusing an active SSH session when available), and the location menu beside **+** lets you launch shells in any registered project, worktree, home directory, or discovered SSH host. Cloud Bot chats do not run remote terminals yet and offer a local shell instead. Drag the left edge of the right sidebar to resize width. Press **Cmd+F** on macOS (**Ctrl+Shift+F** on Windows/Linux) to search output, **Cmd/Ctrl+Click** to open URLs, and select terminal text to send it straight into the chat composer.
+
 ## Review code changes
 
 **Code diff** appears in the right sidebar when the current chat’s execution workspace has Git changes. The file list compares HEAD with the working tree and includes untracked files. Ignored files are excluded. A file can have staged and unstaged changes even when its overall difference is empty. This viewer is read-only.

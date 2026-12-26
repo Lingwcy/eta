@@ -11,6 +11,7 @@ import { ToastNotice } from "@/components/ui/toast";
 import { useTranslation } from "react-i18next";
 import { lazy, Suspense, useMemo } from "react";
 import { FileViewerPanel } from "@/components/files/file-viewer-panel";
+import { TerminalPanel } from "@/components/terminal/terminal-panel";
 import { isCloudId } from "../../src/shared/bot.ts";
 
 const DiffPanel = lazy(() =>
@@ -130,6 +131,17 @@ export function App() {
                         shell.selectSubagent(conversation.threadId, path);
                         shell.navigation.tabs.select(conversation.id);
                       }}
+                    />
+                  ) : undefined
+                }
+                terminal={
+                  conversation ? (
+                    <TerminalPanel
+                      terminal={shell.terminal}
+                      activeTab={conversation}
+                      library={shell.desktop.library}
+                      active={shell.inspectorOpen && shell.inspectorContent === "terminal"}
+                      onAddToChat={shell.appendTerminalContextToDraft}
                     />
                   ) : undefined
                 }

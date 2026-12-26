@@ -174,6 +174,7 @@ async function buildElectronDev() {
     ),
     runStep(process.execPath, ["../../scripts/build-codemode.mjs", "dist/electron"], desktop),
     runStep(process.execPath, ["scripts/build-computer.mjs", "dist/electron", "--dev"], desktop),
+    runStep(process.execPath, ["scripts/build-pty.mjs", "dist/electron", "--dev"], desktop),
   ]);
 }
 

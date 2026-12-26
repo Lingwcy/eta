@@ -257,3 +257,60 @@ test("library listeners receive only the credential-change reason, not Electron 
   off();
   expect(transport.events.size).toBe(0);
 });
+
+test("terminal bridge invokes terminal:command, forwards fire-and-forget I/O, and cleans up event listeners", async () => {
+  const session = {
+    terminalId: "term-1",
+    tabId: "tab-1",
+    targetKind: "local" as const,
+    shell: "/bin/zsh",
+    cwd: "/tmp",
+    status: "running" as const,
+  };
+  transport.invoke.mockResolvedValueOnce({ ok: true, value: session });
+  await expect(
+    bridge.terminal({
+      type: "create",
+      terminalId: "term-1",
+      tabId: "tab-1",
+      cols: 80,
+      rows: 24,
+      target: { kind: "local-home" },
+    }),
+  ).resolves.toEqual(session);
+  expect(transport.invoke).toHaveBeenLastCalledWith("terminal:command", {
+    type: "create",
+    terminalId: "term-1",
+    tabId: "tab-1",
+    cols: 80,
+    rows: 24,
+    target: { kind: "local-home" },
+  });
+
+  transport.invoke.mockResolvedValueOnce({
+    ok: false,
+    error: { code: "WorkspaceUnavailable", message: "Cloud unsupported", retryable: true },
+  });
+  await expect(bridge.terminal({ type: "kill", terminalId: "term-1" })).rejects.toMatchObject({
+    code: "WorkspaceUnavailable",
+    retryable: true,
+    message: "Cloud unsupported",
+  });
+
+  bridge.terminalWrite("term-1", "ls\n");
+  bridge.terminalResize("term-1", 120, 40);
+  bridge.terminalAck("term-1", 5000);
+  expect(transport.send.mock.calls).toEqual([
+    ["terminal:write", "term-1", "ls\n"],
+    ["terminal:resize", "term-1", 120, 40],
+    ["terminal:ack", "term-1", 5000],
+  ]);
+
+  const received: unknown[] = [];
+  const off = bridge.subscribeTerminal((event) => received.push(event));
+  const payload = { type: "data", terminalId: "term-1", data: "hi" };
+  for (const callback of transport.events) callback({ privateEvent: true }, payload);
+  expect(received).toEqual([payload]);
+  off();
+  expect(transport.events.size).toBe(0);
+});

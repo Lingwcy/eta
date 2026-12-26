@@ -6,6 +6,7 @@ import type { CommandReply, UpdateState } from "./bridge.ts";
 import type { OperationAdmission } from "@eta/core/agent/protocol";
 import { unwrapReply } from "./command-reply.ts";
 import type { BrowserEvent } from "./browser/protocol.ts";
+import type { TerminalEvent } from "./shared/terminal.ts";
 
 async function invoke<A>(channel: string, ...args: unknown[]): Promise<A> {
   return unwrapReply((await ipcRenderer.invoke(channel, ...args)) as CommandReply<A>);
@@ -89,6 +90,16 @@ const bridge: DesktopBridge = {
     const onEvent = (_event: Electron.IpcRendererEvent, value: BrowserEvent) => listener(value);
     ipcRenderer.on("browser:event", onEvent);
     return () => ipcRenderer.removeListener("browser:event", onEvent);
+  },
+  terminal: (command) => invoke("terminal:command", command),
+  terminalWrite: (terminalId, data) => ipcRenderer.send("terminal:write", terminalId, data),
+  terminalResize: (terminalId, cols, rows) =>
+    ipcRenderer.send("terminal:resize", terminalId, cols, rows),
+  terminalAck: (terminalId, chars) => ipcRenderer.send("terminal:ack", terminalId, chars),
+  subscribeTerminal(listener) {
+    const onEvent = (_event: Electron.IpcRendererEvent, value: TerminalEvent) => listener(value);
+    ipcRenderer.on("terminal:event", onEvent);
+    return () => ipcRenderer.removeListener("terminal:event", onEvent);
   },
   prepareImage: (source, cwd, provider, modelId) =>
     invoke("eta:command", {

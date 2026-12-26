@@ -47,3 +47,23 @@ test("right sidebar shortcut is shared by the desktop and native browser views",
   expect(desktopShortcut({ key: "ArrowLeft" })).toBeUndefined();
   expect(desktopShortcut({ key: "ArrowLeft", alt: true, shift: true })).toBeUndefined();
 });
+
+test("terminal toggle shortcut supports Ctrl+Backquote cross-platform and Cmd+J on macOS only", () => {
+  expect(desktopShortcut({ key: "`", control: true })).toBe("toggle-terminal");
+  expect(desktopShortcut({ key: "`", control: true, mac: true })).toBe("toggle-terminal");
+  expect(desktopShortcut({ key: "·", code: "Backquote", control: true })).toBe("toggle-terminal");
+  expect(desktopShortcut({ key: "§", code: "Backquote", control: true, mac: true })).toBe(
+    "toggle-terminal",
+  );
+  expect(desktopShortcut({ key: "j", meta: true, mac: true })).toBe("toggle-terminal");
+  expect(desktopShortcut({ key: "J", meta: true, mac: true })).toBe("toggle-terminal");
+
+  expect(desktopShortcut({ key: "j", control: true })).toBeUndefined();
+  expect(desktopShortcut({ key: "j", control: true, mac: false })).toBeUndefined();
+  expect(desktopShortcut({ key: "j", control: true, mac: true })).toBeUndefined();
+  expect(desktopShortcut({ key: "j", meta: true, mac: false })).toBeUndefined();
+  expect(desktopShortcut({ key: "j", meta: true, shift: true, mac: true })).toBeUndefined();
+  expect(desktopShortcut({ key: "`", control: true, shift: true })).toBeUndefined();
+  expect(desktopShortcut({ key: "`", control: true, alt: true })).toBeUndefined();
+  expect(desktopShortcut({ key: "`", control: true, meta: true })).toBeUndefined();
+});

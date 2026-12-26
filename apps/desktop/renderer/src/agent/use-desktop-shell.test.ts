@@ -8,6 +8,18 @@ const fixture = vi.hoisted(() => ({
   github: false,
   diff: false,
   openDiff: undefined as (() => void) | undefined,
+  tabs: [{ id: "draft", kind: "conversation", workspaceId: "workspace", draft: "" }] as Array<{
+    id: string;
+    kind: string;
+    workspaceId?: string | null;
+    draft?: string;
+  }>,
+  activeId: "draft",
+  history: ["draft"] as string[],
+  historyIndex: 0,
+  select: vi.fn(),
+  newConversation: vi.fn(() => "new-conv"),
+  updateConversation: vi.fn(),
 }));
 vi.mock("./use-desktop-library", () => ({
   useDesktopLibrary: () => ({
@@ -21,14 +33,26 @@ vi.mock("./use-desktop-library", () => ({
 vi.mock("./use-schedules", () => ({ useSchedules: () => ({}) }));
 vi.mock("./use-subagents", () => ({ useSubagents: () => ({ agents: [], revision: 0 }) }));
 vi.mock("./use-desktop-tabs", () => ({
-  useDesktopTabs: () => ({
-    state: {
-      tabs: [{ id: "draft", kind: "conversation", workspaceId: "workspace" }],
-      history: ["draft"],
-      historyIndex: 0,
-    },
-    tabs: {},
-  }),
+  useDesktopTabs: () => {
+    const state = {
+      tabs: fixture.tabs,
+      activeId: fixture.activeId,
+      history: fixture.history,
+      historyIndex: fixture.historyIndex,
+    };
+    return {
+      state,
+      tabs: {
+        get activeTab() {
+          return fixture.tabs.find((tab) => tab.id === fixture.activeId) ?? fixture.tabs[0];
+        },
+        getSnapshot: () => state,
+        select: fixture.select,
+        newConversation: fixture.newConversation,
+        updateConversation: fixture.updateConversation,
+      },
+    };
+  },
 }));
 vi.mock("./use-project-git", () => ({
   useProjectGit: () => ({ info: fixture.github ? { status: "ready", github: {} } : undefined }),
@@ -52,6 +76,13 @@ afterEach(async () => {
   fixture.github = false;
   fixture.diff = false;
   fixture.openDiff = undefined;
+  fixture.tabs = [{ id: "draft", kind: "conversation", workspaceId: "workspace", draft: "" }];
+  fixture.activeId = "draft";
+  fixture.history = ["draft"];
+  fixture.historyIndex = 0;
+  fixture.select.mockReset();
+  fixture.newConversation.mockClear();
+  fixture.updateConversation.mockReset();
 });
 
 test.each(["github", "diff"] as const)(
@@ -76,7 +107,10 @@ test.each(["github", "diff"] as const)(
     }
     await act(async () => root!.render(createElement(Harness)));
     const button = container.querySelector("button")!;
-    expect(button.disabled).toBe(true);
+    // Terminal keeps the right sidebar available on every conversation without auto-opening it.
+    expect(button.disabled).toBe(false);
+    expect(button.getAttribute("aria-expanded")).toBe("false");
+    expect(button.textContent).toBe("terminal");
     fixture[kind] = true;
     await act(async () => root!.render(createElement(Harness)));
     expect(button.disabled).toBe(false);
@@ -105,4 +139,52 @@ test("an explicit diff action opens the sidebar even when initially collapsed", 
   await act(async () => fixture.openDiff!());
   expect(container.firstElementChild?.getAttribute("aria-expanded")).toBe("true");
   expect(container.textContent).toBe("diff");
+});
+
+test("toggleTerminal opens/closes the right inspector on the terminal tab and appendTerminalContextToDraft appends cleanly", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  Object.defineProperty(window, "eta", {
+    configurable: true,
+    value: {
+      terminal: vi.fn(async () => null),
+      subscribeTerminal: vi.fn(() => () => {}),
+    },
+  });
+  fixture.tabs = [
+    {
+      id: "draft",
+      kind: "conversation",
+      workspaceId: "workspace",
+      draft: "Investigate test failure",
+    },
+    { id: "settings-1", kind: "settings" },
+  ];
+  fixture.activeId = "settings-1";
+  fixture.history = ["draft", "settings-1"];
+  fixture.historyIndex = 1;
+
+  let shell!: ReturnType<typeof useDesktopShell>;
+  function Harness() {
+    shell = useDesktopShell();
+    return null;
+  }
+
+  const container = document.createElement("div");
+  document.body.append(container);
+  root = createRoot(container);
+  await act(async () => root!.render(createElement(Harness)));
+
+  expect(shell.inspectorOpen).toBe(false);
+  await act(async () => shell.toggleTerminal());
+  expect(shell.inspectorOpen).toBe(true);
+  expect(shell.inspectorContent).toBe("terminal");
+
+  await act(async () => shell.toggleTerminal());
+  expect(shell.inspectorOpen).toBe(false);
+
+  await act(async () => shell.appendTerminalContextToDraft("draft", "```terminal\nfail\n```"));
+  expect(fixture.updateConversation).toHaveBeenCalledWith("draft", {
+    draft: "Investigate test failure\n\n```terminal\nfail\n```\n",
+  });
+  expect(fixture.select).toHaveBeenCalledWith("draft");
 });

@@ -13,6 +13,8 @@ import type { Updater } from "./main/platform/updater.ts";
 import { applicationIconPath, createDesktopWindows } from "./main/windows.ts";
 import { createAgentSubscriptions } from "./main/ipc/subscriptions.ts";
 import { registerDesktopIpc } from "./main/ipc/handlers.ts";
+import { loadNodePty } from "./main/terminal/pty-loader.ts";
+import { TerminalRegistry } from "./main/terminal/registry.ts";
 import { mainI18n, t, errorMessage } from "./main/i18n.ts";
 import { defaultLocale } from "./shared/i18n/locales.ts";
 import { startComputerOverlayHost } from "./main/computer/overlay-host.ts";
@@ -31,6 +33,10 @@ function service() {
 }
 
 const subscriptions = createAgentSubscriptions(service);
+const terminals = new TerminalRegistry({
+  resolveContext: (input) => service().resolveTerminalContext(input),
+  loadPty: loadNodePty,
+});
 const appearance = createAppearanceController(nativeTheme, (snapshot) =>
   windows.updateAppearance(snapshot),
 );
@@ -39,6 +45,9 @@ const windows = createDesktopWindows(
   subscriptions.disposeWindow,
   () => quitting,
   appearance.snapshot,
+  (contentsId) => {
+    void terminals.disposeWindow(contentsId);
+  },
 );
 const openWindow = windows.open;
 const background = createBackgroundResidence({
@@ -98,7 +107,14 @@ function notifyLibrary(reason?: "credentials") {
   }
 }
 
-registerDesktopIpc({ service, updater: () => updater, windows, notifyLibrary, appearance });
+registerDesktopIpc({
+  service,
+  updater: () => updater,
+  windows,
+  notifyLibrary,
+  appearance,
+  terminals,
+});
 
 if (process.argv.includes("--eta-computer-overlay")) {
   startComputerOverlayHost();
@@ -124,10 +140,15 @@ if (process.argv.includes("--eta-computer-overlay")) {
     updater?.dispose();
     windows.dispose();
     subscriptions.dispose();
-    void (startup ?? Promise.resolve())
-      .then(() => agentService?.close())
-      .catch((error: unknown) => {
-        console.error("Eta shutdown failed", error);
+    const terminalShutdown = terminals.dispose();
+    void Promise.allSettled([
+      terminalShutdown,
+      (startup ?? Promise.resolve()).then(() => agentService?.close()),
+    ])
+      .then((results) => {
+        for (const result of results) {
+          if (result.status === "rejected") console.error("Eta shutdown failed", result.reason);
+        }
       })
       // 推迟到下一个宏任务：清理很快完成时，微任务里的 app.quit() 会重入仍在执行的 Browser::Quit，
       // 外层随后把 is_quitting_ 覆盖回 false，窗口全部关闭后进程却不退出（SIGTERM 和 quitAndInstall 都会触发）
