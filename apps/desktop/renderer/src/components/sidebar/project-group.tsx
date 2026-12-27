@@ -8,6 +8,7 @@ import { RunningIndicator } from "@/components/ui/running-indicator";
 import { Button } from "@/components/ui/button";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import type { DesktopLibrary } from "../../../../src/bridge.ts";
+import type { ThreadActivityDetail } from "@/agent/thread-activity";
 import { SIDEBAR_INITIAL_VISIBLE_THREADS } from "./project-expansion";
 import { ThreadItemStatus } from "./thread-item-status";
 import { SlidingLabel } from "./sliding-label";
@@ -26,6 +27,7 @@ interface Props extends Group {
   workspaceId: string | null;
   threadId: string | null;
   runningThreadIds: ReadonlySet<string>;
+  threadActivities?: ReadonlyMap<string, ThreadActivityDetail>;
   scheduledThreadIds: ReadonlySet<string>;
   worktreeThreadIds: ReadonlySet<string>;
   archived: boolean;
@@ -46,6 +48,7 @@ export function ProjectGroup({
   workspaceId,
   threadId,
   runningThreadIds,
+  threadActivities,
   scheduledThreadIds,
   worktreeThreadIds,
   archived,
@@ -172,6 +175,7 @@ export function ProjectGroup({
               <SlidingLabel text={threadTitle(thread)} />
               <ThreadItemStatus
                 running={runningThreadIds.has(thread.id)}
+                activity={threadActivities?.get(thread.id)}
                 scheduled={scheduledThreadIds.has(thread.id)}
                 worktree={worktreeThreadIds.has(thread.id)}
               />
@@ -220,6 +224,7 @@ export function ProjectGroup({
                 workspaceId={workspaceId}
                 threadId={threadId}
                 runningThreadIds={runningThreadIds}
+                threadActivities={threadActivities}
                 scheduledThreadIds={scheduledThreadIds}
                 worktreeThreadIds={worktreeThreadIds}
                 archived={archived}

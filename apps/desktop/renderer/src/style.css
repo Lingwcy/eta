@@ -531,3 +531,174 @@ body {
     opacity: 0;
   }
 }
+
+/* Sidebar thread activity ring: dual-arc compositor-only comet sweep with vertical-roll glyph transitions. */
+.eta-activity-badge {
+  width: 22px;
+  height: 22px;
+}
+.eta-activity-badge[data-active="true"] {
+  @media (prefers-reduced-motion: no-preference) {
+    animation: eta-activity-mount 240ms var(--eta-ease-spring-fast) both;
+  }
+}
+.eta-activity-ring-svg {
+  position: absolute;
+  inset: 0;
+  width: 22px;
+  height: 22px;
+  pointer-events: none;
+  overflow: visible;
+}
+.eta-activity-orbit {
+  transform-box: view-box;
+  transform-origin: 12px 12px;
+}
+.eta-activity-whip {
+  transform-box: view-box;
+  transform-origin: 12px 12px;
+}
+.eta-activity-ring-svg[data-active="true"] .eta-activity-orbit {
+  animation: eta-activity-spin 1.1s linear infinite;
+}
+.eta-activity-ring-svg[data-active="true"] .eta-activity-whip {
+  animation: eta-activity-whip 1.1s cubic-bezier(0.45, 0, 0.55, 1) infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .eta-activity-ring-svg[data-active="true"] .eta-activity-orbit {
+    animation-duration: 6s;
+  }
+  .eta-activity-ring-svg[data-active="true"] .eta-activity-whip {
+    animation: none;
+  }
+}
+
+.eta-activity-ring-pulse {
+  position: absolute;
+  inset: 0;
+  border-radius: 9999px;
+  pointer-events: none;
+  border: 1px solid currentColor;
+  opacity: 0;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .eta-activity-ring-pulse {
+    animation: eta-activity-pulse 380ms var(--eta-ease-out) forwards;
+  }
+}
+
+/* Keep the center glyph compact even inside CommandItem rows that apply `[&_svg]:size-3.5`. */
+.eta-activity-icon-slot svg {
+  width: 12px;
+  height: 12px;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .eta-activity-icon-enter {
+    animation: eta-activity-icon-in 320ms var(--eta-ease-spring-fast) 90ms both;
+  }
+  .eta-activity-icon-exit {
+    animation: eta-activity-icon-out 190ms var(--eta-ease-in) forwards;
+  }
+}
+
+.eta-thinking-dot {
+  transform-box: fill-box;
+  transform-origin: center;
+}
+.eta-thinking-dots[data-active="true"] .eta-thinking-dot {
+  @media (prefers-reduced-motion: no-preference) {
+    animation: eta-thinking-wave 1.15s ease-in-out infinite;
+  }
+}
+.eta-writing-line {
+  transform-box: fill-box;
+  transform-origin: left center;
+}
+.eta-writing-lines[data-active="true"] .eta-writing-line {
+  @media (prefers-reduced-motion: no-preference) {
+    animation: eta-writing-shimmer 1.3s ease-in-out infinite;
+  }
+}
+
+@keyframes eta-activity-mount {
+  from {
+    opacity: 0;
+    transform: scale(0.72);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes eta-activity-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes eta-activity-whip {
+  0%,
+  100% {
+    transform: rotate(0deg);
+  }
+  50% {
+    transform: rotate(46deg);
+  }
+}
+
+@keyframes eta-activity-pulse {
+  0% {
+    opacity: 0.42;
+    transform: scale(0.94);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.24);
+  }
+}
+
+@keyframes eta-activity-icon-in {
+  from {
+    opacity: 0;
+    transform: translateY(7px) scale(0.55);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes eta-activity-icon-out {
+  from {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: translateY(-7px) scale(0.55);
+  }
+}
+
+@keyframes eta-thinking-wave {
+  0%,
+  80%,
+  100% {
+    opacity: 0.3;
+    transform: translateY(0) scale(0.84);
+  }
+  40% {
+    opacity: 1;
+    transform: translateY(-1.25px) scale(1.06);
+  }
+}
+
+@keyframes eta-writing-shimmer {
+  0%,
+  100% {
+    opacity: 0.35;
+  }
+  45% {
+    opacity: 1;
+  }
+}

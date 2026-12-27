@@ -1,15 +1,18 @@
 import { useTranslation } from "react-i18next";
 import { t } from "@/i18n";
 import { Clock3, GitBranch } from "lucide-react";
-import { RunningIndicator } from "@/components/ui/running-indicator";
+import type { ThreadActivityDetail } from "@/agent/thread-activity";
+import { ThreadActivityIndicator } from "./thread-activity-indicator";
 
-/** Static indicators leave title width flexible and do not poll individual thread runtimes. */
+/** Static badges stay compact while running threads show their live activity inside a spinner ring. */
 export function ThreadItemStatus({
   running,
+  activity,
   scheduled,
   worktree,
 }: {
   running: boolean;
+  activity?: ThreadActivityDetail;
   scheduled: boolean;
   worktree: boolean;
 }) {
@@ -17,7 +20,6 @@ export function ThreadItemStatus({
   if (!running && !scheduled && !worktree) return null;
   return (
     <span className="ml-auto inline-flex shrink-0 items-center gap-1.5 text-subtle">
-      {running && <RunningIndicator />}
       {scheduled && (
         <span
           role="img"
@@ -36,6 +38,7 @@ export function ThreadItemStatus({
           <GitBranch size={13} aria-hidden="true" />
         </span>
       )}
+      {running && <ThreadActivityIndicator activity={activity} />}
     </span>
   );
 }

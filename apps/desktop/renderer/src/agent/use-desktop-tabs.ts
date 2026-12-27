@@ -18,6 +18,10 @@ export function useDesktopTabs(library: DesktopLibrary | null) {
   useEffect(() => recents.connect(window), [recents]);
   const [activity] = useState(() => new ThreadActivity(window.eta));
   const runningThreadIds = useSyncExternalStore(activity.subscribe, activity.getSnapshot);
+  const threadActivities = useSyncExternalStore(
+    activity.subscribeActivities,
+    activity.getActivities,
+  );
   const initialized = useRef(false);
   useEffect(() => {
     if (!library || initialized.current) return;
@@ -48,7 +52,18 @@ export function useDesktopTabs(library: DesktopLibrary | null) {
       dispose();
     };
   }, [activity]);
-  return { tabs, state, activity, runningThreadIds, visits, recordInput: recents.recordInput };
+  return {
+    tabs,
+    state,
+    activity,
+    runningThreadIds,
+    threadActivities,
+    visits,
+    recordInput: recents.recordInput,
+  };
 }
 
-export type DesktopTabController = ReturnType<typeof useDesktopTabs>;
+type DesktopTabHookResult = ReturnType<typeof useDesktopTabs>;
+export type DesktopTabController = Omit<DesktopTabHookResult, "threadActivities"> & {
+  threadActivities?: DesktopTabHookResult["threadActivities"];
+};

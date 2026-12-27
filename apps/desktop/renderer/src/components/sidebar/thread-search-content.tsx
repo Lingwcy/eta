@@ -166,6 +166,7 @@ export function ThreadSearchContent(props: SearchDialogProps & { onClose: () => 
                   <span className="min-w-0 flex-1 truncate">{chat.label}</span>
                   <ThreadItemStatus
                     running={props.runningThreadIds.has(chat.id)}
+                    activity={props.threadActivities?.get(chat.id)}
                     scheduled={props.scheduledThreadIds?.has(chat.id) ?? false}
                     worktree={chat.worktree}
                   />
