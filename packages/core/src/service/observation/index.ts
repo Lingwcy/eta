@@ -296,8 +296,10 @@ async function project(
       (input) => input.id === receipt.id || input.requestId === receipt.requestId,
     );
     const startedAt = matched?.submittedAt ?? entryTime(receipt.entry);
-    const completedAt = matched?.completedAt ?? entryTime(receipt.answer);
-    if (completedAt >= startedAt) {
+    const answerTimestamp = derived.byId.get(receipt.answer)?.model?.[0]?.timestamp;
+    const rawCompletedAt = matched?.completedAt ?? answerTimestamp;
+    if (rawCompletedAt !== undefined) {
+      const completedAt = Math.max(startedAt, rawCompletedAt);
       answerTimings.set(receipt.answer, {
         durationMs: completedAt - startedAt,
         completedAt,

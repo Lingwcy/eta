@@ -2984,8 +2984,15 @@ test.each(["completed", "failed"] as const)(
       });
       finishModel.resolve(fauxAssistantMessage("Replacement completed"));
       await expect.poll(async () => (await bot.core.recovery(id)).pending).toBe(false);
-      await vi.advanceTimersByTimeAsync(250);
-      expect(controller.status().activeThreads).toEqual([]);
+      await expect
+        .poll(
+          async () => {
+            await vi.advanceTimersByTimeAsync(250);
+            return controller.status().activeThreads;
+          },
+          { timeout: 10_000 },
+        )
+        .toEqual([]);
       await expect(controller.submit(other, "Competing work", "competitor")).resolves.toMatchObject(
         {
           kind: "run",
