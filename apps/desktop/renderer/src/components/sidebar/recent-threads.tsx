@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import { t } from "@/i18n";
 import type { DesktopLibrary } from "../../../../src/bridge.ts";
 import type { ThreadVisit } from "@/agent/thread-recents";
+import type { ThreadActivityDetail } from "@/agent/thread-activity";
 import { threadProjectId } from "@eta/core/shared/thread-project";
 import { Button } from "@/components/ui/button";
 import { ThreadContextMenu } from "../threads/thread-actions";
@@ -28,6 +29,7 @@ export function RecentThreads({
   archived,
   selected,
   running,
+  threadActivities,
   scheduled,
   worktrees,
   onSelect,
@@ -38,6 +40,7 @@ export function RecentThreads({
   archived: boolean;
   selected: string | null;
   running: ReadonlySet<string>;
+  threadActivities?: ReadonlyMap<string, ThreadActivityDetail>;
   scheduled: ReadonlySet<string>;
   worktrees: ReadonlySet<string>;
   onSelect: (id: string) => void;
@@ -88,6 +91,7 @@ export function RecentThreads({
                         </span>
                         <ThreadItemStatus
                           running={running.has(thread.id)}
+                          activity={threadActivities?.get(thread.id)}
                           scheduled={scheduled.has(thread.id)}
                           worktree={worktrees.has(thread.id)}
                         />

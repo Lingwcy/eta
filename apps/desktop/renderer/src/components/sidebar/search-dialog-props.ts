@@ -1,4 +1,5 @@
 import type { DesktopLibrary } from "../../../../src/bridge.ts";
+import type { ThreadActivityDetail } from "@/agent/thread-activity";
 
 export interface SearchDialogProps {
   library: DesktopLibrary | null;
@@ -6,6 +7,7 @@ export interface SearchDialogProps {
   busy: boolean;
   canCreate: boolean;
   runningThreadIds: ReadonlySet<string>;
+  threadActivities?: ReadonlyMap<string, ThreadActivityDetail>;
   scheduledThreadIds?: ReadonlySet<string>;
   onSelect: (id: string) => void;
   onNew: () => void;
