@@ -73,6 +73,9 @@ const packAliases = {
   "@eta/agent/env/node$": fileURLToPath(
     new URL("../../packages/agent/src/env/node.ts", import.meta.url),
   ),
+  "@eta/agent/tool-search$": fileURLToPath(
+    new URL("../../packages/agent/src/tool-search/index.ts", import.meta.url),
+  ),
   "@eta/agent/tools$": fileURLToPath(
     new URL("../../packages/agent/src/tools/index.ts", import.meta.url),
   ),
