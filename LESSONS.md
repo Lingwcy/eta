@@ -138,6 +138,12 @@ that the rest of the history has been reviewed or that those fixes pass today.
 
 ## Build and runtime boundaries
 
+**Do not read a running tool's silence as a stalled model.**
+
+- Evidence: on 2026-12-28, a maintainer's Antigravity thread stopped while `gh pr checks --watch` was still running. Its session records three consecutive attempts ending in `Request timed out after 120000ms`, each with that command still `running`. Local CLI harnesses run tools inside one model stream and emit nothing until a command exits, so Core's stream idle timeout aborted the CLI, retried, then failed the turn. The control in `packages/harness/test/registry.test.ts` aborts without the running-tool keepalive and finishes with it; a silent model with no running tool still times out.
+- Check: when a provider executes its own tools, report tool activity to the idle timeout instead of raising or removing it. This is a controlled adapter test, not a live CLI run.
+- Seen: 2026-12-28.
+
 **Validate derived numeric deadlines before caching them.**
 
 - Evidence: on 2026-11-07, #609 gives the actual subscription-quota service oversized all-digit Retry-After headers. Finite parsed seconds become Infinity or exceed Date range after conversion; cached deadlines block the next manual refresh even after the normal fallback interval. Validating the resulting timestamp restores querying while retaining ordinary seconds and past/future HTTP-date cooldowns.

@@ -469,4 +469,87 @@ describe("ExternalHarnessRegistry", () => {
     expect(calls[1]?.nativeSessionId).toBeUndefined();
     unregister();
   });
+
+  it("keeps a silent running tool alive but lets the host time out a silent model", async () => {
+    const dir = await makeTempDir();
+    const idleMs = 200;
+    const adapter: HarnessAdapter = {
+      id: "antigravity",
+      name: "Antigravity",
+      detect: async () => "/usr/local/bin/agy",
+      listModels: async () => [
+        {
+          id: "gemini-4-neon",
+          name: "Gemini Neon",
+          contextWindow: 200_000,
+          maxTokens: 32_768,
+          input: ["text"],
+          reasoning: false,
+          thinkingLevels: [],
+        },
+      ],
+      runTurn: async (_bin, req, emit) => {
+        const tool = {
+          callId: "agy:1",
+          rawName: "run_command",
+          name: "bash",
+          args: { command: "gh pr checks --watch" },
+        };
+        const silence = (ms: number) =>
+          new Promise<void>((resolve, reject) => {
+            const timer = setTimeout(resolve, ms);
+            req.signal?.addEventListener("abort", () => {
+              clearTimeout(timer);
+              reject(new Error("Aborted"));
+            });
+          });
+        emit({ type: "tool_call", tool: { ...tool, status: "running" } });
+        if (req.prompt.includes("settle first")) {
+          emit({ type: "tool_call", tool: { ...tool, status: "settled" } });
+        }
+        await silence(idleMs * 3);
+        emit({ type: "tool_call", tool: { ...tool, status: "settled", output: "passed" } });
+        emit({ type: "text_delta", delta: "merged" });
+        return {};
+      },
+    };
+    const registry = new ExternalHarnessRegistry({
+      dataRoot: dir,
+      adapters: [adapter],
+      toolKeepaliveMs: 20,
+    });
+    await registry.discover();
+    const models = createModels();
+    for (const provider of registry.createProviders()) models.setProvider(provider);
+    const model = (await models.getAvailable("antigravity"))[0]!;
+
+    // Same contract as the agent's stream watchdog: any stream or provider event resets the idle timer.
+    const run = async (content: string) => {
+      const controller = new AbortController();
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const reset = () => {
+        clearTimeout(timer);
+        timer = setTimeout(() => controller.abort(), idleMs);
+      };
+      try {
+        reset();
+        const events = models.streamSimple(
+          model,
+          { messages: [{ role: "user", content, timestamp: 1 }] },
+          { signal: controller.signal, onProviderStreamEvent: reset },
+        );
+        for await (const _event of events) reset();
+        return await events.result();
+      } finally {
+        clearTimeout(timer);
+      }
+    };
+
+    const finished = await run("watch CI");
+    expect(finished.stopReason).toBe("stop");
+    expect(finished.content.at(-1)).toEqual({ type: "text", text: "merged" });
+
+    const stalled = await run("settle first");
+    expect(stalled.stopReason).toBe("aborted");
+  });
 });

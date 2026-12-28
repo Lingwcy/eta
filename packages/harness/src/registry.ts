@@ -45,6 +45,8 @@ const ALL_THINKING_LEVELS: readonly HarnessThinkingLevel[] = [
 
 const DEFAULT_DISCOVER_TIMEOUT_MS = 8_000;
 const DEFAULT_MODEL_CACHE_TTL_MS = 5 * 60_000;
+/** Must stay well below the host's stream idle timeout (120 s in Core). */
+const DEFAULT_TOOL_KEEPALIVE_MS = 30_000;
 const MAX_TOOL_OUTPUT_CHARS = 32_768;
 
 export interface HarnessThreadContext {
@@ -62,6 +64,7 @@ export interface ExternalHarnessRegistryOptions {
   readonly piExtensionPaths?: () => readonly string[];
   readonly discoverTimeoutMs?: number;
   readonly modelCacheTtlMs?: number;
+  readonly toolKeepaliveMs?: number;
 }
 
 function toThinkingLevel(value: string | undefined): HarnessThinkingLevel | undefined {
@@ -167,6 +170,7 @@ export class ExternalHarnessRegistry {
   private readonly customAdapters: boolean;
   private readonly discoverTimeoutMs: number;
   private readonly modelCacheTtlMs: number;
+  private readonly toolKeepaliveMs: number;
   private readonly sessions: ExternalHarnessSessionStore;
   private readonly threadContexts = new Map<string, HarnessThreadContext>();
   private detectedList: DetectedHarness[] = [];
@@ -181,6 +185,7 @@ export class ExternalHarnessRegistry {
     ];
     this.discoverTimeoutMs = options.discoverTimeoutMs ?? DEFAULT_DISCOVER_TIMEOUT_MS;
     this.modelCacheTtlMs = options.modelCacheTtlMs ?? DEFAULT_MODEL_CACHE_TTL_MS;
+    this.toolKeepaliveMs = options.toolKeepaliveMs ?? DEFAULT_TOOL_KEEPALIVE_MS;
     this.sessions = new ExternalHarnessSessionStore(options.dataRoot);
   }
 
@@ -454,6 +459,14 @@ export class ExternalHarnessRegistry {
 
         stream.push({ type: "start", partial });
 
+        // CLIs run their own tools and stay silent until a command exits. Report that activity so the
+        // host's idle timeout still catches a stalled model but does not kill a long-running command.
+        const keepalive = setInterval(() => {
+          if (options?.signal?.aborted) return;
+          if (![...toolSlots.values()].some((slot) => !slot.closed)) return;
+          void options?.onProviderStreamEvent?.({ type: "harness_tool_running" }, model);
+        }, this.toolKeepaliveMs);
+
         try {
           const headerSession = options?.headers?.["x-opencode-session"];
           const rawSessionId = options?.sessionId;
@@ -599,6 +612,7 @@ export class ExternalHarnessRegistry {
             error: partial,
           });
         } finally {
+          clearInterval(keepalive);
           stream.end();
         }
       })();
