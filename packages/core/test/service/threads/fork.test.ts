@@ -63,7 +63,7 @@ async function setup() {
   const threads = await runtime.runPromise(ThreadService);
 
   const runTurn = async (threadId: string, prompt: string, reply: string) => {
-    provider.setResponses([fauxAssistantMessage(reply)]);
+    provider.setResponses([() => fauxAssistantMessage(reply)]);
     const admission = await runtime.runPromise(threads.submit(threadId, prompt));
     await expect
       .poll(
@@ -110,6 +110,12 @@ test("forks a thread at an earlier assistant entry, preserves durable turn durat
   expect(
     afterTurn2.snapshot.transcript.filter((entry) => entry.message.role === "assistant"),
   ).toHaveLength(2);
+  // Compare the fork against turn 1's settled durable timing after turn 2 has been admitted.
+  const settledFirstAssistant = afterTurn2.snapshot.transcript.find(
+    (entry) => entry.id === firstAssistant!.id,
+  );
+  expect(settledFirstAssistant?.durationMs).toBeTypeOf("number");
+  expect(settledFirstAssistant?.completedAt).toBeTypeOf("number");
 
   // Fork at the first assistant message into the same workspace.
   const forked = await runtime.runPromise(
@@ -131,8 +137,8 @@ test("forks a thread at an earlier assistant entry, preserves durable turn durat
   expect(JSON.stringify(forkedMessages)).toContain("First answer");
   expect(JSON.stringify(forkedMessages)).not.toContain("Second answer");
   const forkedAssistant = forkedMessages.find((entry) => entry.message.role === "assistant");
-  expect(forkedAssistant?.durationMs).toBe(firstAssistant?.durationMs);
-  expect(forkedAssistant?.completedAt).toBe(firstAssistant?.completedAt);
+  expect(forkedAssistant?.durationMs).toBe(settledFirstAssistant?.durationMs);
+  expect(forkedAssistant?.completedAt).toBe(settledFirstAssistant?.completedAt);
 
   // Idempotent retry with the same requestId returns the same forked thread.
   const retried = await runtime.runPromise(
@@ -202,6 +208,6 @@ test("forks a thread at an earlier assistant entry, preserves durable turn durat
     (entry) => entry.message.role === "assistant",
   );
   expect(persistedAssistants).toHaveLength(2);
-  expect(persistedAssistants[0]?.durationMs).toBe(firstAssistant?.durationMs);
+  expect(persistedAssistants[0]?.durationMs).toBe(settledFirstAssistant?.durationMs);
   expect(persistedAssistants[1]?.durationMs).toBeTypeOf("number");
 });
