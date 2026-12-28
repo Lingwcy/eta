@@ -20,7 +20,7 @@ import {
   mapScheduleChange,
   mapScheduleRun,
 } from "./schedule-identities.ts";
-import type { CreateThreadConfiguration } from "@eta/core/agent/protocol";
+import type { CreateThreadConfiguration, ForkThreadInput } from "@eta/core/agent/protocol";
 import { createHash } from "node:crypto";
 import { join } from "node:path";
 import { readFile, writeFile, rm } from "node:fs/promises";
@@ -477,6 +477,23 @@ export class DesktopBot {
     const result = this.session(created);
     // A durable creation can be opened/submitted immediately; directory reads are not its receipt.
     // Follow any older refresh with a current read, without reviving a replaced connection.
+    void (async () => {
+      await this.refreshing;
+      if (generation === this.generation) await this.refresh();
+    })().catch(() => {});
+    return result;
+  }
+  async fork(input: ForkThreadInput) {
+    this.requireCapability("fork-thread");
+    const generation = this.generation;
+    const forked = await this.request<SessionResponse>(this.route(input.threadId) + "/fork", {
+      requestId: input.requestId ?? crypto.randomUUID(),
+      ...(input.atEntryId !== undefined ? { atEntryId: input.atEntryId } : {}),
+      ...(input.workspaceId !== undefined ? { workspaceId: this.raw(input.workspaceId) } : {}),
+    });
+    if (generation !== this.generation)
+      throw new LocalizedError("errors:bot.theBotForThisCloudProjectOrChat");
+    const result = this.session(forked);
     void (async () => {
       await this.refreshing;
       if (generation === this.generation) await this.refresh();
@@ -1243,6 +1260,15 @@ export function withBot(local: LocalDesktopApplication, bot: DesktopBot) {
         : isCloudId(id) || (id === null && environment === "cloud")
           ? choose(bot.create(id, requestId ?? crypto.randomUUID(), configuration))
           : local.createThread(id, requestId, configuration),
+    forkThread: (input: ForkThreadInput) => {
+      if (
+        input.workspaceId !== undefined &&
+        isCloudId(input.threadId) !== isCloudId(input.workspaceId)
+      ) {
+        return Promise.reject(new LocalizedError("errors:bot.aChatCanOnlyMoveBetweenProjectsIn"));
+      }
+      return isCloudId(input.threadId) ? choose(bot.fork(input)) : local.forkThread(input);
+    },
     openThread: (id: string) => (isCloudId(id) ? choose(bot.open(id)) : local.openThread(id)),
     operation: (id: string, operationId: string) =>
       isCloudId(id) ? bot.operation(id, operationId) : local.operation(id, operationId),

@@ -10,6 +10,9 @@ import type { ConversationTab } from "@/agent/desktop-tabs";
 import type { DesktopLibraryController } from "@/agent/use-desktop-library";
 import type { DesktopTabController } from "@/agent/use-desktop-tabs";
 import { useDesktopController } from "@/agent/use-desktop-controller";
+import { forkConversation } from "@/agent/fork-thread";
+import type { MessageForkAction } from "@/components/chat/message-footer";
+import { threadProjectId } from "@eta/core/shared/thread-project";
 import { ThinkingSlot } from "@/components/agent-thinking/thinking-slot";
 import { CompositeInput, type ComposerOpenFile } from "@/components/input";
 import { ComposerContext } from "@/components/input/composer-context";
@@ -101,6 +104,39 @@ export function ConversationPanel({
     () => ({ threadId: tab.threadId ?? undefined, controller: schedules }),
     [schedules, tab.threadId],
   );
+  const activeThread = desktop.library?.threads.find((thread) => thread.id === tab.threadId);
+  const activeWorkspaceId = activeThread?.workspaceId ?? tab.workspaceId ?? undefined;
+  const activeProjectId =
+    activeThread && desktop.library
+      ? (threadProjectId(activeThread, desktop.library) ?? undefined)
+      : undefined;
+  const forkAction = useMemo<MessageForkAction | undefined>(() => {
+    if (!tab.threadId || typeof window.eta?.forkThread !== "function") return undefined;
+    const threadId = tab.threadId;
+    return {
+      workspaceId: activeWorkspaceId,
+      projectId: activeProjectId,
+      isSsh: Boolean(activeThread?.ssh),
+      disabled: desktop.busy,
+      onFork: (mode, atEntryId) =>
+        forkConversation({
+          threadId,
+          atEntryId,
+          mode,
+          workspaceId: activeWorkspaceId,
+          projectId: activeProjectId,
+          desktop,
+          onOpenThread: (id, workspaceId) => navigation.tabs.openThread(id, workspaceId),
+        }),
+    };
+  }, [
+    tab.threadId,
+    activeWorkspaceId,
+    activeProjectId,
+    activeThread?.ssh,
+    desktop,
+    navigation.tabs,
+  ]);
   const season = resolveSeason(desktop.library?.settings.seasonalTheme, desktop.library !== null);
   const child = view.transcript.snapshot?.subagents?.find(
     (child) => child.path === selectedSubagent,
@@ -150,6 +186,7 @@ export function ConversationPanel({
             key={view.viewKey}
             {...view.transcript}
             origins={origins}
+            fork={forkAction}
             active={active && !child}
           >
             {view.welcome && <ChatWelcome {...view.welcome} />}

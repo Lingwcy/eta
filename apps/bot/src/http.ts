@@ -35,6 +35,11 @@ const Create = Schema.Struct({
     }),
   ),
 });
+const Fork = Schema.Struct({
+  atEntryId: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThan(0))),
+  workspaceId: Schema.optionalKey(Schema.NonEmptyString),
+  requestId: RequestId,
+});
 const Message = Schema.Struct({
   whenBusy: Schema.optionalKey(Schema.Literals(["reject", "steer", "followUp"])),
   requestId: RequestId,
@@ -63,6 +68,7 @@ export const BOT_CAPABILITIES = [
   "code-diff",
   "schedules",
   "temporary-workspace",
+  "fork-thread",
 ] as const;
 
 function decode<A>(schema: Schema.ConstraintDecoder<A>, input: unknown): A {
@@ -542,6 +548,40 @@ export function createHttpApp(options: {
       await options.projects.refreshForThread(result.id);
       ownedWorkspace(result.thread.workspaceId);
     }
+    return context.json(displaySnapshot(result), 201);
+  });
+  app.post("/v1/threads/:id/fork", async (context) => {
+    const id = context.req.param("id");
+    const input = decode(Fork, await readBody(context.req));
+    await options.projects.refreshForThread(id);
+    await controller.authorize(id);
+    if (input.workspaceId !== undefined) {
+      await options.projects.refreshForWorkspace(input.workspaceId);
+      if (!workspaceProjects.has(input.workspaceId))
+        throw new BotHttpError(
+          403,
+          "ProjectUnavailable",
+          "Workspace is outside the configured projects.",
+        );
+    }
+    const result = await store.request(
+      "fork",
+      input.requestId,
+      JSON.stringify({
+        threadId: id,
+        ...(input.atEntryId !== undefined ? { atEntryId: input.atEntryId } : {}),
+        ...(input.workspaceId !== undefined ? { workspaceId: input.workspaceId } : {}),
+      }),
+      () =>
+        core.forkThread({
+          threadId: id,
+          ...(input.atEntryId !== undefined ? { atEntryId: input.atEntryId } : {}),
+          ...(input.workspaceId !== undefined ? { workspaceId: input.workspaceId } : {}),
+          requestId: `http:fork:${input.requestId}`,
+        }),
+    );
+    await options.projects.refreshForThread(result.id);
+    ownedWorkspace(result.thread.workspaceId);
     return context.json(displaySnapshot(result), 201);
   });
   // Known-project operations scope their owner before consuming project resources.

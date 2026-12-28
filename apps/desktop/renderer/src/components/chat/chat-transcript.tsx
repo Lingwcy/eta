@@ -4,6 +4,7 @@ import { getTools, indexTools, toolsForMessage } from "@/agent/selectors";
 import type { AgentSnapshot } from "@eta/core/agent/protocol";
 import { cn } from "@/lib/utils";
 import { ChatMessage } from "./chat-message";
+import type { MessageForkAction } from "./message-footer";
 import { ChatMessageState } from "./chat-message-state";
 import { getChatMessages, isActivityMessage, messageToolCallIds } from "./chat-messages";
 import { foldActivity, thinkingStep } from "./activity-chains";
@@ -22,6 +23,7 @@ export function ChatTranscript({
   submittedInputs,
   running,
   origins,
+  fork,
   active = true,
   children,
 }: {
@@ -29,6 +31,7 @@ export function ChatTranscript({
   submittedInputs?: readonly import("@/agent/submitted-inputs").SubmittedInput[];
   running: boolean;
   origins?: ReadonlyMap<string, string>;
+  fork?: MessageForkAction;
   active?: boolean;
   children: ReactNode;
 }) {
@@ -37,6 +40,45 @@ export function ChatTranscript({
     () => getChatMessages(snapshot, submittedInputs),
     [snapshot, submittedInputs],
   );
+  const entryMeta = useMemo(() => {
+    const meta = new Map<string, { entryId?: number; durationMs?: number; completedAt?: number }>();
+    let turnStart: number | undefined;
+    for (const entry of transcript) {
+      if (entry.message.role === "user") {
+        turnStart =
+          typeof entry.message.timestamp === "number" ? entry.message.timestamp : undefined;
+        continue;
+      }
+      if (entry.message.role !== "assistant") continue;
+      const match = /^(\d+):\d+$/.exec(entry.sourceId);
+      const entryId = match ? Number.parseInt(match[1]!, 10) : undefined;
+      const explicitDuration =
+        "durationMs" in entry && typeof entry.durationMs === "number"
+          ? entry.durationMs
+          : undefined;
+      const explicitCompletedAt =
+        "completedAt" in entry && typeof entry.completedAt === "number"
+          ? entry.completedAt
+          : undefined;
+      const completedAt =
+        explicitCompletedAt ??
+        (typeof entry.message.timestamp === "number" ? entry.message.timestamp : undefined);
+      const derivedDuration =
+        explicitDuration !== undefined
+          ? explicitDuration
+          : turnStart !== undefined && completedAt !== undefined && completedAt > turnStart
+            ? completedAt - turnStart
+            : undefined;
+      meta.set(entry.id, {
+        ...(entryId !== undefined && Number.isSafeInteger(entryId) && entryId > 0
+          ? { entryId }
+          : {}),
+        ...(derivedDuration !== undefined ? { durationMs: derivedDuration } : {}),
+        ...(completedAt !== undefined ? { completedAt } : {}),
+      });
+    }
+    return meta;
+  }, [transcript]);
   const tools = useMemo(() => indexTools(snapshot ? getTools(snapshot) : []), [snapshot]);
   const expanded = useRef(new Set<string>());
   const [openChains, setOpenChains] = useState<ReadonlySet<string>>(() => new Set());
@@ -223,6 +265,10 @@ export function ChatTranscript({
                         streaming={entry.streaming}
                         activity={activity}
                         onToggleChain={toggleChain}
+                        entryId={entryMeta.get(entry.id)?.entryId}
+                        durationMs={entryMeta.get(entry.id)?.durationMs}
+                        completedAt={entryMeta.get(entry.id)?.completedAt}
+                        fork={fork}
                         animate={Boolean(seen.current && !seen.current.has(entry.id))}
                       />
                     </ChatMessageState>

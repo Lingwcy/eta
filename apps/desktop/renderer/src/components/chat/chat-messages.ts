@@ -18,11 +18,13 @@ export function getChatMessages(
     last.timestamp === streaming?.timestamp &&
     last.provider === streaming.provider &&
     last.model === streaming.model;
-  const messages = entries.map(({ id, message, requestId }) => ({
+  const messages = entries.map(({ id, message, requestId, durationMs, completedAt }) => ({
     id: requestId === undefined ? id : inputMessageId(requestId),
     sourceId: id,
     message,
     streaming: false,
+    durationMs,
+    completedAt,
   }));
   if (streaming && !saved)
     messages.push({
@@ -35,11 +37,15 @@ export function getChatMessages(
         !snapshot.faulted &&
         !snapshot.operation.retry &&
         !snapshot.operation.deferred,
+      durationMs: undefined,
+      completedAt: undefined,
     });
   messages.push(
     ...submittedMessages(snapshot, submittedInputs).map((entry) => ({
       ...entry,
       sourceId: entry.id,
+      durationMs: undefined,
+      completedAt: undefined,
     })),
   );
   const occurrences = new Map<string, number>();
@@ -54,7 +60,7 @@ export function getChatMessages(
             (part.type === "thinking" && part.thinking.trim()),
         ),
     )
-    .map(({ id, message, streaming, sourceId }) => {
+    .map(({ id, message, streaming, sourceId, durationMs, completedAt }) => {
       if (message.role !== "assistant") return { id, message, streaming, sourceId };
       const identity = `assistant:${message.timestamp}:${message.provider}:${message.model}`;
       const occurrence = occurrences.get(identity) ?? 0;
@@ -64,6 +70,8 @@ export function getChatMessages(
         message,
         streaming,
         sourceId,
+        ...(durationMs !== undefined ? { durationMs } : {}),
+        ...(completedAt !== undefined ? { completedAt } : {}),
       };
     });
 }

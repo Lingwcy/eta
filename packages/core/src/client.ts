@@ -1,4 +1,4 @@
-import type { CreateThreadConfiguration } from "./agent/protocol.ts";
+import type { CreateThreadConfiguration, ForkThreadInput } from "./agent/protocol.ts";
 import type { SandboxMode } from "./shared/sandbox.ts";
 import { Effect, ManagedRuntime } from "effect";
 import type { JsonValue } from "@earendil-works/chord/json";
@@ -249,6 +249,7 @@ export async function createCore(options: CoreOptions) {
         requestId?: string,
         configuration?: CreateThreadConfiguration,
       ) => runtime.runPromise(threads.create(workspaceId, requestId, configuration)),
+      forkThread: (input: ForkThreadInput) => runtime.runPromise(threads.fork(input)),
       threadMetadata: (id: string) => runtime.runPromise(threads.get(id)),
       openThread: (id: string) => runtime.runPromise(threads.open(id)),
       configureSandbox: (id: string, mode: SandboxMode) =>
