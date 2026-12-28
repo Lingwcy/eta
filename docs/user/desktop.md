@@ -123,7 +123,7 @@ On macOS 14 or later, enable desktop control in **Settings → Permissions → C
 
 You can also ask the agent to operate menu-bar apps. It selects the app’s status icon and opens its menu or panel, which may appear on your current desktop. Viewing or interacting with the app does not permanently stop the task; the agent observes the changed interface before continuing.
 
-If you are using another window of the same app in the foreground, Eta stops input to avoid redirecting your keyboard focus. Desktop actions can affect other applications and are outside the workspace file sandbox. Only the main agent of a local Desktop thread can control the computer, including in orchestrator mode; other threads receive a busy result while it holds control.
+If you are using another window of the same app in the foreground, Eta stops input to avoid redirecting your keyboard focus. Desktop actions can affect other applications and are outside the workspace file sandbox. The agent can never operate Eta’s own windows, so change Eta’s settings yourself. Unless the chat uses full access, terminals, script editors, password managers and System Settings need your approval; one approval covers that app for the current task. Only the main agent of a local Desktop thread can control the computer, including in orchestrator mode; other threads receive a busy result while it holds control.
 
 ## Subagents
 

@@ -2,6 +2,7 @@ import { expect, test } from "vite-plus/test";
 import type { ImageContent, Message } from "@earendil-works/pi-ai";
 import {
   boundComputerImages,
+  boundComputerTrees,
   computerImageDigest,
   computerImageDigests,
 } from "../../src/computer/images.ts";
@@ -70,4 +71,47 @@ test("budgets explicitly emitted images within a single Code mode result and tol
     }),
   ).toHaveLength(1);
   expect(computerImageDigests(null)).toEqual([]);
+});
+
+test("superseded trees leave the context only from the latest full tree backwards", () => {
+  const tree = (id: number, kind: "full" | "update", size: number): Message => ({
+    role: "toolResult",
+    toolCallId: String(id),
+    toolName: "computer",
+    timestamp: id,
+    isError: false,
+    content: [
+      {
+        type: "text",
+        text: JSON.stringify({
+          frame: { id: `f${id}` },
+          accessibility: "x".repeat(size),
+          applied: "yes",
+        }),
+      },
+    ],
+    details: { computerTree: kind },
+  });
+  const messages = [
+    tree(1, "full", 400),
+    tree(2, "update", 100),
+    tree(3, "full", 400),
+    tree(4, "update", 100),
+  ];
+  const before = structuredClone(messages);
+  expect(boundComputerTrees(messages, 10_000)).toBe(messages);
+  const bounded = boundComputerTrees(messages, 500);
+  expect(messages).toEqual(before);
+  // The update still has its baseline, and delivery evidence survives in older results.
+  expect(bounded.slice(2)).toEqual(messages.slice(2));
+  for (const message of bounded.slice(0, 2)) {
+    if (message.role !== "toolResult" || message.content[0]!.type !== "text")
+      throw Error("fixture");
+    expect(message.content[0]!.text).toContain('"applied":"yes"');
+    expect(message.content[0]!.text).not.toContain("xxx");
+  }
+  // Another update must not move the cut, or every step would invalidate the prompt cache.
+  expect(boundComputerTrees([...messages, tree(5, "update", 100)], 500).slice(0, 4)).toEqual(
+    bounded,
+  );
 });

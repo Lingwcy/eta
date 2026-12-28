@@ -214,6 +214,15 @@ that the rest of the history has been reviewed or that those fixes pass today.
 - Seen: 2026-10-23, 2026-10-24, 2026-10-25, 2026-11-12.
 - Promoted on 2026-10-25 to [Verifying](AGENTS.md#verifying).
 
+**Restore per-handle limits, and require evidence before naming an outcome.**
+
+- Evidence: on 2026-12-27, source review and an instrumented native reader found observation leaving a 25 ms AX timeout on every leaf control, because `AXUIElementSetMessagingTimeout` belongs to the handle and the child-count read set it last. A later AXPress on that handle could report uncertain delivery for a press that arrived. The reliability control in `packages/computer-use/test/native/reliability.swift` checks the timeout left on each handle. The misreport itself was not reproduced on a live app.
+- Same-date evidence: the JPEG fallback drew through `NSImage.lockFocus`, so on a 2x display a requested 100×80 image was 200×160 while the result still reported 100×80, shifting every model coordinate. The native control decodes the encoded bytes and compares their size with the reported one.
+- Same-date evidence: while making a closed dialog a successful outcome, review found that an absent window alone would also have described a busy app or another Space as closed. Closure now needs an invalid handle or a window that left the screen.
+- Same-date evidence: a maintainer session could not find a visible game. The new `list` showed only Dock apps, but the named app is a shell without windows and an accessory engine process owns the window titled like the game. Read-only replays of `list` and `observe` against that game failed before and name the owning process and window after the fix. Listing or name lookup that filters by process kind must disclose windows it leaves out; matching titles only suggest a target.
+- Check: leave shared handles usable by their next consumer, compare reported metadata with the produced bytes, and distinguish a failed read from the state it was meant to observe. These are controlled native and service tests, not native desktop acceptance.
+- Seen: 2026-12-27.
+
 **Share remote observations by resource while keeping consumer lifetimes independent.**
 
 - Evidence: on 2026-10-22, installed Desktop v0.1.110 independently subscribed the chat, subagent inspector and activity tracker to the same Bot thread. Three read-only history samples returned 19–29 MB of JSON each; SSE used the same full-history projection. `bot.test.ts` now covers one remote stream for multiple consumers, latest-snapshot replay, independent path subscriptions, consumer failures, final-owner cancellation and late old-owner cleanup. These are transport-count controls, not proof of the reported production 502's cause.
@@ -715,10 +724,11 @@ a dependency. A dev server succeeding does not prove an installed client works.*
 - Additional evidence: on 2026-11-06, v0.1.161 release run `42277084314` passes source tests but all three installer jobs fail the isolated packaged-runtime assertion at `verify-package.mjs:127`: the maintained local default is now `danger-full-access`, while the smoke test still expects `workspace-write`. Keep the new-default check separate from explicit restricted-mode availability and saved read-only preference checks. The release was not published; retain its failed tag rather than relabeling artifacts from changed source.
 - Additional evidence: on 2026-11-08, the desktop appearance change passed typecheck and renderer tests, but inspecting `vp pack` output found `preload.cjs` requiring a generated local appearance chunk. Sandboxed preloads do not have Node’s general module loader. Moving the startup parser into a preload-only module removes that shared runtime edge; `apps/desktop/scripts/verify-package.mjs` now executes the actual isolated preload with an Electron-only require allowlist and checks startup appearance, IPC read and subscription cleanup. The complete staged-runtime verifier passes after rebuilding the native helpers; this is a compiled-entry/VM control, not native GUI acceptance.
 - Additional evidence: on 2026-11-08, v0.1.165 release preparation found four consecutive `Deploy Bot to eta-server` runs (`42393249405`, `42383456139`, `42282437264`, `41800658779`) failing in `Build and verify Bot`. Logs for the first three show `Failed to resolve entry for package "@eta/agent"`; `bot-tests.yml` builds `@eta/agent` before Bot tests, while `bot-deploy.yml` did not. Adding the explicit `@eta/agent#build` step makes the deploy checks use the same workspace output as CI; this is inspected workflow/log evidence, not a native server-deployment result.
+- Additional evidence: on 2026-12-27, `vp run dev` opened a blank window because #674 made main and `preload.ts` share `ipc-snapshot-delta.ts`, which the single pack configuration moved into a local chunk. `verify-package.mjs` runs only when packaging, so dev and the desktop tests stayed silent. A hidden sandboxed window reports `module not found` and no bridge for the old output, and the full bridge once each preload is packed alone. The pack configuration now also fails when a preload imports anything but `electron`.
 - Check: trace the actual worker/runtime entry and workspace subpath exports.
   Run the affected package verification in a clean build context when changing
   packaging; report separately whether an installed client was exercised.
-- Seen: 2026-10-12, 2026-10-15, 2026-10-16, 2026-10-24, 2026-11-03, 2026-11-06, 2026-11-08.
+- Seen: 2026-10-12, 2026-10-15, 2026-10-16, 2026-10-24, 2026-11-03, 2026-11-06, 2026-11-08, 2026-12-27.
 
 **Wait for the observable completion condition, with a bounded timeout that
 allows native startup, before checking an operation's result.**

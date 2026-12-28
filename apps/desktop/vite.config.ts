@@ -81,6 +81,21 @@ const packAliases = {
   ),
 };
 
+/** Fails the build, rather than opening a blank window, when a sandboxed preload needs a local file. */
+const selfContainedPreload = {
+  name: "eta:self-contained-preload",
+  generateBundle(_options: unknown, bundle: Record<string, object>) {
+    for (const output of Object.values(bundle)) {
+      if (!("imports" in output) || !("dynamicImports" in output)) continue;
+      const local = [output.imports, output.dynamicImports]
+        .flat()
+        .filter((id) => id !== "electron");
+      if (local.length > 0)
+        throw new Error(`Sandboxed preloads can only require electron, not ${local.join(", ")}`);
+    }
+  },
+};
+
 export default defineConfig({
   resolve: {
     conditions: [],
@@ -226,6 +241,7 @@ export default defineConfig({
       dts: false,
       outExtensions: () => ({ js: ".cjs" }),
       deps: { neverBundle: ["electron"] },
+      plugins: [selfContainedPreload],
     },
     {
       inputOptions: { resolve: { alias: packAliases } },
@@ -236,6 +252,7 @@ export default defineConfig({
       dts: false,
       outExtensions: () => ({ js: ".cjs" }),
       deps: { neverBundle: ["electron"] },
+      plugins: [selfContainedPreload],
     },
   ],
 });

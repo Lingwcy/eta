@@ -13,6 +13,8 @@ final class DirectedEvents {
   typealias WindowLocation = @convention(c) (CGEvent, CGPoint) -> Void
   typealias ProcessLookup = @convention(c) (pid_t, UnsafeMutableRawPointer) -> Int32
   typealias Record = @convention(c) (UnsafeMutableRawPointer, UnsafeMutablePointer<UInt8>) -> Int32
+  /// Events that can change the target. Failures after the first one are never non-execution.
+  private(set) var deliveries = 0
   var pointer: ((CGPoint, CGRect, pid_t, UInt32, String) -> Void)?
   let source = CGEventSource(stateID: .privateState)!
   let post: Post?
@@ -70,7 +72,7 @@ final class DirectedEvents {
   }
   func mouse(
     _ type: NSEvent.EventType, _ point: CGPoint, _ bounds: CGRect, _ pid: pid_t, _ windowID: UInt32,
-    _ count: Int = 1
+    _ count: Int = 1, _ flags: CGEventFlags = []
   ) throws {
     guard let location else { throw BridgeError("当前 macOS 不支持后台坐标输入") }
     // NSEvent's bridge carries the window number. Its y axis is relative to the primary screen;
@@ -82,24 +84,27 @@ final class DirectedEvents {
         with: type, location: NSPoint(x: local.x, y: height - local.y), modifierFlags: [],
         timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: Int(windowID), context: nil,
         eventNumber: 0, clickCount: count,
-        pressure: type == .leftMouseUp || type == .rightMouseUp ? 0 : 1), let event = ns.cgEvent
+        pressure: type == .leftMouseUp || type == .rightMouseUp || type == .otherMouseUp ? 0 : 1), let event = ns.cgEvent
     else { throw BridgeError("无法创建定向鼠标事件") }
     event.setSource(source)
     event.location = point
     location(event, local)
-    event.flags = []
+    event.flags = flags
     event.setIntegerValueField(.eventTargetUnixProcessID, value: Int64(pid))
     event.setIntegerValueField(.mouseEventWindowUnderMousePointer, value: Int64(windowID))
     event.setIntegerValueField(
       .mouseEventWindowUnderMousePointerThatCanHandleThisEvent, value: Int64(windowID))
     event.setIntegerValueField(.mouseEventSubtype, value: 3)
     event.setIntegerValueField(
-      .mouseEventButtonNumber, value: type == .rightMouseDown || type == .rightMouseUp ? 1 : 0)
+      .mouseEventButtonNumber,
+      value: type == .rightMouseDown || type == .rightMouseUp
+        ? 1 : type == .otherMouseDown || type == .otherMouseUp ? 2 : 0)
     mark(event)
+    deliveries += 1
     event.postToPid(pid)
     let phase =
-      type == .leftMouseDown || type == .rightMouseDown
-      ? "down" : type == .leftMouseUp || type == .rightMouseUp ? "up" : "move"
+      [.leftMouseDown, .rightMouseDown, .otherMouseDown].contains(type)
+      ? "down" : [.leftMouseUp, .rightMouseUp, .otherMouseUp].contains(type) ? "up" : "move"
     pointer?(point, bounds, pid, windowID, phase)
   }
   func keyboard(
@@ -116,6 +121,7 @@ final class DirectedEvents {
       }
     }
     mark(event)
+    deliveries += 1
     event.postToPid(pid)
   }
   func scroll(
@@ -138,6 +144,7 @@ final class DirectedEvents {
       .mouseEventWindowUnderMousePointerThatCanHandleThisEvent, value: Int64(windowID))
     event.setIntegerValueField(CGEventField(rawValue: 51)!, value: Int64(windowID))
     mark(event)
+    deliveries += 1
     post(pid, event)
   }
 }

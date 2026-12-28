@@ -42,6 +42,7 @@ export function createMacComputerAdapter(host: MacComputerHost): ComputerAdapter
             capture: async () => {
               const sample = await host.accessibility.capture(selected, signal, {
                 ...limits,
+                sample: true,
                 maxWidth: Math.min(160, limits?.maxWidth ?? 160),
                 maxHeight: Math.min(160, limits?.maxHeight ?? 160),
               });
@@ -53,13 +54,17 @@ export function createMacComputerAdapter(host: MacComputerHost): ComputerAdapter
       check(signal);
       return { ...result, ...(settled ? { observation: settled.observation } : {}) };
     },
-    input: async (input, signal) => {
+    input: async (input, signal, restrictedApps) => {
       check(signal);
       if (input.action !== "open")
         throw new ComputerError("invalid_input", "输入需要已观察的目标窗口；请先 observe(app)");
       await host.accessibility.checkOwnership(signal);
       check(signal);
-      const application = await host.accessibility.openApplication(input.app, signal);
+      const application = await host.accessibility.openApplication(
+        input.app,
+        signal,
+        restrictedApps,
+      );
       check(signal);
       return application;
     },
@@ -85,6 +90,10 @@ export function createMacComputerAdapter(host: MacComputerHost): ComputerAdapter
         const receipt = await host.accessibility.execute(state, input.action, input, signal);
         if (receipt) return receipt;
         check(signal);
+      },
+      list: async (selected, signal) => {
+        check(signal);
+        return host.accessibility.list(selected, signal);
       },
       reset: () => host.accessibility.reset(),
     },

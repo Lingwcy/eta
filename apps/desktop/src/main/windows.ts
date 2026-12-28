@@ -121,6 +121,11 @@ export function createDesktopWindows(
       onDestroyed(contentsId);
       onWindowReset?.(contentsId);
     });
+    // Without its preload the page has no bridge and stays blank, so report the cause.
+    currentWindow.webContents.on("preload-error", (_event, path, error) => {
+      console.error(`Eta preload failed: ${path}`, error);
+      dialog.showErrorBox(t("native:window.loadFailed"), errorMessage(error));
+    });
     currentWindow.webContents.on("render-process-gone", () => {
       browsers.get(contentsId)?.reset();
       onWindowReset?.(contentsId);

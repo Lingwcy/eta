@@ -70,6 +70,17 @@ func actions(_ element: AXUIElement) -> [String] {
   guard AXUIElementCopyActionNames(element, &values) == .success else { return [] }
   return values as? [String] ?? []
 }
+/// An unreadable action list is not an empty one: callers fall back to a coordinate click when
+/// a control publishes no AXPress, which must never happen merely because the app was slow.
+func publishedActions(_ element: AXUIElement) throws -> [String] {
+  var values: CFArray?
+  let status = AXUIElementCopyActionNames(element, &values)
+  if [.notImplemented, .attributeUnsupported, .noValue].contains(status) { return [] }
+  guard status == .success else {
+    throw BridgeError("无法读取控件支持的动作 (AX \(status.rawValue))；未执行，请重新 observe", reason: "stale_frame")
+  }
+  return values as? [String] ?? []
+}
 func set(_ element: AXUIElement, _ name: String, _ value: CFTypeRef) throws {
   let result = AXUIElementSetAttributeValue(element, name as CFString, value)
   guard result == .success else {

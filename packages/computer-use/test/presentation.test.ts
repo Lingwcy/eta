@@ -1,4 +1,4 @@
-import { expect, test } from "vite-plus/test";
+import { expect, test, vi } from "vite-plus/test";
 import { ComputerService } from "../src/service.ts";
 import type { ComputerActivity, ComputerPointer } from "../src/presentation.ts";
 import type { ComputerAdapter } from "../src/protocol.ts";
@@ -54,7 +54,11 @@ test("AX-only results remain image-free while the host preview and actual input 
   try {
     const observed = await f.service.observe(f.owner, { app: "test" }, f.signal);
     expect(observed).not.toHaveProperty("image");
-    expect(f.events.map((e) => e.type)).toEqual(["start", "target", "frame"]);
+    // The result does not wait for the host-only preview, which follows on its own.
+    expect(f.events.map((e) => e.type)).toEqual(["start", "target"]);
+    await vi.waitFor(() =>
+      expect(f.events.map((e) => e.type)).toEqual(["start", "target", "frame"]),
+    );
     f.service.presentPointer(f.pointer);
     expect(f.events.at(-1)).toMatchObject({ type: "pointer", pointer: f.pointer });
     await f.service.input(
@@ -108,8 +112,8 @@ test("closing presentation cancels held work, hides immediately, and cannot reac
     await f.service.observe(next, { app: "test" }, f.signal);
     const active = f.events.filter((e) => e.type === "start").at(-1)!;
     await f.service.stopPresentation(id);
+    await vi.waitFor(() => expect(f.events.at(-1)?.type).toBe("frame"));
     expect(f.events.at(-1)?.id).toBe(active.id);
-    expect(f.events.at(-1)?.type).toBe("frame");
     await f.service.release(next);
   } finally {
     finish();
@@ -190,8 +194,47 @@ test("a screenshot with a baked cursor does not leave a second cursor in the liv
   try {
     const result = await f.service.observe(f.owner, { app: "test" }, f.signal, undefined, true);
     expect(result.image?.data).toBe("baked-cursor");
-    expect(f.events.at(-1)).toMatchObject({ type: "frame", image: { data: "clean-preview" } });
+    await vi.waitFor(() =>
+      expect(f.events.at(-1)).toMatchObject({ type: "frame", image: { data: "clean-preview" } }),
+    );
   } finally {
+    await f.service.release(f.owner);
+  }
+});
+
+test("chained steps skip their intermediate previews and never overlap a started capture", async () => {
+  const f = fixture();
+  let captures = 0,
+    running = 0,
+    overlapped = false;
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const original = f.adapter.capture.bind(f.adapter);
+  f.adapter.capture = async (...args) => {
+    captures++;
+    running++;
+    await held;
+    running--;
+    return original(...args);
+  };
+  const observe = f.adapter.accessibility!.observe.bind(f.adapter.accessibility);
+  f.adapter.accessibility!.observe = async (...args) => {
+    overlapped ||= running > 0;
+    return observe(...args);
+  };
+  try {
+    for (let step = 0; step < 3; step++)
+      await f.service.observe(f.owner, { app: "test" }, f.signal);
+    expect(captures).toBe(0);
+    await vi.waitFor(() => expect(captures).toBe(1));
+    const next = f.service.observe(f.owner, { app: "test" }, f.signal);
+    release();
+    await next;
+    expect(overlapped).toBe(false);
+  } finally {
+    release();
     await f.service.release(f.owner);
   }
 });

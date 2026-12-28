@@ -3,7 +3,7 @@ import type { Extension, ToolExecutionApi, ToolExecutionResult } from "@eta/agen
 import type { Context } from "@earendil-works/chord/context";
 import type { ComputerService, ComputerOwner } from "@eta/computer-use/service";
 import { ComputerError } from "@eta/computer-use/protocol";
-import type { ComputerInput } from "@eta/computer-use/protocol";
+import type { ComputerInput, ComputerModifier } from "@eta/computer-use/protocol";
 import { computerParameters, computerResult } from "./schema.ts";
 import { computerImageDigest } from "./images.ts";
 
@@ -12,9 +12,20 @@ const targetHints = ["app", "windowTitle"];
 const actions: Record<string, { required: string[]; optional: string[] }> = {
   observe: {
     required: ["app"],
-    optional: ["windowTitle", "screenshot", "surface", "projection", "frameId", "rootIndex"],
+    optional: [
+      "windowTitle",
+      "screenshot",
+      "surface",
+      "projection",
+      "frameId",
+      "rootIndex",
+      "windowId",
+      "positions",
+    ],
   },
-  screenshot: { required: [], optional: ["app", "windowTitle", "surface"] },
+  screenshot: { required: [], optional: ["app", "windowTitle", "surface", "windowId"] },
+  list: { required: [], optional: ["app"] },
+  zoom: { required: ["frameId", "region"], optional: [] },
   release: { required: [], optional: [] },
   wait: {
     required: [],
@@ -23,13 +34,14 @@ const actions: Record<string, { required: string[]; optional: string[] }> = {
   open: { required: ["app"], optional: [] },
   click: {
     required: ["frameId"],
-    optional: [...targetHints, "point", "elementIndex", "button", "count"],
+    optional: [...targetHints, "point", "elementIndex", "button", "count", "modifiers"],
   },
+  hover: { required: ["frameId"], optional: [...targetHints, "point", "elementIndex"] },
   type: {
     required: ["frameId", "text"],
     optional: [...targetHints, "point", "elementIndex", "overwrite", "enter"],
   },
-  key: { required: ["frameId", "keys"], optional: targetHints },
+  key: { required: ["frameId", "keys"], optional: [...targetHints, "repeat"] },
   scroll: {
     required: ["frameId"],
     optional: [...targetHints, "point", "elementIndex", "deltaX", "deltaY"],
@@ -50,21 +62,25 @@ export function createComputerExtension(options: {
   service: ComputerService;
   owner(api: ToolExecutionApi, context: Context): Promise<ComputerOwner>;
   allowed(): Promise<boolean>;
+  /** Applications this call may not select without the user's approval. */
+  restricted?(
+    app: string | undefined,
+    api: ToolExecutionApi,
+    context: Context,
+  ): Promise<readonly string[]>;
 }): Extension {
   const tool = defineTool({
     name: "computer",
     description: [
-      "Observe and operate a selected local app without moving the system cursor or activating it. Prefer observe(app,windowTitle?) for an accessibility tree; choose elementIndex from that tree. observe(screenshot:true) or screenshot returns a target-window image when visual context is needed; screenshot may omit app after a target is selected. Coordinates are pixels in that image.",
-      "For menu-bar apps use observe({app,surface:'menu_bar'}) and click the numbered status item to open its menu or popover. Opening a status menu can display a panel on the current desktop. ",
-      "Input requires the latest result.frame.id. Every input refreshes the tree; unchanged indexed lines may be omitted from updates. Explicit observe returns the full tree. Never reuse removed indexes or earlier frames. AX click uses AXPress or a validated element-center click when AXPress is absent; failed AX actions are not automatically retried.",
-      "observe projection defaults to full. If a large tree is clipped, use projection:'overview'. If the target region is still hidden, expand a numbered projection boundary with observe({app,frameId,rootIndex,projection:'overview'}) until the region is named. Expand the named region with projection:'compact'. Every drill-down returns a new frame.id, including when it is AX-only. In Code mode print that ID together with the returned indexes and observation boundaries before using them. An incomplete read cannot prove absence. Region input refreshes that region, with an explicit original-window fallback if the region disappears or opens a menu. Screenshots keep window coordinates.",
-      "wait({frameId,condition,timeoutMs?}) polls the selected window or region and returns its final AX state when available. Conditions are {kind:'present'|'absent',text,role?} for exact AX title, description or value, or {kind:'enabled'|'value',elementIndex,equals} for one control from that frame. Inspect wait.status before continuing. A closed target, ambiguous match, timeout or changed final state does not confirm the condition. For a fixed delay use wait({durationMs,frameId?}); app/windowTitle hints require frameId in either wait mode, validate that frame only, and never select a new target.",
-      "set_value replaces an editable value. type simulates text and optionally focuses elementIndex/point, overwrites, and presses Enter. For drag, locate the object and destination in the app pixels. The drawn agent cursor marks the last action coordinates. Send the whole gesture as one point/to or path:[{x,y},...] call, then inspect the returned image before deciding whether to move the object again. durationMs controls the entire drag. Chain only already-decided steps with each preceding frame.id.",
-      "For a supported checkbox, radio selection or disclosure control use set_checked or set_expanded with frameId, elementIndex and the desired boolean state. Read verification.status and applied. An already-satisfied control returns verification.noOp:true and applied:no. If delivery or readback is uncertain, observe the current state before deciding the next action.",
-      "select uses the container's elementIndex and exact option name. For a dropdown, open it and observe its own options first. A duplicate name is rejected. Verify the selected value or row in the returned result before continuing.",
-      "Background input support varies by app. Check the returned state to confirm the effect. Post-input screenshots settle for a bounded interval; quiet pixels do not prove loading or sending finished. On error inspect applied before retrying input or sending.",
-      "Code mode: const r=await tools.computer({action:'observe',app:'TextEdit'});if(!r.ok){text(r);return;}text({frame:r.frame,accessibility:r.accessibility,observation:r.observation,verification:r.verification,applied:r.applied,notes:r.notes});if(r.image)image(r.image); End the script to inspect the result before choosing unknown targets. Output images with image(r.image), never print base64.",
-      "open(app) launches an app in the background without a frameId and returns its running-instance selector in app. Observe that returned app before input; launch success does not prove a window is ready. release relinquishes control.",
+      "Observe and operate a local app without moving the system cursor or activating it. observe(app) returns a numbered accessibility tree and a frame.id. Input takes that frameId with an elementIndex from its tree, or a point in pixels of its screenshot.",
+      "Every input consumes its frame and returns a new one with the resulting state. A control keeps its number while it exists in the window; after an input the tree may be sent as changes only. Unlisted lines are unchanged. An explicit observe returns the full tree.",
+      "applied reports delivery (no, yes, unknown) and verification reports the observed effect. Never replay an input whose applied is yes or unknown; read the current state first. targetClosed means the input closed its window; choose the next one from windows.",
+      "Finding targets: list shows running apps, list(app) its windows with windowId. surface:'app_menu' lists the app's menu commands; surface:'menu_bar' its status icon. Results name newWindows the app opened.",
+      "Visual context: observe(screenshot:true) or screenshot. zoom(frameId,region) reads a small area in detail and keeps the frame.",
+      "Large trees: use projection:'overview', expand a boundary with observe({app,frameId,rootIndex,projection}), then 'compact' on the wanted region. Incomplete reads (observation.complete:false, boundaries, unknown) cannot prove absence.",
+      "wait({frameId,condition,timeoutMs?}) polls for {kind:'present'|'absent',text,role?,match?:'contains'} or {kind:'enabled'|'value',elementIndex,equals}. Only wait.status 'satisfied' confirms it. wait({durationMs}) is a fixed delay.",
+      "Prefer set_value for replacing text, set_checked/set_expanded for a desired state, select for an exact option name in a container, and perform_action for another listed action. type sends keystrokes and can focus, overwrite and press Enter. drag takes point/to or one continuous path.",
+      "open(app) launches in the background and returns the app selector to observe. release gives up control.",
     ].join(" "),
     parameters: computerParameters,
     structuredOutputSchema: computerResult,
@@ -98,21 +114,31 @@ export function createComputerExtension(options: {
             "invalid_input",
             "drag requires either path (2–256 points including start/end) or point and to; do not combine them",
           );
-        if (args.action === "screenshot" && (args.windowTitle || args.surface) && !args.app)
-          throw new ComputerError("invalid_input", "screenshot(windowTitle/surface) requires app");
-        if (args.surface && args.windowTitle)
+        if (
+          args.action === "screenshot" &&
+          (args.windowTitle || args.surface || args.windowId) &&
+          !args.app
+        )
           throw new ComputerError(
             "invalid_input",
-            "surface:menu_bar cannot be combined with windowTitle",
+            "screenshot(windowTitle/windowId/surface) requires app",
+          );
+        if (
+          [args.surface, args.windowTitle, args.windowId].filter((value) => value !== undefined)
+            .length > 1
+        )
+          throw new ComputerError(
+            "invalid_input",
+            "Use only one of surface, windowTitle and windowId",
           );
         if (
           args.action === "observe" &&
           ((args.frameId !== undefined) !== (args.rootIndex !== undefined) ||
-            (args.rootIndex !== undefined && args.surface))
+            (args.rootIndex !== undefined && (args.surface || args.windowId !== undefined)))
         )
           throw new ComputerError(
             "invalid_input",
-            "Region observe requires frameId and rootIndex together, without surface",
+            "Region observe requires frameId and rootIndex together, without surface or windowId",
           );
         if (args.point && args.elementIndex !== undefined)
           throw new ComputerError(
@@ -120,7 +146,7 @@ export function createComputerExtension(options: {
             "Specify either point or elementIndex, not both",
           );
         if (
-          (args.action === "click" || args.action === "scroll") &&
+          ["click", "scroll", "hover"].includes(args.action) &&
           !args.point &&
           args.elementIndex === undefined
         )
@@ -155,8 +181,53 @@ export function createComputerExtension(options: {
           ...(context.abortSignal ? [context.abortSignal] : []),
           AbortSignal.timeout(30000),
         ]);
+        const restrictedApps = (await options.restricted?.(args.app, api, context)) ?? [];
+        const access = restrictedApps.length ? { restrictedApps } : {};
+        if (args.action === "list") {
+          const { hint, ...listing } = {
+            hint: undefined,
+            ...(await options.service.list(
+              owner,
+              signal,
+              args.app === undefined ? undefined : { app: args.app, ...access },
+            )),
+          };
+          const notes = [
+            ...(hint ? [hint] : []),
+            "Select one with observe(app), adding windowId for a specific window. The current frame is unchanged.",
+          ];
+          return {
+            structuredOutput: { ok: true, ...listing, notes },
+            output: [{ type: "text", text: JSON.stringify({ ...listing, notes }) }],
+          };
+        }
+        if (args.action === "zoom") {
+          const { image, ...detail } = await options.service.zoom(
+            owner,
+            args.frameId!,
+            args.region!,
+            signal,
+            limits,
+          );
+          const metadata = {
+            ...detail,
+            notes: [
+              "This image is only for reading. frame is unchanged; point still uses the original screenshot's pixels.",
+            ],
+          };
+          return {
+            details: { computerImages: [computerImageDigest(image)] },
+            structuredOutput: { ok: true, ...metadata, image: { ...image } },
+            output: [{ type: "text", text: JSON.stringify(metadata) }, image],
+          };
+        }
         if (args.action === "open") {
-          const application = await options.service.open(owner, args.app!, signal);
+          const application = await options.service.open(
+            owner,
+            args.app!,
+            signal,
+            access.restrictedApps,
+          );
           const notes = [
             application
               ? "Application launched in the background. Use observe with the returned app selector (not the launch name) before input; launch completion does not prove a window is ready."
@@ -178,6 +249,9 @@ export function createComputerExtension(options: {
               ...(args.projection === undefined ? {} : { projection: args.projection }),
               ...(args.frameId === undefined ? {} : { frameId: args.frameId }),
               ...(args.rootIndex === undefined ? {} : { rootIndex: args.rootIndex }),
+              ...(args.windowId === undefined ? {} : { windowId: args.windowId }),
+              ...(args.positions === undefined ? {} : { positions: args.positions }),
+              ...access,
             },
             signal,
             limits,
@@ -193,6 +267,8 @@ export function createComputerExtension(options: {
                   app: args.app,
                   ...(args.windowTitle === undefined ? {} : { windowTitle: args.windowTitle }),
                   ...(args.surface === undefined ? {} : { surface: args.surface }),
+                  ...(args.windowId === undefined ? {} : { windowId: args.windowId }),
+                  ...access,
                 }
               : undefined,
           );
@@ -224,7 +300,14 @@ export function createComputerExtension(options: {
                 ...element,
                 button: args.button ?? "left",
                 count: args.count ?? 1,
+                // The service validates and normalizes aliases before delivery.
+                ...(args.modifiers?.length
+                  ? { modifiers: args.modifiers as ComputerModifier[] }
+                  : {}),
               };
+              break;
+            case "hover":
+              input = { action: "hover", ...point, ...element };
               break;
             case "type":
               input = {
@@ -237,7 +320,11 @@ export function createComputerExtension(options: {
               };
               break;
             case "key":
-              input = { action: "key", keys: args.keys! };
+              input = {
+                action: "key",
+                keys: args.keys!,
+                ...(args.repeat === undefined ? {} : { repeat: args.repeat }),
+              };
               break;
             case "scroll":
               input = {
@@ -290,6 +377,25 @@ export function createComputerExtension(options: {
             windowTitle: args.windowTitle,
           });
         }
+        if ("targetClosed" in result) {
+          const { targetClosed, app, windows, applied, verification } = result;
+          const metadata = {
+            targetClosed,
+            app,
+            windows,
+            notes: [
+              windows.length
+                ? "The input closed its window. Observe one of these windows with windowId before further input."
+                : "The input closed its window and none remains. Observe or open an app before further input.",
+            ],
+            applied,
+            verification,
+          };
+          return {
+            structuredOutput: { ok: true, ...metadata },
+            output: [{ type: "text", text: JSON.stringify(metadata) }],
+          };
+        }
         const notes = [
           ...(result.frame
             ? [
@@ -313,6 +419,7 @@ export function createComputerExtension(options: {
         const metadata = {
           ...(result.frame ? { frame: result.frame } : {}),
           ...("wait" in result ? { wait: result.wait } : {}),
+          ...("newWindows" in result && result.newWindows ? { newWindows: result.newWindows } : {}),
           ...("accessibility" in result
             ? {
                 accessibility: result.accessibility,
@@ -326,10 +433,30 @@ export function createComputerExtension(options: {
             ? { applied: result.applied, verification: result.verification }
             : {}),
         };
+        const update = "accessibilityUpdate" in result ? result.accessibilityUpdate : undefined;
+        const details = {
+          ...(image ? { computerImages: [computerImageDigest(image)] } : {}),
+          ...("accessibility" in result
+            ? { computerTree: update ? ("update" as const) : ("full" as const) }
+            : {}),
+        };
         return {
-          ...(image ? { details: { computerImages: [computerImageDigest(image)] } } : {}),
-          structuredOutput: { ok: true, ...metadata, ...(image ? { image: { ...image } } : {}) },
-          output: [{ type: "text", text: JSON.stringify(metadata) }, ...(image ? [image] : [])],
+          ...(Object.keys(details).length ? { details } : {}),
+          // A script may never print an earlier frame, so it always receives the full tree too.
+          structuredOutput: {
+            ok: true,
+            ...metadata,
+            ...(update ? { accessibilityUpdate: update } : {}),
+            ...(image ? { image: { ...image } } : {}),
+          },
+          // In Standard mode the model has read every previous result; changes are enough.
+          output: [
+            {
+              type: "text",
+              text: JSON.stringify(update ? { ...metadata, accessibility: update.text } : metadata),
+            },
+            ...(image ? [image] : []),
+          ],
         };
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
@@ -340,9 +467,22 @@ export function createComputerExtension(options: {
             ? "The user explicitly stopped desktop control. Stop computer-use for this task and wait for a new user instruction. Do not retry, re-observe, reopen, or release-and-reacquire control."
             : code === "invalid_input" && applied === "no"
               ? "This call was not applied. Correct its parameters and continue the task; no new user instruction is needed for parameter recovery. Do not replay earlier successful actions."
-              : code === "stale_frame" || applied !== "no"
-                ? "The interface or input target changed. Observe the target again and continue from its current state. Do not blindly replay an input with applied=yes or unknown."
-                : undefined;
+              : code === "approval_required"
+                ? "Repeat this call with the exact bundle identifier in app to ask the user for approval. If it is refused, continue without this application."
+                : code === "target_denied"
+                  ? "This application cannot be operated. Do not look for another way to control it; ask the user to make the change."
+                  : code === "session_unavailable"
+                    ? "The Mac is locked or its session is unavailable. Ask the user to unlock it before continuing."
+                    : (code === "target_not_found" || code === "ambiguous_target") &&
+                        applied === "no"
+                      ? "Use list or list(app) to choose an exact app and windowId. This call was not applied."
+                      : code === "target_closed" && applied === "no"
+                        ? "The observed window or app closed. Use list(app), then observe a remaining window."
+                        : code === "unsupported_action" && applied === "no"
+                          ? "This call was not applied and this control does not support it. Observe again and use one of its listed actions, or a screenshot point."
+                          : code === "stale_frame" || applied !== "no"
+                            ? "The interface or input target changed. Observe the target again and continue from its current state. Do not blindly replay an input with applied=yes or unknown."
+                            : undefined;
         const failure = {
           ok: false,
           error: { code, message },
@@ -367,16 +507,11 @@ export function createComputerExtension(options: {
       section("computer-use", async ({ conversationId }) =>
         conversationId === ROOT_CONVERSATION_ID && (await options.allowed())
           ? [
-              "The computer tool is available for local desktop UI, including existing browser windows. Native browser UI control requires no browser connector or browser skill.",
-              "Menu-bar status apps: computer({action:'observe',app:'APP',surface:'menu_bar'}) selects only that app's icon. Click its numbered item to open the menu or popover on the current desktop, then inspect the returned state. A visible popover can also be observed directly by app.",
-              "Start with computer({action:'observe',app:'APP'}); add windowTitle only to select a specific window. A unique partial title is accepted. Use the returned frame.id and numbered controls for input. In Code mode keep frame IDs with store/load rather than retyping them. Every input already returns an updated accessibility tree: inspect it before choosing the next target. Chain only already-decided steps with each preceding frame.id. If that state proves the task is complete, report the result; request a screenshot only when visual evidence is needed.",
-              "After open(app), use its returned app selector for observe rather than guessing the running name. Launch success is not window readiness.",
-              "Common inputs: {action:'click',frameId,elementIndex}, {action:'set_value',frameId,elementIndex,text}, or {action:'drag',frameId,point:{x,y},to:{x,y}}. A frame already selects the app/window; optional target hints only validate that selection.",
-              "For a clipped tree, start with overview and expand its numbered projection boundaries in overview until you see the named region. Then use compact on that region. After every expansion, print the new frame.id with the new indexes and boundaries. Use the new frame even when there is no screenshot. Check observation.scope, boundaries and unknown before inferring absence. Explicit full observe recovers the whole window.",
-              "Use wait({frameId,condition,timeoutMs?}) for asynchronous UI changes, or wait({durationMs,frameId?}) for a fixed delay. Either accepts app/windowTitle hints with frameId to validate the current target, never to retarget it. Continue when wait.status is 'satisfied' and use the returned frame for the next action. Timeout, ambiguous evidence and target closure are separate outcomes.",
-              "Use set_checked and set_expanded with the latest frameId, elementIndex and desired state. Check applied and verification before deciding whether further input is needed.",
-              "To select an option, use select with the container elementIndex and exact name. Open dropdowns first and inspect their associated options. Check the returned verification.",
-              "In Code mode, tools.computer is already callable; no ALL_TOOLS search or schema-discovery call is needed. First call: const r=await tools.computer({action:'observe',app:'APP'});text(r); Before filtering any result, check r.ok; on failure print the complete result and end this script before choosing input. Correct recoverable parameter errors in the next script and continue the task; a parameter error alone is not a user stop. Respect explicit stop instructions. On success output text({frame:r.frame,accessibility:r.accessibility,observation:r.observation,verification:r.verification,applied:r.applied,notes:r.notes});if(r.image)image(r.image); never print image base64. End the script to inspect unknown targets before input.",
+              "The computer tool is available for local desktop UI, including existing browser windows; it needs no browser connector or skill.",
+              "Start with computer({action:'observe',app:'APP'}). Inspect each returned state before choosing the next target, and chain only already-decided steps. When the state proves the task is complete, report the result; take a screenshot only when visual evidence is needed.",
+              "Quiet pixels do not prove that loading or sending finished. Use a wait condition for asynchronous changes.",
+              "Some apps need the user's approval before they are operated; the request is shown to the user automatically. Eta's own windows can never be operated: ask the user to change its settings.",
+              "In Code mode, tools.computer is already callable without discovery. First call: const r=await tools.computer({action:'observe',app:'APP'}); if(!r.ok){text(r);return;} store('frame',r.frame?.id); text({frame:r.frame,accessibility:r.accessibility,observation:r.observation,applied:r.applied,verification:r.verification,targetClosed:r.targetClosed,windows:r.windows,newWindows:r.newWindows,notes:r.notes}); if(r.image)image(r.image); Never print image base64. accessibility is always the full tree; print accessibilityUpdate.text instead only when you already printed the frame named by accessibilityUpdate.since. End the script to read a result before choosing an unknown target. Correct parameter errors in the next script and continue; stop only when told the user stopped control.",
             ].join("\n")
           : undefined,
       ),

@@ -3,7 +3,9 @@ export type ComputerImage = { type: "image"; data: string; mimeType: string };
 export type Point = { x: number; y: number };
 export type ComputerProjection = "full" | "compact" | "overview";
 export type ComputerObservation = {
-  scope: "window" | "region" | "menu_bar";
+  scope: "window" | "region" | "menu_bar" | "app_menu";
+  /** Index of the observed root, used to keep a region across refreshes. */
+  rootIndex?: number;
   projection: ComputerProjection;
   /** Intended projection was read without unknown fields or accidental clipping. */
   complete: boolean;
@@ -24,11 +26,12 @@ export type ComputerVerification = {
 export type ComputerApplication = { app: string };
 
 export type ComputerInputReceipt = {
-  applied: "no" | "yes";
+  /** unknown: the action was handed over, but the app did not confirm it in time. */
+  applied: "no" | "yes" | "unknown";
   verification: ComputerVerification;
 };
 export type ComputerCondition =
-  | { kind: "present" | "absent"; text: string; role?: string }
+  | { kind: "present" | "absent"; text: string; role?: string; match?: "exact" | "contains" }
   | { kind: "enabled"; elementIndex: number; equals: boolean }
   | { kind: "value"; elementIndex: number; equals: string };
 
@@ -42,10 +45,40 @@ export type ComputerWaitOutcome = {
   samples: number;
   probeReads: number;
 };
+export type ComputerWindow = { windowId: number; title: string };
+export type ComputerWindowState = ComputerWindow & { focused: boolean; minimized: boolean };
+export type ComputerListing =
+  | {
+      applications: {
+        app: string;
+        name: string;
+        pid: number;
+        hidden: boolean;
+        /** Present for apps without a Dock icon, whose name may not describe their window. */
+        windowTitles?: string[];
+      }[];
+    }
+  /** hint names the process that owns a window this app does not have itself. */
+  | { app: string; windows: ComputerWindowState[]; hint?: string };
+/** The input was delivered and its window no longer exists, as after confirming a dialog. */
+export type ComputerClosedResult = ComputerInputReceipt & {
+  targetClosed: true;
+  frame?: undefined;
+  image?: undefined;
+  accessibility?: undefined;
+  accessibilityUpdate?: undefined;
+  app: string;
+  windows: ComputerWindowState[];
+};
 export type ComputerResult = {
   frame: ComputerFrame;
   image?: ComputerImage;
+  /** Always the complete tree, so a script can use any result without having printed an earlier one. */
   accessibility?: string;
+  /** Changes relative to the named frame, for a reader that has seen that frame. */
+  accessibilityUpdate?: { since: string; text: string };
+  /** Windows this app opened since its previous observation. */
+  newWindows?: ComputerWindow[];
   app?: string;
   windowTitle?: string;
   observation?: ComputerObservation;
@@ -53,14 +86,17 @@ export type ComputerResult = {
   applied?: ComputerInputReceipt["applied"];
   verification?: ComputerVerification;
 };
+export type ComputerModifier = "cmd" | "control" | "shift" | "alt";
 export type ComputerInput =
   | {
       action: "click";
       point?: Point;
       elementIndex?: number;
-      button: "left" | "right";
-      count: 1 | 2;
+      button: "left" | "right" | "middle";
+      count: 1 | 2 | 3;
+      modifiers?: ComputerModifier[];
     }
+  | { action: "hover"; point?: Point; elementIndex?: number }
   | {
       action: "type";
       text: string;
@@ -70,7 +106,7 @@ export type ComputerInput =
       enter?: boolean;
     }
   | { action: "open"; app: string }
-  | { action: "key"; keys: string[] }
+  | { action: "key"; keys: string[]; repeat?: number }
   | { action: "scroll"; point?: Point; elementIndex?: number; deltaX: number; deltaY: number }
   | { action: "drag"; from: Point; to: Point; path?: Point[]; durationMs?: number }
   | { action: "set_value"; elementIndex: number; text: string }
@@ -96,12 +132,25 @@ export type ComputerAccessibility = {
   bounds?: DisplayLayout["bounds"];
   cursor?: Point;
   observation?: ComputerObservation;
+  newWindows?: ComputerWindow[];
 };
+
+/** Indexes stay with their control across observations, so they are not bounded by one tree's size. */
+export const maximumElementIndex = 999_999;
+
+/** menu_bar: the app's status icon. app_menu: the app's own File/Edit/... commands. */
+export type ComputerSurface = "menu_bar" | "app_menu";
 
 export type ComputerTarget = {
   app: string;
   windowTitle?: string;
-  surface?: "menu_bar";
+  /** Native window number from a listing; distinguishes windows with equal titles. */
+  windowId?: number;
+  surface?: ComputerSurface;
+  /** Report control positions relative to the window. */
+  positions?: boolean;
+  /** Bundle identifiers the native helper must refuse with approval_required. */
+  restrictedApps?: readonly string[];
   previousId?: string;
   projection?: ComputerProjection;
   /** Public frame identity is resolved to previousId by ComputerService. */
@@ -119,6 +168,10 @@ export type DisplayLayout = {
 
 export type CaptureLimits = {
   includeCursor?: boolean;
+  /** A settling probe may reuse the recent window enumeration. */
+  sample?: boolean;
+  /** Read only this part of the target, in desktop coordinates, at native density. */
+  region?: DisplayLayout["bounds"];
   maxWidth?: number;
   maxHeight?: number;
   maxBytes?: number;
@@ -143,7 +196,11 @@ export interface ComputerAdapter {
     afterInput?: boolean,
     target?: ComputerAccessibility,
   ): Promise<ComputerCapture>;
-  input(input: ComputerInput, signal: AbortSignal): Promise<ComputerApplication | void>;
+  input(
+    input: ComputerInput,
+    signal: AbortSignal,
+    restrictedApps?: readonly string[],
+  ): Promise<ComputerApplication | void>;
   /** Read takeover state before disposing the live native admission; never starts a new helper. */
   checkOwnership?(signal: AbortSignal): Promise<void>;
   accessibility?: {
@@ -159,6 +216,10 @@ export interface ComputerAdapter {
       timeoutMs: number,
       signal: AbortSignal,
     ): Promise<{ outcome: ComputerWaitOutcome; state?: ComputerAccessibility }>;
+    list?(
+      target: Pick<ComputerTarget, "app" | "restrictedApps"> | undefined,
+      signal: AbortSignal,
+    ): Promise<ComputerListing>;
     reset(): Promise<void>;
   };
   releaseInputs(): Promise<void>;
@@ -184,7 +245,14 @@ export class ComputerError extends Error {
       | "cancelled"
       | "user_interrupted"
       | "input_failed"
-      | "observation_failed",
+      | "observation_failed"
+      | "target_closed"
+      | "target_not_found"
+      | "ambiguous_target"
+      | "target_denied"
+      | "approval_required"
+      | "unsupported_action"
+      | "session_unavailable",
     message: string,
     readonly applied: "no" | "yes" | "unknown" = "no",
     readonly verification?: ComputerVerification,

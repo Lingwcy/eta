@@ -20,6 +20,18 @@ func testApplicationSelection() {
   precondition(TargetSelection.applications("/Applications/mcl.app", in: apps, installedPath: installed) == [0])
   precondition(TargetSelection.applications("sjmcl", in: apps, installedPath: installed) == [1])
   precondition(TargetSelection.applications("pid:10", in: apps, installedPath: installed) == [0])
+  precondition(TargetSelection.applications("10", in: apps, installedPath: { nil }) == [0])
+  precondition(TargetSelection.applications("99", in: apps, installedPath: { nil }).isEmpty)
+  let engine = TargetSelection.OwnedWindow(app: "vendor.engine", id: 5, title: "Card Game")
+  let store = TargetSelection.OwnedWindow(app: "vendor.engine", id: 6, title: "Card Game Store")
+  precondition(TargetSelection.namesake("card game", in: [store, engine]) == [engine])
+  precondition(TargetSelection.namesake("", in: [.init(app: "x", id: 7, title: "")]).isEmpty)
+  precondition(
+    TargetSelection.windowOwners([
+      .init(pid: 1, layer: 0, size: CGSize(width: 1139, height: 657)),
+      .init(pid: 2, layer: 3, size: CGSize(width: 1470, height: 956)),
+      .init(pid: 3, layer: 0, size: CGSize(width: 1470, height: 33)),
+    ]) == [1])
   precondition(TargetSelection.applications("pid:99", in: apps, installedPath: installed).isEmpty)
   precondition(TargetSelection.applications("pid:invalid", in: apps, installedPath: installed).isEmpty)
   precondition(lookups == 1)

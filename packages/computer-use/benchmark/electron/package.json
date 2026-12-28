@@ -1,0 +1,5 @@
+{
+  "name": "eta-computer-benchmark",
+  "private": true,
+  "main": "main.cjs"
+}

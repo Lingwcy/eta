@@ -26,6 +26,28 @@ func completed<T>(_ start: (@escaping (Result<T, Error>) -> Void) -> Void) throw
 }
 
 extension Bridge {
+  /// Settling samples repeat within a fraction of a second; enumerating every window each time
+  /// costs more than the sample. Delivered images always use a fresh list.
+  @available(macOS 14.0, *)
+  private func shareableContent(reuse: Bool) throws -> SCShareableContent {
+    let now = ProcessInfo.processInfo.systemUptime
+    if reuse, let cached = sampledContent, now - cached.at < 2,
+      let content = cached.content as? SCShareableContent,
+      content.windows.contains(where: { $0.windowID == windowID })
+    { return content }
+    let content: SCShareableContent = try completed { done in
+      SCShareableContent.getExcludingDesktopWindows(true, onScreenWindowsOnly: false) {
+        value, error in
+        if let value {
+          done(.success(value))
+        } else {
+          done(.failure(error ?? BridgeError("无法枚举可截图窗口")))
+        }
+      }
+    }
+    sampledContent = (content, now)
+    return content
+  }
   func layout(_ args: [String: Any]) throws -> [String: Any] {
     guard let app = application else { throw BridgeError("请先 observe") }
     let geometry: CGRect
@@ -43,22 +65,14 @@ extension Bridge {
     return ["id": "window:\(windowID)", "revision": revision, "bounds": bounds]
   }
   func capture(_ args: [String: Any]) throws -> [String: Any] {
-    if let issue = DesktopSession.issue { throw BridgeError(issue) }
+    if let issue = DesktopSession.issue { throw BridgeError(issue, reason: "session_unavailable") }
     guard #available(macOS 14.0, *) else { throw BridgeError("窗口级截图需要 macOS 14 或更新版本") }
     let before = try layout(args)
     guard CGPreflightScreenCaptureAccess() else { throw BridgeError("请先允许屏幕录制") }
-    let content: SCShareableContent = try completed { done in
-      SCShareableContent.getExcludingDesktopWindows(true, onScreenWindowsOnly: false) {
-        value, error in
-        if let value {
-          done(.success(value))
-        } else {
-          done(.failure(error ?? BridgeError("无法枚举可截图窗口")))
-        }
-      }
-    }
+    let limits = args["limits"] as? [String: Any] ?? [:]
+    let content = try shareableContent(reuse: limits["sample"] as? Bool == true)
     guard let target = content.windows.first(where: { $0.windowID == windowID }) else {
-      throw BridgeError("目标窗口无法截图；请确认窗口未最小化")
+      throw BridgeError("目标窗口无法截图；请确认窗口未最小化", reason: "unsupported_action")
     }
     // ScreenCaptureKit fails with -3811 for off-Space menus, even when capturing
     // their native window separately. Keep the base image usable and disclose its
@@ -66,15 +80,25 @@ extension Bridge {
     var excludesChildWindows = false
     if #available(macOS 14.2, *), !target.isOnScreen { excludesChildWindows = true }
     guard let app = application else { throw BridgeError("请先 observe") }
-    let r: CGRect
+    var r: CGRect
     if let menuBarTarget {
       r = try menuBarTarget.validate(app)
     } else if let window {
       r = try rect(window)
     } else { throw BridgeError("观察已失效；请重新 observe") }
-    let limits = args["limits"] as? [String: Any] ?? [:]
+    // A zoom reads one region at native density; the observed frame keeps its own geometry.
+    var density = 1.0
+    if let region = limits["region"] as? [String: Double], let x = region["x"], let y = region["y"],
+      let width = region["width"], let height = region["height"]
+    {
+      r = r.intersection(CGRect(x: x, y: y, width: width, height: height))
+      guard !r.isNull, r.width >= 1, r.height >= 1 else {
+        throw BridgeError("放大区域不在目标窗口内", reason: "invalid_input")
+      }
+      density = NSScreen.screens.map { Double($0.backingScaleFactor) }.max() ?? 1
+    }
     let scale = min(
-      1.0, 1280 / max(r.width, r.height), (limits["maxWidth"] as? Double ?? 1280) / r.width,
+      density, 1280 / max(r.width, r.height), (limits["maxWidth"] as? Double ?? 1280) / r.width,
       (limits["maxHeight"] as? Double ?? 1280) / r.height)
     guard scale > 0, scale.isFinite else { throw BridgeError("截图尺寸限制无效") }
     let outputWidth = max(1, Int(r.width * scale))
@@ -156,35 +180,14 @@ extension Bridge {
       NSGraphicsContext.restoreGraphicsState()
     }
     let budget = min(3_000_000, limits["maxBytes"] as? Int ?? 3_000_000)
-    var data = bitmap.representation(using: .png, properties: [:])!
-    var mime = "image/png"
-    var width = image.width
-    var height = image.height
-    var encoded = data.base64EncodedString()
-    for attempt in 0..<5 where encoded.count > budget {
-      width = attempt == 0 ? width : max(1, width / 2)
-      height = attempt == 0 ? height : max(1, height / 2)
-      let resized = NSImage(size: NSSize(width: width, height: height))
-      resized.lockFocus()
-      NSImage(cgImage: bitmap.cgImage!, size: NSSize(width: image.width, height: image.height))
-        .draw(in: NSRect(x: 0, y: 0, width: width, height: height))
-      resized.unlockFocus()
-      guard let tiff = resized.tiffRepresentation, let rep = NSBitmapImageRep(data: tiff),
-        let jpeg = rep.representation(
-          using: .jpeg,
-          properties: [
-            .compressionFactor: Double(min(80, limits["jpegQuality"] as? Int ?? 80)) / 100.0
-          ])
-      else { throw BridgeError("无法编码窗口截图") }
-      data = jpeg
-      mime = "image/jpeg"
-      encoded = data.base64EncodedString()
-    }
-    guard encoded.count <= budget else { throw BridgeError("截图无法满足模型图片大小限制") }
+    guard let drawn = bitmap.cgImage else { throw BridgeError("窗口截图为空") }
+    let encodedImage = try ScreenshotEncoding.encode(
+      drawn, budget: budget, quality: Double(min(80, limits["jpegQuality"] as? Int ?? 80)) / 100)
+    let encoded = encodedImage.base64
     return [
-      "layout": before, "width": width, "height": height,
+      "layout": before, "width": encodedImage.width, "height": encodedImage.height,
       "excludesChildWindows": excludesChildWindows,
-      "image": ["type": "image", "data": encoded, "mimeType": mime],
+      "image": ["type": "image", "data": encoded, "mimeType": encodedImage.mime],
     ]
   }
 }

@@ -4,6 +4,7 @@ import Foundation
 testApplicationSelection()
 try testObservation()
 try testControlState()
+try testReliability()
 
 let active: [String: Any] = [
   kCGSessionOnConsoleKey as String: true,

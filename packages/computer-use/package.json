@@ -19,7 +19,8 @@
     "build": "vp pack",
     "typecheck": "tsc --noEmit",
     "test": "vp test run",
-    "test:native": "node scripts/test-native.mjs"
+    "test:native": "node scripts/test-native.mjs",
+    "benchmark": "node benchmark/run.mjs"
   },
   "dependencies": {
     "effect": "catalog:"

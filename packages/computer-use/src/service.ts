@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { setTimeout as delay } from "node:timers/promises";
-import { ComputerError } from "./protocol.ts";
+import { ComputerError, desktopPoint, maximumElementIndex } from "./protocol.ts";
 import type {
   CaptureLimits,
   ComputerAdapter,
@@ -14,18 +14,27 @@ import type {
   ComputerResult,
   ComputerCondition,
   ComputerWaitOutcome,
+  ComputerClosedResult,
+  ComputerListing,
+  ComputerSurface,
+  DisplayLayout,
 } from "./protocol.ts";
 import { mapComputerInput } from "./input.ts";
-import { normalizeComputerKeys } from "./keys.ts";
+import { normalizeComputerKeys, normalizeComputerModifiers } from "./keys.ts";
 import type { ComputerActivity, ComputerPointer } from "./presentation.ts";
 import { accessibilityDiff } from "./accessibility.ts";
 
 /** Identity is an instance per admitted run, never a reusable thread ID. */
 export type ComputerOwner = { readonly active: () => boolean };
 type TargetHint = { app?: string; windowTitle?: string };
+/** Control returns to other threads after this long without any desktop operation. */
+const IDLE_RELEASE_MS = 10 * 60 * 1000;
+/** Chained steps finish within this delay, so only their last state costs a preview capture. */
+const PREVIEW_DELAY_MS = 150;
 type Lease = {
   id: string;
   presented?: ComputerAccessibility;
+  preview?: { timer: ReturnType<typeof setTimeout>; capture?: Promise<void> };
   appAliases?: { resolved: string; names: Set<string> };
   owner: ComputerOwner;
   controller: AbortController;
@@ -34,7 +43,7 @@ type Lease = {
     state: ComputerAccessibility;
     frame: ComputerFrame;
     screenshot: boolean;
-    surface?: "menu_bar";
+    surface?: ComputerSurface;
   };
   pending?: Promise<unknown>;
   releasing?: Promise<void>;
@@ -85,33 +94,48 @@ export class ComputerService {
     this.publish(lease, { type: "pointer", id: lease.id, pointer });
   }
 
-  private async present(
-    lease: Lease,
-    state: ComputerAccessibility,
-    signal: AbortSignal,
-    image?: ComputerCapture["image"],
-  ) {
+  private present(lease: Lease, state: ComputerAccessibility, image?: ComputerCapture["image"]) {
     if (!this.activity) return;
     lease.presented = state;
     this.publish(lease, { type: "target", id: lease.id, target: state });
-    try {
-      // A small host-only image also covers AX-only tool calls. It neither enters model
-      // history nor replaces the frame/index map on which the next input was admitted.
-      image ??= (
-        await this.adapter.capture(
-          signal,
-          { maxWidth: 640, maxHeight: 480, maxBytes: 600_000, includeCursor: false },
-          false,
-          state,
-        )
-      ).image;
-      this.check(lease, signal);
+    if (image) {
       this.publish(lease, { type: "frame", id: lease.id, image });
-    } catch {
-      // A preview failure does not replay an already-applied action. Cancellation still wins.
-      this.check(lease, signal);
-      this.publish(lease, { type: "unavailable", id: lease.id });
+      return;
     }
+    // A small host-only image also covers AX-only tool calls. It neither enters model history
+    // nor replaces the frame/index map, so the tool result does not wait for it.
+    const preview: NonNullable<Lease["preview"]> = {
+      timer: setTimeout(() => {
+        preview.capture = this.adapter
+          .capture(
+            lease.controller.signal,
+            { maxWidth: 640, maxHeight: 480, maxBytes: 600_000, includeCursor: false },
+            false,
+            state,
+          )
+          .then(
+            ({ image }) => {
+              if (lease.presented === state)
+                this.publish(lease, { type: "frame", id: lease.id, image });
+            },
+            () => {
+              if (lease.presented === state)
+                this.publish(lease, { type: "unavailable", id: lease.id });
+            },
+          );
+      }, PREVIEW_DELAY_MS),
+    };
+    preview.timer.unref();
+    lease.preview = preview;
+  }
+
+  /** The adapter runs one native request at a time, so a started preview must finish first. */
+  private async settlePreview(lease: Lease) {
+    const preview = lease.preview;
+    if (!preview) return;
+    lease.preview = undefined;
+    clearTimeout(preview.timer);
+    await preview.capture;
   }
 
   async screenshot(
@@ -121,6 +145,11 @@ export class ComputerService {
     target?: ComputerTarget,
   ) {
     return this.operate(owner, signal, async (lease, current) => {
+      if ((target?.surface ?? (target ? undefined : lease.accessibility?.surface)) === "app_menu")
+        throw new ComputerError(
+          "invalid_input",
+          "app_menu lists commands without opening them, so it has no image. Observe the window for a screenshot.",
+        );
       const selected =
         target ??
         (lease.accessibility && {
@@ -136,14 +165,19 @@ export class ComputerService {
   }
 
   /** Opening an app needs no prior visual observation and does not capture unrelated desktop pixels. */
-  async open(owner: ComputerOwner, app: string, signal: AbortSignal) {
+  async open(
+    owner: ComputerOwner,
+    app: string,
+    signal: AbortSignal,
+    restrictedApps?: readonly string[],
+  ) {
     const input = this.appInput(app);
     return this.operate(owner, signal, async (lease, current) => {
       lease.frame = undefined;
       lease.accessibility = undefined;
       try {
         this.check(lease, current);
-        const application = await this.adapter.input(input, current);
+        const application = await this.adapter.input(input, current, restrictedApps);
         this.check(lease, current);
         return application;
       } catch (error) {
@@ -154,6 +188,71 @@ export class ComputerService {
           "unknown",
         );
       }
+    });
+  }
+
+  /** Discovery only: it neither selects a target nor replaces the current frame. */
+  async list(
+    owner: ComputerOwner,
+    signal: AbortSignal,
+    target?: Pick<ComputerTarget, "app" | "restrictedApps">,
+  ): Promise<ComputerListing> {
+    const list = this.adapter.accessibility?.list?.bind(this.adapter.accessibility);
+    if (!list) throw new ComputerError("invalid_input", "当前宿主不支持列出应用和窗口");
+    return this.operate(owner, signal, async (lease, current) => {
+      const listing = await list(target, current);
+      this.check(lease, current);
+      return listing;
+    });
+  }
+
+  /** Reads one part of the current screenshot in more detail. The frame stays valid for input. */
+  async zoom(
+    owner: ComputerOwner,
+    frameId: string,
+    region: DisplayLayout["bounds"],
+    signal: AbortSignal,
+    limits?: CaptureLimits,
+  ) {
+    return this.operate(owner, signal, async (lease, current) => {
+      const observation = lease.frame;
+      const target = lease.accessibility;
+      if (!observation || !target || target.frame.id !== frameId)
+        throw new ComputerError("stale_frame", "zoom 需要最新截图的 frameId");
+      const { capture } = observation;
+      if (
+        !Object.values(region).every(Number.isFinite) ||
+        region.width < 1 ||
+        region.height < 1 ||
+        region.x < 0 ||
+        region.y < 0 ||
+        region.x + region.width > capture.width ||
+        region.y + region.height > capture.height
+      )
+        throw new ComputerError("invalid_input", "region must lie inside the current screenshot");
+      const layout = await this.adapter.layout(current, target.state);
+      this.check(lease, current);
+      if (JSON.stringify(layout) !== JSON.stringify(capture.layout))
+        throw new ComputerError("stale_frame", "显示布局已变化，请重新观察");
+      const origin = desktopPoint({ x: region.x, y: region.y }, capture);
+      const { bounds } = capture.layout;
+      const detail = await this.adapter.capture(
+        current,
+        {
+          ...limits,
+          includeCursor: false,
+          region: {
+            ...origin,
+            width: (region.width * bounds.width) / capture.width,
+            height: (region.height * bounds.height) / capture.height,
+          },
+        },
+        false,
+        target.state,
+      );
+      this.check(lease, current);
+      this.assertCapture(detail, limits);
+      return { frame: observation.frame, zoom: { region }, image: detail.image };
     });
   }
 
@@ -209,6 +308,7 @@ export class ComputerService {
             limits,
             lease.accessibility.screenshot,
             lease.accessibility.state,
+            lease.accessibility.frame.id,
           )
         : this.capture(lease, current, limits);
     });
@@ -230,7 +330,7 @@ export class ComputerService {
       "elementIndex" in condition
         ? Number.isSafeInteger(condition.elementIndex) &&
           condition.elementIndex >= 0 &&
-          condition.elementIndex <= 799 &&
+          condition.elementIndex <= maximumElementIndex &&
           (condition.kind === "enabled"
             ? typeof condition.equals === "boolean"
             : condition.kind === "value" &&
@@ -284,15 +384,7 @@ export class ComputerService {
         capturedAt: Date.now(),
       };
       lease.accessibility = { state, frame, screenshot: false };
-      const previousTarget = lease.presented;
-      lease.presented = state;
-      if (
-        previousTarget?.windowTitle !== state.windowTitle ||
-        JSON.stringify(previousTarget?.bounds) !== JSON.stringify(state.bounds)
-      ) {
-        this.publish(lease, { type: "target", id: lease.id, target: state });
-        this.publish(lease, { type: "unavailable", id: lease.id });
-      }
+      this.present(lease, state);
       return {
         wait,
         frame,
@@ -334,7 +426,7 @@ export class ComputerService {
     signal: AbortSignal,
     limits?: CaptureLimits,
     targetHint?: TargetHint,
-  ): Promise<ComputerResult> {
+  ): Promise<ComputerResult | ComputerClosedResult> {
     const stateAction =
       input.action === "set_checked" ||
       input.action === "set_expanded" ||
@@ -343,7 +435,7 @@ export class ComputerService {
       input.action === "select" &&
       (!Number.isSafeInteger(input.elementIndex) ||
         input.elementIndex < 0 ||
-        input.elementIndex > 799 ||
+        input.elementIndex > maximumElementIndex ||
         typeof input.name !== "string" ||
         input.name.length === 0 ||
         input.name.length > 256)
@@ -357,7 +449,7 @@ export class ComputerService {
       (typeof input.state !== "boolean" ||
         !Number.isSafeInteger(input.elementIndex) ||
         input.elementIndex < 0 ||
-        input.elementIndex > 799)
+        input.elementIndex > maximumElementIndex)
     )
       throw new ComputerError(
         "invalid_input",
@@ -375,45 +467,154 @@ export class ComputerService {
         "invalid_input",
         "drag requires 2–256 path points and durationMs between 0 and 10000",
       );
-    if (input.action === "key") input = { ...input, keys: normalizeComputerKeys(input.keys) };
+    if (input.action === "key") {
+      const { repeat } = input;
+      if (repeat !== undefined && (!Number.isSafeInteger(repeat) || repeat < 1 || repeat > 100))
+        throw new ComputerError("invalid_input", "repeat must be an integer between 1 and 100");
+      input = { ...input, keys: normalizeComputerKeys(input.keys) };
+    }
+    if (input.action === "click" && input.modifiers)
+      input = { ...input, modifiers: normalizeComputerModifiers(input.modifiers) };
+    if (input.action === "hover" && !input.point && input.elementIndex === undefined)
+      throw new ComputerError("invalid_input", "hover requires point or elementIndex");
     let stateDelivery: Pick<ComputerError, "applied" | "verification"> | undefined;
-    return this.operate<ComputerResult>(owner, signal, async (lease, current) => {
-      this.validateTargetHint(lease, targetHint);
-      const accessibility = lease.accessibility;
-      if (accessibility?.frame.id === frameId) {
-        if (stateAction && accessibility.surface)
-          throw new ComputerError(
-            "invalid_input",
-            "State actions require a control in a window or region",
-          );
-        let mapped = input;
-        if (("point" in input && input.point) || input.action === "drag") {
-          const capture = lease.frame?.capture;
-          if (!capture)
+    return this.operate<ComputerResult | ComputerClosedResult>(
+      owner,
+      signal,
+      async (lease, current) => {
+        this.validateTargetHint(lease, targetHint);
+        const accessibility = lease.accessibility;
+        if (accessibility?.frame.id === frameId) {
+          if (stateAction && accessibility.surface)
             throw new ComputerError(
               "invalid_input",
-              "当前观察没有图片；请先 screenshot，再使用图片坐标",
+              "State actions require a control in a window or region",
             );
-          const layout = await this.adapter.layout(current, accessibility.state);
-          this.check(lease, current);
-          if (JSON.stringify(layout) !== JSON.stringify(capture.layout))
-            throw new ComputerError("stale_frame", "显示布局已变化，请重新观察");
-          mapped = mapComputerInput(input, capture);
+          let mapped = input;
+          if (("point" in input && input.point) || input.action === "drag") {
+            const capture = lease.frame?.capture;
+            if (!capture)
+              throw new ComputerError(
+                "invalid_input",
+                "当前观察没有图片；请先 screenshot，再使用图片坐标",
+              );
+            const layout = await this.adapter.layout(current, accessibility.state);
+            this.check(lease, current);
+            if (JSON.stringify(layout) !== JSON.stringify(capture.layout))
+              throw new ComputerError("stale_frame", "显示布局已变化，请重新观察");
+            mapped = mapComputerInput(input, capture);
+          }
+          lease.frame = undefined;
+          lease.accessibility = undefined;
+          let receipt: ComputerInputReceipt | void;
+          try {
+            this.check(lease, current);
+            receipt = await this.adapter.accessibility!.input(accessibility.state, mapped, current);
+            if (stateAction && !receipt)
+              throw new ComputerError("input_failed", "Missing state action receipt", "unknown");
+            if (receipt) stateDelivery = receipt;
+          } catch (error) {
+            // Return can close a dialog on key-down, before the key is released and confirmed.
+            if (
+              error instanceof ComputerError &&
+              error.code === "target_closed" &&
+              error.applied !== "no"
+            )
+              return this.closed(
+                lease,
+                accessibility.state.app,
+                {
+                  applied: "unknown",
+                  verification: { status: "unknown", reason: "target_closed" },
+                },
+                current,
+              );
+            if (error instanceof ComputerError) {
+              if (stateAction) stateDelivery = error;
+              throw error;
+            }
+            throw new ComputerError(
+              "input_failed",
+              error instanceof Error ? error.message : String(error),
+              "unknown",
+            );
+          }
+          try {
+            this.check(lease, current);
+            const result = await this.observeApp(
+              lease,
+              {
+                app: accessibility.state.app,
+                previousId: accessibility.state.id,
+                ...this.observationTarget(accessibility.state),
+                ...(accessibility.state.observation?.scope === "region"
+                  ? { fallbackToWindow: true }
+                  : {}),
+              },
+              current,
+              limits,
+              input.action === "drag" || ("point" in input && input.point !== undefined),
+              accessibility.state,
+              accessibility.frame.id,
+            );
+            return {
+              ...result,
+              ...(receipt ?? { applied: "yes", verification: { status: "unverified" } }),
+            };
+          } catch (caught) {
+            let error: unknown = caught;
+            // Confirming a dialog closes it. That is an outcome of the input, not a failed read.
+            if (
+              caught instanceof ComputerError &&
+              (caught.code === "target_closed" ||
+                (accessibility.surface && caught.code === "target_not_found"))
+            )
+              try {
+                return await this.closed(
+                  lease,
+                  accessibility.state.app,
+                  receipt ?? { applied: "yes", verification: { status: "unverified" } },
+                  current,
+                );
+              } catch (interrupted) {
+                error = interrupted;
+              }
+            throw new ComputerError(
+              error instanceof ComputerError &&
+                (error.code === "user_interrupted" || error.code === "stale_frame")
+                ? error.code
+                : "observation_failed",
+              error instanceof Error ? error.message : String(error),
+              receipt?.applied ?? "yes",
+              receipt?.verification,
+            );
+          }
         }
+        if ("elementIndex" in input)
+          throw new ComputerError("stale_frame", "控件编号需要最新 observe 返回的 frameId");
+        if (
+          ["click", "scroll", "hover"].includes(input.action) &&
+          !("point" in input && input.point)
+        )
+          throw new ComputerError("invalid_input", "坐标操作需要 point");
+        const observation = lease.frame;
+        if (!observation || observation.frame.id !== frameId)
+          throw new ComputerError("stale_frame", "观察已失效，请重新 observe 或 screenshot");
+        const layout = await this.adapter.layout(current);
+        this.check(lease, current);
+        if (JSON.stringify(layout) !== JSON.stringify(observation.capture.layout)) {
+          lease.frame = undefined;
+          throw new ComputerError("stale_frame", "显示布局已变化，请重新截图");
+        }
+        const mapped = mapComputerInput(input, observation.capture);
+        // Invalidate before injecting: a failed input may already have changed the desktop.
         lease.frame = undefined;
         lease.accessibility = undefined;
-        let receipt: ComputerInputReceipt | void;
+        this.check(lease, current);
         try {
-          this.check(lease, current);
-          receipt = await this.adapter.accessibility!.input(accessibility.state, mapped, current);
-          if (stateAction && !receipt)
-            throw new ComputerError("input_failed", "Missing state action receipt", "unknown");
-          if (receipt) stateDelivery = receipt;
+          await this.adapter.input(mapped, current);
         } catch (error) {
-          if (error instanceof ComputerError) {
-            if (stateAction) stateDelivery = error;
-            throw error;
-          }
+          if (error instanceof ComputerError) throw error;
           throw new ComputerError(
             "input_failed",
             error instanceof Error ? error.message : String(error),
@@ -422,24 +623,10 @@ export class ComputerService {
         }
         try {
           this.check(lease, current);
-          const result = await this.observeApp(
-            lease,
-            {
-              app: accessibility.state.app,
-              previousId: accessibility.state.id,
-              ...this.observationTarget(accessibility.state),
-              ...(accessibility.state.observation?.scope === "region"
-                ? { fallbackToWindow: true }
-                : {}),
-            },
-            current,
-            limits,
-            input.action === "drag" || ("point" in input && input.point !== undefined),
-            accessibility.state,
-          );
           return {
-            ...result,
-            ...(receipt ?? { applied: "yes", verification: { status: "unverified" } }),
+            ...(await this.capture(lease, current, limits, true)),
+            applied: "yes" as const,
+            verification: { status: "unverified" } satisfies ComputerVerification,
           };
         } catch (error) {
           throw new ComputerError(
@@ -448,57 +635,11 @@ export class ComputerService {
               ? error.code
               : "observation_failed",
             error instanceof Error ? error.message : String(error),
-            receipt?.applied ?? "yes",
-            receipt?.verification,
+            "yes",
           );
         }
-      }
-      if ("elementIndex" in input)
-        throw new ComputerError("stale_frame", "控件编号需要最新 observe 返回的 frameId");
-      if ((input.action === "click" || input.action === "scroll") && !input.point)
-        throw new ComputerError("invalid_input", "坐标操作需要 point");
-      const observation = lease.frame;
-      if (!observation || observation.frame.id !== frameId)
-        throw new ComputerError("stale_frame", "观察已失效，请重新 observe 或 screenshot");
-      const layout = await this.adapter.layout(current);
-      this.check(lease, current);
-      if (JSON.stringify(layout) !== JSON.stringify(observation.capture.layout)) {
-        lease.frame = undefined;
-        throw new ComputerError("stale_frame", "显示布局已变化，请重新截图");
-      }
-      const mapped = mapComputerInput(input, observation.capture);
-      // Invalidate before injecting: a failed input may already have changed the desktop.
-      lease.frame = undefined;
-      lease.accessibility = undefined;
-      this.check(lease, current);
-      try {
-        await this.adapter.input(mapped, current);
-      } catch (error) {
-        if (error instanceof ComputerError) throw error;
-        throw new ComputerError(
-          "input_failed",
-          error instanceof Error ? error.message : String(error),
-          "unknown",
-        );
-      }
-      try {
-        this.check(lease, current);
-        return {
-          ...(await this.capture(lease, current, limits, true)),
-          applied: "yes" as const,
-          verification: { status: "unverified" } satisfies ComputerVerification,
-        };
-      } catch (error) {
-        throw new ComputerError(
-          error instanceof ComputerError &&
-            (error.code === "user_interrupted" || error.code === "stale_frame")
-            ? error.code
-            : "observation_failed",
-          error instanceof Error ? error.message : String(error),
-          "yes",
-        );
-      }
-    }).catch((error: unknown) => {
+      },
+    ).catch((error: unknown) => {
       // Cleanup can supersede the operation error, but cannot change known delivery.
       if (
         !stateDelivery ||
@@ -534,7 +675,7 @@ export class ComputerService {
       (target.rootIndex !== undefined &&
         (!Number.isSafeInteger(target.rootIndex) ||
           target.rootIndex < 0 ||
-          target.rootIndex > 799)) ||
+          target.rootIndex > maximumElementIndex)) ||
       (target.rootIndex !== undefined && target.surface)
     )
       throw new ComputerError(
@@ -546,16 +687,9 @@ export class ComputerService {
         const previous = lease.accessibility;
         if (!previous || previous.frame.id !== target.frameId)
           throw new ComputerError("stale_frame", "区域观察需要最新 frameId");
-        if (previous.surface === "menu_bar")
-          throw new ComputerError("invalid_input", "请先打开菜单栏面板，再观察窗口区域");
-        if (
-          !lease.appAliases?.names.has(target.app.trim().toLowerCase()) ||
-          (target.windowTitle !== undefined && target.windowTitle !== previous.state.windowTitle)
-        )
-          throw new ComputerError(
-            "invalid_input",
-            "Region observation must retain the observed app and window",
-          );
+        if (previous.surface)
+          throw new ComputerError("invalid_input", "区域观察只适用于窗口；菜单请重新 observe");
+        this.validateTargetHint(lease, target);
         return this.observeApp(
           lease,
           {
@@ -563,6 +697,7 @@ export class ComputerService {
             previousId: previous.state.id,
             rootIndex: target.rootIndex,
             projection: target.projection ?? previous.state.observation?.projection,
+            ...(target.positions === undefined ? {} : { positions: target.positions }),
           },
           current,
           limits,
@@ -578,7 +713,30 @@ export class ComputerService {
   ): Pick<ComputerTarget, "projection" | "rootIndex"> {
     return {
       ...(state.observation ? { projection: state.observation.projection } : {}),
-      ...(state.observation?.scope === "region" ? { rootIndex: 0 } : {}),
+      ...(state.observation?.scope === "region"
+        ? { rootIndex: state.observation.rootIndex ?? 0 }
+        : {}),
+    };
+  }
+
+  private async closed(
+    lease: Lease,
+    app: string,
+    receipt: ComputerInputReceipt,
+    signal: AbortSignal,
+  ): Promise<ComputerClosedResult> {
+    lease.presented = undefined;
+    this.publish(lease, { type: "unavailable", id: lease.id });
+    // The app may have exited with its last window; that leaves nothing to list.
+    const listing = await this.adapter.accessibility
+      ?.list?.({ app }, signal)
+      .catch(() => undefined);
+    this.check(lease, signal);
+    return {
+      ...receipt,
+      targetClosed: true,
+      app,
+      windows: listing && "windows" in listing ? listing.windows : [],
     };
   }
 
@@ -589,6 +747,7 @@ export class ComputerService {
     limits?: CaptureLimits,
     screenshot = false,
     previousState?: ComputerAccessibility,
+    previousFrame?: string,
   ) {
     if (!this.adapter.accessibility)
       throw new ComputerError(
@@ -617,8 +776,7 @@ export class ComputerService {
     };
     // A baked observation cursor would leave a ghost behind the live preview pointer.
     const preview = !state.cursor || limits?.includeCursor === false ? captured?.image : undefined;
-    await this.present(lease, state, signal, preview);
-    this.check(lease, signal);
+    this.present(lease, state, preview);
     lease.accessibility = {
       state,
       frame,
@@ -633,9 +791,16 @@ export class ComputerService {
     return {
       frame,
       ...(captured ? { image: captured.image } : {}),
-      accessibility: sameProjection
-        ? accessibilityDiff(previousState.text, state.text)
-        : state.text,
+      accessibility: state.text,
+      ...(sameProjection && previousFrame
+        ? {
+            accessibilityUpdate: {
+              since: previousFrame,
+              text: accessibilityDiff(previousState.text, state.text),
+            },
+          }
+        : {}),
+      ...(state.newWindows ? { newWindows: state.newWindows } : {}),
       app: state.app,
       windowTitle: state.windowTitle,
       ...(state.cursor ? { cursor: state.cursor } : {}),
@@ -652,6 +817,7 @@ export class ComputerService {
     lease.controller.abort(new ComputerError("cancelled", "桌面控制已停止"));
     this.publish(lease, { type: "end", id: lease.id });
     lease.releasing = (async () => {
+      await this.settlePreview(lease);
       await lease.pending?.catch(() => {});
       try {
         await this.adapter.checkOwnership?.(AbortSignal.timeout(4500));
@@ -697,22 +863,7 @@ export class ComputerService {
     lease.accessibility = undefined;
     const capture = await this.adapter.capture(signal, limits, afterInput, target);
     this.check(lease, signal);
-    if (
-      capture.width > (limits?.maxWidth ?? Infinity) ||
-      capture.height > (limits?.maxHeight ?? Infinity) ||
-      capture.image.data.length > (limits?.maxBytes ?? 3_000_000)
-    )
-      throw new ComputerError("invalid_frame", "截图不满足当前模型限制，请调整捕获尺寸");
-    if (
-      !Number.isSafeInteger(capture.width) ||
-      !Number.isSafeInteger(capture.height) ||
-      capture.width <= 0 ||
-      capture.height <= 0 ||
-      !Object.values(capture.layout.bounds).every(Number.isFinite) ||
-      capture.layout.bounds.width <= 0 ||
-      capture.layout.bounds.height <= 0
-    )
-      throw new ComputerError("invalid_frame", "截图尺寸无效");
+    this.assertCapture(capture, limits);
     const frame: ComputerFrame = {
       id: randomUUID(),
       ...(capture.excludesChildWindows ? { excludesChildWindows: true } : {}),
@@ -734,6 +885,25 @@ export class ComputerService {
     return { frame, image: capture.image };
   }
 
+  private assertCapture(capture: ComputerCapture, limits?: CaptureLimits) {
+    if (
+      capture.width > (limits?.maxWidth ?? Infinity) ||
+      capture.height > (limits?.maxHeight ?? Infinity) ||
+      capture.image.data.length > (limits?.maxBytes ?? 3_000_000)
+    )
+      throw new ComputerError("invalid_frame", "截图不满足当前模型限制，请调整捕获尺寸");
+    if (
+      !Number.isSafeInteger(capture.width) ||
+      !Number.isSafeInteger(capture.height) ||
+      capture.width <= 0 ||
+      capture.height <= 0 ||
+      !Object.values(capture.layout.bounds).every(Number.isFinite) ||
+      capture.layout.bounds.width <= 0 ||
+      capture.layout.bounds.height <= 0
+    )
+      throw new ComputerError("invalid_frame", "截图尺寸无效");
+  }
+
   private async operate<T>(
     owner: ComputerOwner,
     signal: AbortSignal,
@@ -748,22 +918,17 @@ export class ComputerService {
       );
     if (!this.lease) {
       const lease: Lease = { id: randomUUID(), owner, controller: new AbortController() };
-      lease.timer = setTimeout(
-        () => {
-          void this.release(owner).catch(() => {});
-        },
-        10 * 60 * 1000,
-      );
-      lease.timer.unref();
       this.lease = lease;
       this.publish(lease, { type: "start", id: lease.id });
     }
     const lease = this.lease;
     if (lease.owner !== owner || lease.pending || lease.releasing)
       throw new ComputerError("busy", "桌面正由另一次操作使用");
+    clearTimeout(lease.timer);
     const current = AbortSignal.any([signal, lease.controller.signal, AbortSignal.timeout(30000)]);
     // Install the pending operation before invoking adapter code, including synchronous callbacks.
     const pending = Promise.resolve().then(async () => {
+      await this.settlePreview(lease);
       this.check(lease, current);
       try {
         return await action(lease, current);
@@ -782,7 +947,16 @@ export class ComputerService {
     try {
       return await pending;
     } finally {
-      if (lease.pending === pending) lease.pending = undefined;
+      if (lease.pending === pending) {
+        lease.pending = undefined;
+        // Measured from the last operation, so a long task is never cut off midway.
+        if (this.lease === lease && !lease.releasing) {
+          lease.timer = setTimeout(() => {
+            void this.release(owner).catch(() => {});
+          }, IDLE_RELEASE_MS);
+          lease.timer.unref();
+        }
+      }
     }
   }
 }

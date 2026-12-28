@@ -23,6 +23,17 @@ final class Bridge {
   var application: NSRunningApplication?
   var window: AXUIElement?
   var regionRoot: AXUIElement?
-  var indexed: [AXUIElement] = []
+  var indexed: [Int: AXUIElement] = [:]
+  var indexes = StableIndexes()
+  var observedRootIndex = 0
+  var positions = false
+  /// The observed window was on screen, so its later absence from the screen is meaningful.
+  var targetOnScreen = false
+  var sampledContent: (content: AnyObject, at: TimeInterval)?
+  /// The application's own menu bar is selected instead of a window.
+  var applicationMenu = false
+  var knownWindows = Set<UInt32>()
+  /// Value records whether this helper turned web accessibility on and must turn it off again.
+  var webAccessibility: [pid_t: Bool] = [:]
   var visibleIndexes = Set<Int>()
 }

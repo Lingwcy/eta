@@ -2,7 +2,7 @@ import ApplicationServices
 import Foundation
 
 enum WaitCondition {
-  case presence(text: String, role: String?, gone: Bool)
+  case presence(text: String, role: String?, gone: Bool, contains: Bool = false)
   case field(AXUIElement, name: String, expected: String)
 
   struct Evidence {
@@ -15,6 +15,12 @@ enum WaitCondition {
     }
   }
 
+  /// Enough matches to settle the condition without reading the rest of the tree.
+  func decided(_ matches: Int) -> Bool {
+    guard case .presence(_, _, let gone, let contains) = self else { return matches > 0 }
+    return matches > (gone || contains ? 0 : 1)
+  }
+
   static func completion(last: String, final: String?, closed: Bool, inBudget: Bool) -> String {
     if closed { return "target_closed" }
     if last == "ambiguous" || final == "ambiguous" { return "ambiguous" }
@@ -24,9 +30,10 @@ enum WaitCondition {
 
   func result(_ evidence: Evidence) -> String {
     switch self {
-    case .presence(_, _, let gone):
+    case .presence(_, _, let gone, let contains):
       if gone && evidence.matches > 0 { return "unsatisfied" }
-      if evidence.matches > 1 { return "ambiguous" }
+      // Nested wrappers often repeat a partial text; existence is all that contains asks about.
+      if evidence.matches > 1 { return contains ? "satisfied" : "ambiguous" }
       if evidence.matches == 1 { return "satisfied" }
       if evidence.issue != nil { return "unknown" }
       return gone ? "satisfied" : "unsatisfied"
@@ -38,7 +45,7 @@ enum WaitCondition {
 
   func match(_ read: (String) throws -> ObservationEvidence<String>) rethrows -> ObservationEvidence<Bool> {
     switch self {
-    case .presence(let text, let role, _):
+    case .presence(let text, let role, _, let contains):
       if let role {
         let actual = try read(kAXRoleAttribute)
         if actual.isUnknown { return .unknown }
@@ -47,7 +54,9 @@ enum WaitCondition {
       var unknown = false
       for name in [kAXTitleAttribute, kAXDescriptionAttribute, kAXValueAttribute] {
         let value = try read(name)
-        if value.value == text { return .known(true) }
+        if let value = value.value,
+          contains ? value.range(of: text, options: .caseInsensitive) != nil : value == text
+        { return .known(true) }
         unknown = unknown || value.isUnknown
       }
       return unknown ? .unknown : .known(false)
@@ -112,7 +121,7 @@ enum WaitCondition {
       visited[hash, default: []].append(element)
       count += 1
       evidence.record(try match { try read(element, $0) })
-      if evidence.matches > 1 { return }
+      if decided(evidence.matches) { return }
       guard try tree.prepare(element, count: true) else {
         evidence.issue = tree.budget.exhausted; return
       }
@@ -129,8 +138,8 @@ enum WaitCondition {
       }
       for child in children {
         try walk(child, depth: depth + 1)
-        if evidence.matches > 1 || tree.budget.exhausted != nil || count >= ObservationBudget.nodes {
-          if evidence.matches <= 1 { evidence.issue = tree.budget.exhausted ?? "nodes" }
+        if decided(evidence.matches) || tree.budget.exhausted != nil || count >= ObservationBudget.nodes {
+          if !decided(evidence.matches) { evidence.issue = tree.budget.exhausted ?? "nodes" }
           return
         }
       }

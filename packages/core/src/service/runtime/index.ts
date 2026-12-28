@@ -453,6 +453,7 @@ export class RuntimeRegistryService extends Context.Service<
             computer = await createComputerRuntime({
               harness,
               service: capability.service,
+              approvals: !validatedSsh,
               allowed: async () => {
                 const settings = await Effect.runPromise(preferences.read);
                 return (
