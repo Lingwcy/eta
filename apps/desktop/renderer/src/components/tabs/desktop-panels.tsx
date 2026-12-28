@@ -132,7 +132,7 @@ export function DesktopPanels({ shell }: { shell: DesktopShell }) {
 
 function ConversationWorkspace({ shell }: { shell: DesktopShell }) {
   const { desktop, navigation, collapsed, version, savePreview } = shell;
-  const { tabs, state, runningThreadIds } = navigation;
+  const { tabs, state, runningThreadIds, threadActivities } = navigation;
   const active = tabs.activeTab;
   const conversation = active.kind === "conversation" ? active : undefined;
   return (
@@ -149,6 +149,7 @@ function ConversationWorkspace({ shell }: { shell: DesktopShell }) {
             onScheduleSaved={(id) => void shell.scheduleSaved(id)}
             library={desktop.library}
             runningThreadIds={runningThreadIds}
+            threadActivities={threadActivities}
             visits={navigation.visits}
             previews={shell.threadPreviews}
             workspaceId={conversation?.workspaceId ?? null}

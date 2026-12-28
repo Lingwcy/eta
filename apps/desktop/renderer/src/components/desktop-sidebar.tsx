@@ -2,6 +2,7 @@ import { threadTitle } from "@/i18n/thread-title";
 import { useTranslation } from "react-i18next";
 import { t } from "@/i18n";
 import type { ThreadVisit } from "@/agent/thread-recents";
+import type { ThreadActivityDetail } from "@/agent/thread-activity";
 import { RecentThreads } from "./sidebar/recent-threads";
 import type { SchedulesController } from "@/agent/use-schedules";
 import { ScheduleSidebar } from "./schedules/schedule-sidebar";
@@ -33,6 +34,7 @@ interface Props {
   onScheduleSaved(this: void, id: string): void;
   library: DesktopLibrary | null;
   runningThreadIds: ReadonlySet<string>;
+  threadActivities?: ReadonlyMap<string, ThreadActivityDetail>;
   visits?: readonly ThreadVisit[];
   previews?: ReadonlyMap<string, string>;
   workspaceId: string | null;
@@ -270,6 +272,7 @@ export function DesktopSidebar(props: Props) {
                     archived={false}
                     selected={props.threadId}
                     running={props.runningThreadIds}
+                    threadActivities={props.threadActivities}
                     scheduled={scheduledThreadIds}
                     worktrees={worktreeThreadIds}
                     onSelect={props.onSelect}
@@ -305,6 +308,7 @@ export function DesktopSidebar(props: Props) {
                               workspaceId={props.workspaceId}
                               threadId={props.threadId}
                               runningThreadIds={props.runningThreadIds}
+                              threadActivities={props.threadActivities}
                               scheduledThreadIds={scheduledThreadIds}
                               worktreeThreadIds={worktreeThreadIds}
                               archived={false}
@@ -331,6 +335,7 @@ export function DesktopSidebar(props: Props) {
                               <SlidingLabel text={threadTitle(thread)} />
                               <ThreadItemStatus
                                 running={props.runningThreadIds.has(thread.id)}
+                                activity={props.threadActivities?.get(thread.id)}
                                 scheduled={scheduledThreadIds.has(thread.id)}
                                 worktree={worktreeThreadIds.has(thread.id)}
                               />
@@ -360,6 +365,7 @@ export function DesktopSidebar(props: Props) {
         busy={props.busy}
         canCreate={!!props.library}
         runningThreadIds={props.runningThreadIds}
+        threadActivities={props.threadActivities}
         scheduledThreadIds={scheduledThreadIds}
         onSelect={props.onSelect}
         onNew={() => props.onNew()}

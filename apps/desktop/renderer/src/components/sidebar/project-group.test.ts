@@ -101,3 +101,44 @@ test("the row action starts a chat in that project without toggling it", async (
   expect(onNew).toHaveBeenCalledExactlyOnceWith("root");
   expect(row("/repo/root")!.getAttribute("aria-expanded")).toBe("false");
 });
+
+test("running threads in projects and worktrees display their live activity badge", async () => {
+  const idle = new Set<string>();
+  const runningThreadIds = new Set(["main-chat", "branch-chat"]);
+  const threadActivities = new Map([
+    ["main-chat", { badge: "python" as const, summary: "python3 train.py" }],
+    ["branch-chat", { badge: "git" as const, summary: "git diff" }],
+  ]);
+  await act(async () =>
+    root.render(
+      createElement(ProjectGroup, {
+        name: "Repo",
+        workspace: workspace("root", "project-root" as Workspace["kind"]),
+        threads: [thread("main-chat")],
+        running: true,
+        worktrees: [
+          {
+            name: "feature",
+            workspace: workspace("feature", "worktree"),
+            threads: [thread("branch-chat")],
+            running: true,
+          },
+        ],
+        workspaceId: null,
+        threadId: "branch-chat",
+        runningThreadIds,
+        threadActivities,
+        scheduledThreadIds: idle,
+        worktreeThreadIds: idle,
+        archived: false,
+        onSelect: () => {},
+      }),
+    ),
+  );
+  expect(
+    row("main-chat")?.querySelector("[data-activity-badge]")?.getAttribute("data-activity-badge"),
+  ).toBe("python");
+  expect(
+    row("branch-chat")?.querySelector("[data-activity-badge]")?.getAttribute("data-activity-badge"),
+  ).toBe("git");
+});
