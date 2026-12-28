@@ -1,0 +1,10 @@
+<!doctype html>
+<meta charset="utf-8" />
+<title>Eta Web Benchmark</title>
+<label>Project <input id="project" value="Initial project" /></label>
+<button id="save">Web Save</button>
+<script>
+  document.querySelector("#save").addEventListener("click", () => {
+    window.record({ saved: document.querySelector("#project").value });
+  });
+</script>

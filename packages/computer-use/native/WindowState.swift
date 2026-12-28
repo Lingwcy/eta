@@ -82,6 +82,8 @@ extension Bridge {
           throw BridgeError(error.message, reason: error.reason)
         }
         guard let command else { throw BridgeError("未找到状态操作") }
+        let release = presentPress(element, window)
+        defer { release() }
         let result: AXError
         switch command {
         case .action(let action):

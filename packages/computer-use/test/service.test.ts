@@ -1,7 +1,8 @@
-import { expect, test } from "vite-plus/test";
+import { expect, test, vi } from "vite-plus/test";
 import { ComputerService } from "../src/service.ts";
 import { ComputerError } from "../src/protocol.ts";
 import type {
+  ComputerAccessibility,
   ComputerAdapter,
   ComputerCapture,
   ComputerInput,
@@ -67,7 +68,7 @@ test("an invalid select preserves the latest frame and a valid select delivers o
   }
   const result = await f.service.input(f.owner, first.frame.id, select, f.signal);
   expect(result).toMatchObject({ applied: "yes", verification: { status: "satisfied" } });
-  expect(result.frame.id).not.toBe(first.frame.id);
+  expect(result.frame!.id).not.toBe(first.frame.id);
   expect(f.inputs).toEqual([select]);
   await f.service.release(f.owner);
 });
@@ -194,7 +195,7 @@ test("conditional wait returns a new AX frame on timeout without issuing input o
   expect(result.wait).toMatchObject({ status: "timeout", final: "unsatisfied" });
   expect(result.frame?.id).not.toBe(first.frame.id);
   expect(result.accessibility).toContain("AXButton");
-  expect(captures).toEqual(["preview"]);
+  expect(captures).toEqual([]);
   expect(observed).toEqual(["original"]);
   expect(f.inputs).toEqual([]);
   await expect(
@@ -341,11 +342,12 @@ test("region frames retain scope after input, invalidate old indexes and report 
     fallbackToWindow: true,
   });
   expect(next).toMatchObject({ applied: "yes", verification: { status: "unverified" } });
-  expect(next.accessibility).not.toBe(text);
+  expect(next.accessibilityUpdate?.text).not.toBe(text);
+  expect(next.accessibility).toBe(text);
   fallback = true;
   const recovered = await f.service.input(
     f.owner,
-    next.frame.id,
+    next.frame!.id,
     {
       action: "click",
       elementIndex: 2,
@@ -457,7 +459,7 @@ test("maps delivered Retina pixels, returns a new observation and rejects reuse 
   expect(f.inputs).toEqual([
     { action: "click", point: { x: 620, y: 450 }, button: "left", count: 1 },
   ]);
-  expect(next.frame.id).not.toBe(first.frame.id);
+  expect(next.frame!.id).not.toBe(first.frame.id);
   await expect(
     f.service.input(f.owner, first.frame.id, { action: "type", text: "stale" }, f.signal),
   ).rejects.toMatchObject({ code: "stale_frame" });
@@ -674,7 +676,7 @@ test("composite typing maps its point and captures only the final settled observ
     { action: "type", point: { x: 620, y: 450 }, text: "你好", overwrite: true, enter: true },
   ]);
   expect(modes).toEqual([false, true]);
-  expect(result.frame.observation).toBe("stable");
+  expect(result.frame!.observation).toBe("stable");
 });
 
 test("invalid keys are a definite non-operation and preserve the current frame", async () => {
@@ -1316,7 +1318,7 @@ test("redundant application hints match admitted aliases, cannot retarget a fram
     );
     await f.service.input(
       f.owner,
-      second.frame.id,
+      second.frame!.id,
       { action: "click", elementIndex: 0, button: "left", count: 1 },
       f.signal,
       undefined,
@@ -1413,4 +1415,173 @@ test("menu-bar screenshots stay on the selected icon and pressing it observes th
   } finally {
     await f.service.release(f.owner);
   }
+});
+
+function axFixture(states: (() => Partial<ComputerAccessibility>)[]) {
+  const f = fixture();
+  let index = 0;
+  const targets: ComputerTarget[] = [];
+  f.adapter.accessibility = {
+    observe: async (target) => {
+      targets.push(target);
+      const next = states[Math.min(index++, states.length - 1)]!();
+      return { id: `ax-${index}`, app: "test", windowTitle: "window", text: "", ...next };
+    },
+    input: async (_state, input) => {
+      f.inputs.push(input);
+    },
+    list: async () => ({
+      app: "test",
+      windows: [{ windowId: 7, title: "Main", focused: true, minimized: false }],
+    }),
+    reset: async () => {},
+  };
+  return { ...f, targets };
+}
+
+test("closing the target with an input is an outcome that names the remaining windows", async () => {
+  const f = axFixture([
+    () => ({ text: "[3] AXButton" }),
+    () => {
+      throw new ComputerError("target_closed", "closed");
+    },
+  ]);
+  const first = await f.service.observe(f.owner, { app: "test" }, f.signal);
+  const click = { action: "click", elementIndex: 3, button: "left", count: 1 } as const;
+  const result = await f.service.input(f.owner, first.frame.id, click, f.signal);
+  expect(result).toEqual({
+    applied: "yes",
+    verification: { status: "unverified" },
+    targetClosed: true,
+    app: "test",
+    windows: [{ windowId: 7, title: "Main", focused: true, minimized: false }],
+  });
+  await expect(f.service.input(f.owner, first.frame.id, click, f.signal)).rejects.toMatchObject({
+    code: "stale_frame",
+    applied: "no",
+  });
+  expect(f.inputs).toHaveLength(1);
+  await f.service.release(f.owner);
+});
+
+test("results keep the full tree and name the frame their update is relative to", async () => {
+  const rows = Array.from({ length: 30 }, (_, i) => `[${i}] AXButton row-${i}`);
+  const f = axFixture([
+    () => ({ text: rows.join("\n") }),
+    () => ({ text: [rows[0], "[900] AXButton inserted", ...rows.slice(1)].join("\n") }),
+  ]);
+  const first = await f.service.observe(f.owner, { app: "test" }, f.signal);
+  expect(first).not.toHaveProperty("accessibilityUpdate");
+  const next = await f.service.input(
+    f.owner,
+    first.frame.id,
+    { action: "key", keys: ["cmd", ","], repeat: 2 },
+    f.signal,
+  );
+  expect(f.inputs).toEqual([{ action: "key", keys: ["cmd", ","], repeat: 2 }]);
+  expect(next.accessibility).toContain("row-29");
+  expect(next.accessibilityUpdate?.since).toBe(first.frame.id);
+  expect(next.accessibilityUpdate?.text).toContain("(after [0])\n[900] AXButton inserted");
+  expect(next.accessibilityUpdate?.text).not.toContain("row-29");
+  await f.service.release(f.owner);
+});
+
+test("a repeated key is rejected with the frame intact instead of being dropped", async () => {
+  const f = axFixture([() => ({ text: "[0] AXTable" })]);
+  const first = await f.service.observe(f.owner, { app: "test" }, f.signal);
+  for (const input of [
+    { action: "key", keys: ["down", "ArrowDown"] },
+    { action: "key", keys: ["down"], repeat: 0 },
+    { action: "hover" },
+  ] as const)
+    await expect(
+      f.service.input(
+        f.owner,
+        first.frame.id,
+        structuredClone(input) as ComputerInput as never,
+        f.signal,
+      ),
+    ).rejects.toMatchObject({ code: "invalid_input", applied: "no" });
+  const click = { action: "click", elementIndex: 0, button: "left", count: 1 } as const;
+  await f.service.input(
+    f.owner,
+    first.frame.id,
+    { ...click, modifiers: ["command", "cmd"] as never },
+    f.signal,
+  );
+  expect(f.inputs).toEqual([{ ...click, modifiers: ["cmd"] }]);
+  await f.service.release(f.owner);
+});
+
+test("zoom maps image pixels to the desktop and leaves the frame usable", async () => {
+  const f = axFixture([() => ({ text: "[0] AXWindow", windowId: 1 })]);
+  const limits: unknown[] = [];
+  const capture = f.adapter.capture.bind(f.adapter);
+  f.adapter.capture = async (signal, value, ...rest) => {
+    limits.push(value);
+    return capture(signal, value, ...rest);
+  };
+  const shot = await f.service.observe(f.owner, { app: "test" }, f.signal, undefined, true);
+  await expect(
+    f.service.zoom(f.owner, shot.frame.id, { x: 2800, y: 0, width: 200, height: 10 }, f.signal),
+  ).rejects.toMatchObject({ code: "invalid_input", applied: "no" });
+  // The fixture image is 2880x1800 for a 1440x900 window at x=-100.
+  await f.service.zoom(
+    f.owner,
+    shot.frame.id,
+    { x: 200, y: 100, width: 400, height: 200 },
+    f.signal,
+  );
+  expect(limits.at(-1)).toMatchObject({
+    includeCursor: false,
+    region: { x: 0, y: 50, width: 200, height: 100 },
+  });
+  await f.service.input(
+    f.owner,
+    shot.frame.id,
+    { action: "click", point: { x: 200, y: 100 }, button: "left", count: 1 },
+    f.signal,
+  );
+  expect(f.inputs).toMatchObject([{ point: { x: 0, y: 50 } }]);
+  await f.service.release(f.owner);
+});
+
+test("control is released after idling, not at a fixed age", async () => {
+  vi.useFakeTimers();
+  try {
+    const f = axFixture([() => ({ text: "[0] AXWindow" })]);
+    const other = { active: () => true };
+    const minutes = (value: number) => vi.advanceTimersByTimeAsync(value * 60_000);
+    await f.service.observe(f.owner, { app: "test" }, f.signal);
+    await minutes(9);
+    await f.service.observe(f.owner, { app: "test" }, f.signal);
+    await minutes(9);
+    await expect(f.service.observe(other, { app: "test" }, f.signal)).rejects.toMatchObject({
+      code: "busy",
+    });
+    await minutes(2);
+    await f.service.observe(other, { app: "test" }, f.signal);
+    await f.service.release(other);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+test("a window that closes during delivery is reported without claiming the input was confirmed", async () => {
+  const f = axFixture([() => ({ text: "[0] AXSheet" })]);
+  let applied: "no" | "unknown" = "no";
+  f.adapter.accessibility!.input = async () => {
+    throw new ComputerError("target_closed", "closed", applied);
+  };
+  const press = { action: "key", keys: ["return"] } as const;
+  const first = await f.service.observe(f.owner, { app: "test" }, f.signal);
+  await expect(
+    f.service.input(f.owner, first.frame.id, structuredClone(press) as never, f.signal),
+  ).rejects.toMatchObject({ code: "target_closed", applied: "no" });
+  applied = "unknown";
+  const second = await f.service.observe(f.owner, { app: "test" }, f.signal);
+  await expect(
+    f.service.input(f.owner, second.frame.id, structuredClone(press) as never, f.signal),
+  ).resolves.toMatchObject({ targetClosed: true, applied: "unknown", windows: [{ windowId: 7 }] });
+  await f.service.release(f.owner);
 });

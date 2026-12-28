@@ -144,7 +144,7 @@ test.each(["standard", "codemode"] as const)(
           expect(prompt.includes("<computer-use>")).toBe(patch.computerUse && !patch.blockImages);
           if (patch.computerUse && !patch.blockImages) {
             expect(prompt).toContain("tools.computer({action:'observe'");
-            expect(prompt).toContain("Every input already returns an updated accessibility tree");
+            expect(prompt).toContain("accessibility is always the full tree");
           }
           if (agentMode === "codemode")
             expect(getCurrentTools(request.messages).map((tool) => tool.name)).toEqual([
@@ -679,7 +679,7 @@ test.each(["standard", "codemode"] as const)(
       },
     ]);
     await f.run();
-    expect(targets).toEqual([{ app: "magpie", surface: "menu_bar" }]);
+    expect(targets).toMatchObject([{ app: "magpie", surface: "menu_bar" }]);
   },
   30000,
 );
@@ -1828,6 +1828,90 @@ test.each(["standard", "codemode"] as const)(
     expect(inputs).toEqual([{ action: "set_value", elementIndex: 0, text: "Done" }]);
   },
   30000,
+);
+
+test.each(["standard", "codemode"] as const)(
+  "%s asks the user once per task before selecting a restricted application",
+  async (mode) => {
+    const targets: ComputerTarget[] = [];
+    let reads = 0;
+    const service = new ComputerService({
+      layout: async () => {
+        throw Error("unused");
+      },
+      capture: async () => {
+        throw Error("unused");
+      },
+      input: async () => {},
+      releaseInputs: async () => {},
+      accessibility: {
+        observe: async (target) => {
+          targets.push(target);
+          return {
+            id: String(++reads),
+            app: target.app,
+            windowTitle: "shell",
+            text: "[0] AXWindow",
+          };
+        },
+        input: async () => {},
+        reset: async () => {},
+      },
+    });
+    const f = await fixture({ agentMode: mode, approvalReviewer: { mode: "auto" } }, undefined, {
+      computer: { service, enabled: () => true },
+    });
+    const observe = (app: string) => {
+      const args = { action: "observe", app };
+      return mode === "codemode"
+        ? script(`text(await tools.computer(${JSON.stringify(args)}));`)
+        : fauxAssistantMessage(fauxToolCall("computer", args), { stopReason: "toolUse" });
+    };
+    const pending = async () => (await f.core.openThread(f.thread.id)).snapshot.approvals ?? [];
+    const decide = async (approved: boolean) => {
+      await expect.poll(async () => (await pending()).length, { timeout: 10000 }).toBe(1);
+      const request = (await pending())[0]!;
+      // Automatic review may never grant reach outside the sandbox.
+      expect(request).toMatchObject({
+        tool: "computer",
+        review: { status: "skipped", skippedReason: "requires-user" },
+      });
+      await f.core.decideApproval(f.thread.id, request.id, approved);
+    };
+
+    f.provider.setResponses([
+      observe("com.apple.Terminal"),
+      observe("COM.apple.terminal"),
+      observe("TextEdit"),
+      fauxAssistantMessage("Done"),
+    ]);
+    const first = f.run();
+    try {
+      await expect.poll(async () => (await pending()).length, { timeout: 10000 }).toBe(1);
+      expect(targets).toEqual([]);
+    } finally {
+      await decide(true);
+    }
+    await first;
+    expect(targets.map((target) => target.app)).toEqual([
+      "com.apple.Terminal",
+      "COM.apple.terminal",
+      "TextEdit",
+    ]);
+    // The native helper receives every other restricted application, and all of them once an
+    // unrelated name is used.
+    expect(targets[0]!.restrictedApps).not.toContain("com.apple.Terminal");
+    expect(targets[0]!.restrictedApps).toContain("com.apple.keychainaccess");
+    expect(targets[2]!.restrictedApps).toContain("com.apple.Terminal");
+
+    // Approval belongs to one task; a refusal in the next never reaches the desktop.
+    f.provider.setResponses([observe("com.apple.Terminal"), fauxAssistantMessage("Refused")]);
+    const second = f.run();
+    await decide(false);
+    await second;
+    expect(targets).toHaveLength(3);
+  },
+  45000,
 );
 
 test.each(["filtered", "silent", "recovered", "throw"] as const)(

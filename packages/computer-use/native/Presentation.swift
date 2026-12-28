@@ -4,6 +4,19 @@ import Darwin
 import Foundation
 
 extension Bridge {
+  /// Accessibility actions send no mouse events, so the pointer has to be told about them.
+  /// Returns its release, which still works after the action removed the control or window.
+  func presentPress(_ element: AXUIElement, _ window: AXUIElement) -> () -> Void {
+    guard presentation, let pid = application?.processIdentifier, let r = try? rect(element),
+      let bounds = try? rect(window)
+    else { return {} }
+    let point = CGPoint(x: r.midX, y: r.midY)
+    let id = windowID
+    presentPointer(point, bounds, pid, id, "move")
+    presentPointer(point, bounds, pid, id, "down")
+    return { self.presentPointer(point, bounds, pid, id, "up") }
+  }
+
   func presentPointer(
     _ point: CGPoint, _ bounds: CGRect, _ pid: pid_t, _ id: UInt32, _ phase: String
   ) {

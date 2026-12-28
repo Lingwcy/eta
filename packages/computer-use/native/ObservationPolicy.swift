@@ -35,6 +35,7 @@ struct ObservationBudget {
   static let textBytes = 48_000
   static let responseBytes = 256_000
   static let reads = 16_000
+  static let readTimeout: Float = 0.4
   let deadline: TimeInterval
   let now: () -> TimeInterval
   var readCount = 0
@@ -59,7 +60,7 @@ struct ObservationBudget {
     readCount += 1
     // Counting children must leave time for the values. A slow count never gets
     // the entire remaining observation deadline.
-    return Float(min(count ? 0.025 : 0.4, available / (count ? 2 : 1)))
+    return Float(min(count ? 0.025 : Double(Self.readTimeout), available / (count ? 2 : 1)))
   }
 
   static func transparent(

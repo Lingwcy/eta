@@ -1,9 +1,18 @@
-import { BrowserWindow, ipcMain, screen } from "electron";
+import { BrowserWindow, ipcMain, screen, systemPreferences } from "electron";
 import { join } from "node:path";
 import type { ComputerActivity, ComputerPointer } from "@eta/computer-use/presentation";
 import type { ComputerImage, DisplayLayout } from "@eta/computer-use/protocol";
 import { t } from "../i18n.ts";
-import { computerOverlayDocument } from "./overlay-document.ts";
+import {
+  computerOverlayDocument,
+  POINTER_GLIDE_MS,
+  POINTER_INSET,
+  POINTER_REST_MS,
+} from "./overlay-document.ts";
+
+const PREVIEW = { width: 360, height: 244, margin: 20 };
+/** A drag lasts at most ten seconds; this only bounds a release that never arrives. */
+const POINTER_HELD_MS = 12_000;
 
 export type ComputerOverlayState = {
   id: string;
@@ -25,6 +34,8 @@ export function createComputerOverlay(directory: string, stop: (id: string) => P
   let cursor: BrowserWindow | undefined;
   let pointerVisible = false;
   let pointerTimer: ReturnType<typeof setTimeout> | undefined;
+  let pointerHeld = false;
+  let glide: { x: number; y: number; timer?: ReturnType<typeof setInterval> } | undefined;
   let registered = false;
   const owns = (window: BrowserWindow, id: string) =>
     state?.id === id && (window === preview || window === cursor) && !window.isDestroyed();
@@ -35,8 +46,47 @@ export function createComputerOverlay(directory: string, stop: (id: string) => P
         image: image ? state.image : undefined,
       });
   };
+  const hidePointer = () => {
+    pointerVisible = false;
+    pointerHeld = false;
+    clearInterval(glide?.timer);
+    glide = undefined;
+    if (cursor && !cursor.isDestroyed()) cursor.hide();
+  };
+  /** Travel to a new target instead of jumping, but follow a held drag exactly. */
+  const movePointer = (window: BrowserWindow, x: number, y: number, direct: boolean) => {
+    if (glide?.x === x && glide.y === y) return;
+    const from = glide && window.getBounds();
+    clearInterval(glide?.timer);
+    glide = { x, y };
+    if (
+      !from ||
+      direct ||
+      Math.hypot(x - from.x, y - from.y) < 8 ||
+      systemPreferences.getAnimationSettings().prefersReducedMotion
+    ) {
+      window.setPosition(x, y, false);
+      return;
+    }
+    const started = performance.now();
+    const timer = setInterval(() => {
+      const progress = Math.min(1, (performance.now() - started) / POINTER_GLIDE_MS);
+      const eased = 1 - (1 - progress) ** 3;
+      if (progress === 1 || window.isDestroyed()) clearInterval(timer);
+      if (!window.isDestroyed())
+        window.setPosition(
+          Math.round(from.x + (x - from.x) * eased),
+          Math.round(from.y + (y - from.y) * eased),
+          false,
+        );
+    }, 16);
+    glide.timer = timer;
+  };
   const clear = () => {
     state = undefined;
+    clearInterval(glide?.timer);
+    glide = undefined;
+    pointerHeld = false;
     pointerVisible = false;
     clearTimeout(pointerTimer);
     const windows = [preview, cursor];
@@ -75,8 +125,7 @@ export function createComputerOverlay(directory: string, stop: (id: string) => P
       stopOwned(id);
   }
   function displayChanged() {
-    pointerVisible = false;
-    cursor?.hide();
+    hidePointer();
     if (preview && !preview.isDestroyed()) {
       const b = preview.getBounds(),
         area = screen.getDisplayMatching(b).workArea;
@@ -90,14 +139,20 @@ export function createComputerOverlay(directory: string, stop: (id: string) => P
   function create(kind: "preview" | "pointer", id: string) {
     const area = screen.getPrimaryDisplay().workArea;
     const window = new BrowserWindow({
-      width: kind === "preview" ? 384 : 72,
-      height: kind === "preview" ? 264 : 72,
       ...(kind === "preview"
-        ? { x: area.x + area.width - 400, y: area.y + area.height - 280 }
-        : {}),
+        ? {
+            width: PREVIEW.width,
+            height: PREVIEW.height,
+            x: area.x + area.width - PREVIEW.width - PREVIEW.margin,
+            y: area.y + area.height - PREVIEW.height - PREVIEW.margin,
+            // The window never becomes key, so the material must not follow window activity.
+            vibrancy: "fullscreen-ui" as const,
+            visualEffectState: "active" as const,
+            hasShadow: true,
+          }
+        : { width: 72, height: 72, transparent: true, hasShadow: false }),
       show: false,
       frame: false,
-      transparent: true,
       backgroundColor: "#00000000",
       focusable: false,
       alwaysOnTop: true,
@@ -105,7 +160,6 @@ export function createComputerOverlay(directory: string, stop: (id: string) => P
       resizable: false,
       minimizable: false,
       maximizable: false,
-      hasShadow: false,
       type: "panel",
       title: "Eta Computer use",
       webPreferences: {
@@ -183,10 +237,7 @@ export function createComputerOverlay(directory: string, stop: (id: string) => P
             ? { image: undefined, imageVersion: state.imageVersion + 1, pointer: undefined }
             : {}),
         };
-        if (changed) {
-          pointerVisible = false;
-          cursor?.hide();
-        }
+        if (changed) hidePointer();
       } else if (event.type === "frame") {
         state = { ...state, image: event.image, imageVersion: state.imageVersion + 1 };
       } else if (event.type === "unavailable") {
@@ -202,23 +253,26 @@ export function createComputerOverlay(directory: string, stop: (id: string) => P
         clearTimeout(pointerTimer);
         if (pointerVisible) {
           cursor ??= create("pointer", state.id);
-          cursor.setPosition(
-            Math.round(event.pointer.point.x - 21),
-            Math.round(event.pointer.point.y - 20),
-            false,
+          const { phase, point } = event.pointer;
+          movePointer(
+            cursor,
+            Math.round(point.x) - POINTER_INSET,
+            Math.round(point.y) - POINTER_INSET,
+            pointerHeld && phase === "move",
           );
+          pointerHeld = phase === "down" || (pointerHeld && phase === "move");
           send(cursor);
           // First load shows only after the renderer is ready; later updates never activate it.
           if (!cursor.webContents.isLoading()) cursor.showInactive();
           const admitted = state.id,
             window = cursor;
-          pointerTimer = setTimeout(() => {
-            if (owns(window, admitted)) {
-              pointerVisible = false;
-              window.hide();
-            }
-          }, 900);
-        } else cursor?.hide();
+          pointerTimer = setTimeout(
+            () => {
+              if (owns(window, admitted)) hidePointer();
+            },
+            pointerHeld ? POINTER_HELD_MS : POINTER_REST_MS,
+          );
+        } else hidePointer();
       }
       send(preview, event.type !== "pointer");
     } catch (error) {

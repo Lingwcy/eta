@@ -22,6 +22,8 @@ enum TargetSelection {
         || app.name.compare(name, options: .caseInsensitive) == .orderedSame
     }
     if !exact.isEmpty { return exact }
+    // A listing reports PIDs, so accept one without its prefix once no app has that name.
+    if let pid = Int32(name), pid > 0 { return applications.indices.filter { applications[$0].pid == pid } }
     // Resolve the same installed bundle as open before accepting a substring such
     // as SJMCL for MCL. A localized process name need not match its .app filename.
     if let path = installedPath() {
@@ -41,6 +43,28 @@ enum TargetSelection {
     if !exact.isEmpty { return exact }
     let regular = applications.indices.filter { applications[$0].regular }
     return matching(name, in: regular.map { applications[$0].name }).map { regular[$0] }
+  }
+
+  struct NativeSurface {
+    let pid: Int32
+    let layer: Int
+    let size: CGSize
+  }
+  /// Helper processes are numerous; only those owning a normal window are worth asking over AX.
+  static func windowOwners(_ surfaces: [NativeSurface]) -> Set<Int32> {
+    Set(surfaces.filter { $0.layer == 0 && $0.size.width >= 100 && $0.size.height >= 100 }.map(\.pid))
+  }
+
+  struct OwnedWindow: Equatable {
+    let app: String
+    let id: Int
+    let title: String
+  }
+  /// A launcher can keep the app's name while an engine process draws its window. The title only
+  /// supports a suggestion; it never retargets an observation.
+  static func namesake(_ name: String, in windows: [OwnedWindow]) -> [OwnedWindow] {
+    guard !name.isEmpty else { return [] }
+    return windows.filter { $0.title.compare(name, options: .caseInsensitive) == .orderedSame }
   }
 
   // App decorations (for example Chrome's Incognito suffix) are often omitted by a user.

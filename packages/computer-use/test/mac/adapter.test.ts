@@ -26,6 +26,7 @@ function fixture() {
   const host: MacComputerHost = {
     permissions: () => ({ screen: true, accessibility: true }),
     accessibility: {
+      list: async () => ({ applications: [] }),
       openApplication: async (name) => {
         events.push(["open", name]);
         return { app: "pid:123" };

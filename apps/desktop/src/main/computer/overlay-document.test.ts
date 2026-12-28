@@ -6,7 +6,7 @@ import type { ComputerOverlayState } from "./overlay.ts";
 test("the floating view preserves its image during pointer updates, maps letterboxed negative desktop coordinates and stops its own admission", () => {
   let receive!: (state: ComputerOverlayState) => void;
   const stopped: string[] = [];
-  vi.useFakeTimers();
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "performance"] });
   const html = computerOverlayDocument("preview");
   document.documentElement.innerHTML = html;
   Object.defineProperty(window, "etaComputerOverlay", {
@@ -54,10 +54,40 @@ test("the floating view preserves its image during pointer updates, maps letterb
     const source = image.getAttribute("src");
     receive({ ...state, image: undefined, pointerSequence: 2 });
     expect(image.getAttribute("src")).toBe(source);
-    expect(document.querySelector<HTMLElement>("#agent")!.style.left).toBe("75px");
-    expect(document.querySelector<HTMLElement>("#agent")!.style.top).toBe("10.5px");
+    const agent = document.querySelector<HTMLElement>("#agent")!;
+    expect(agent.style.transform).toBe("translate(75px,10.5px)");
     expect(document.querySelector("#title")!.textContent).toBe(state.title);
     expect(document.querySelectorAll("#title img")).toHaveLength(0);
+    let sequence = 2;
+    const act = (phase: "move" | "down" | "up") =>
+      receive({
+        ...state,
+        image: undefined,
+        pointer: { ...state.pointer!, phase },
+        pointerSequence: ++sequence,
+      });
+    vi.advanceTimersByTime(1000);
+    expect(agent.dataset.cursor).toBe("arrow");
+    act("move");
+    expect(agent.dataset.cursor).toBe("arrow");
+    // A native click completes within milliseconds and must still be visible.
+    act("down");
+    act("up");
+    expect(agent.dataset.cursor).toBe("press");
+    vi.advanceTimersByTime(200);
+    expect(agent.dataset.cursor).toBe("arrow");
+    act("down");
+    act("move");
+    expect(agent.dataset.cursor).toBe("grab");
+    vi.advanceTimersByTime(5000);
+    expect(agent.dataset.cursor).toBe("grab");
+    act("up");
+    vi.advanceTimersByTime(200);
+    expect(agent.dataset.cursor).toBe("arrow");
+    // A new target discards a press whose release never arrived.
+    act("down");
+    receive({ ...state, image: undefined, pointer: undefined, pointerSequence: sequence });
+    expect(agent.dataset.cursor).toBe("arrow");
     document.querySelector<HTMLButtonElement>("#stop")!.click();
     expect(stopped).toEqual(["owner"]);
   } finally {

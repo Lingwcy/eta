@@ -22,6 +22,7 @@ if CommandLine.arguments.contains("--self-test") {
 let bridge = Bridge()
 defer {
   bridge.releaseFocus()
+  bridge.restoreWebAccessibility()
   if bridge.cleanupFailed { exit(2) }
 }
 while terminating == 0, let line = readLine() {
@@ -35,6 +36,7 @@ while terminating == 0, let line = readLine() {
       let result: [String: Any]
       switch args["operation"] as? String {
       case "open": result = try bridge.openApplication(args)
+      case "list": result = try bridge.list(args)
       case "observe": result = try bridge.observe(args)
       case "wait_until": result = try bridge.waitUntil(args)
       default: result = try bridge.input(args)

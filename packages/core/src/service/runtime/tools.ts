@@ -16,7 +16,7 @@ import type { createSubagentsExtension } from "../../agent/extension/subagent/in
 import type { CoreEnvironment } from "../environment.ts";
 import { createSkillsExtension, SkillsDoc } from "../skills/extension.ts";
 import { InputsDoc, RecoveryDoc } from "../runs/inputs.ts";
-import { boundComputerImages } from "../../computer/images.ts";
+import { boundComputerImages, boundComputerTrees } from "../../computer/images.ts";
 
 /**
  * Wrap `@eta/agent/tool-search` so Standard Mode never discovers or lifts `codemode`
@@ -209,7 +209,7 @@ export function createRuntimeTools({
         beforeRequest: async ({ messages }) => ({
           messages: (await readSettings()).blockImages
             ? omitImages(messages)
-            : boundComputerImages(messages),
+            : boundComputerImages(boundComputerTrees(messages)),
         }),
       }),
     ],

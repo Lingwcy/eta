@@ -12,10 +12,11 @@ extension Bridge {
     guard ["full", "compact", "overview"].contains(projection) else {
       throw BridgeError("Invalid observation projection")
     }
-    let tree = ObservationTree(projection: projection) {
+    let tree = ObservationTree(projection: projection, indexes: indexes) {
       try checkCancellation()
       try self.assertOwnership()
     }
+    let wantsPositions = args["positions"] as? Bool == true
     tree.budget = budget
     let previousHandles = indexed
     let previousID = args["previousId"] as? String
@@ -23,14 +24,14 @@ extension Bridge {
     let pinnedWindowID = windowID
     let requestedRoot = args["rootIndex"] as? Int
     if args["rootIndex"] != nil
-      && (requestedRoot == nil || menuBarTarget != nil || args["surface"] != nil
+      && (requestedRoot == nil || menuBarTarget != nil || applicationMenu || args["surface"] != nil
         || previousID != observedSnapshot || (snapshot.isEmpty && !allowRootFallback)
         || !visibleIndexes.contains(requestedRoot!))
     {
       throw BridgeError("区域编号需要最新观察；请重新 observe", reason: "stale_frame")
     }
     presentation = args["presentation"] as? Bool == true
-    if let issue = DesktopSession.issue { throw BridgeError(issue) }
+    if let issue = DesktopSession.issue { throw BridgeError(issue, reason: "session_unavailable") }
     // Looking at the target or interacting with it does not revoke the task. Retire
     // protection for the previous foreground before admitting a fresh observation.
     if events.ownership.interrupted
@@ -38,7 +39,7 @@ extension Bridge {
     {
       if requestedRoot != nil || inspect != nil {
         snapshot = ""
-        indexed = []
+        indexed = [:]
         visibleIndexes = []
         throw BridgeError("区域观察已失效；请重新观察原窗口", reason: "stale_frame")
       }
@@ -48,56 +49,25 @@ extension Bridge {
     }
     try assertOwnership()
     snapshot = ""
-    indexed = []
+    indexed = [:]
     visibleIndexes = []
     guard AXIsProcessTrusted() else { throw BridgeError("请在 macOS 辅助功能中允许 Eta（包括其辅助程序），然后重试") }
-    guard let name = args["app"] as? String, !name.isEmpty else {
-      throw BridgeError("observe requires app")
-    }
-    let running: [NSRunningApplication]
-    if name.hasPrefix("pid:") {
-      guard let pid = Int32(name.dropFirst(4)), pid > 0 else {
-        throw BridgeError("Invalid process selector")
-      }
-      // A launch receipt already identifies the process. Do not require the
-      // notification-driven NSWorkspace list to have published it as well.
-      running = NSRunningApplication(processIdentifier: pid).map { $0.isTerminated ? [] : [$0] } ?? []
-    } else {
-      running = runningApplications()
-    }
-    var candidates = TargetSelection.applications(
-      name,
-      in: running.map {
-        .init(pid: $0.processIdentifier, name: $0.localizedName ?? "",
-          bundleIdentifier: $0.bundleIdentifier, path: $0.bundleURL?.path,
-          regular: $0.activationPolicy == .regular)
-      },
-      installedPath: { installedApplicationURL(name)?.path }
-    ).map { running[$0] }
-    if let previousId = args["previousId"] as? String {
-      guard previousId == observedSnapshot, let previousApp = application, !previousApp.isTerminated
-      else { throw BridgeError("原观察应用已失效；请重新 observe") }
-      candidates = candidates.filter { $0.processIdentifier == previousApp.processIdentifier }
-    }
-    guard !candidates.isEmpty else {
-      throw BridgeError(
-        "未找到运行中的应用 \(quoted(name))；若已 open，请使用 open 返回的 app 选择器；否则请先 open")
-    }
-    guard candidates.count == 1, let app = candidates.first else {
-      let choices = candidates.map {
-        "pid:\($0.processIdentifier) \(quoted($0.localizedName ?? ""))"
-      }.joined(separator: ", ")
-      throw BridgeError("运行中的应用匹配不唯一 \(quoted(name))；请指定实例：\(choices)")
-    }
+    let app = try resolveApplication(args)
+    let name = args["app"] as? String ?? ""
     let root = AXUIElementCreateApplication(app.processIdentifier)
     AXUIElementSetMessagingTimeout(root, 0.4)
-    let previousMenuBar = menuBarTarget != nil
+    try enableWebAccessibility(app, root)
+    let previousMenuBar = menuBarTarget != nil || applicationMenu
+    if args["surface"] as? String == "app_menu" {
+      return try observeApplicationMenu(app, root, tree, name: name)
+    }
     if args["surface"] as? String == "menu_bar" {
       releaseFocus()
       let target = try MenuBarTarget.find(app)
       let bounds = try target.validate(app)
       application = app
       menuBarTarget = target
+      applicationMenu = false
       window = nil
       regionRoot = nil
       windowID = target.windowID
@@ -108,7 +78,7 @@ extension Bridge {
         "[Use click(elementIndex:0) to open this app's menu or popover; then inspect the returned state.]"]
       try checkCancellation()
       try assertOwnership()
-      indexed = [target.item]
+      indexed = [0: target.item]
       visibleIndexes = [0]
       snapshot = UUID().uuidString
       observedSnapshot = snapshot
@@ -136,7 +106,8 @@ extension Bridge {
     }
     var windows = try readWindows()
     let ready = ProcessInfo.processInfo.systemUptime + 1.5
-    while windows.isEmpty && ProcessInfo.processInfo.systemUptime < ready && !app.isTerminated {
+    while windows.isEmpty && !(previousID != nil && !previousMenuBar && windowClosed(window))
+      && ProcessInfo.processInfo.systemUptime < ready && !app.isTerminated {
       try checkCancellation()
       RunLoop.current.run(until: Date().addingTimeInterval(0.02))
       windows = try readWindows()
@@ -144,11 +115,19 @@ extension Bridge {
     let selected: AXUIElement?
     if let previousId = args["previousId"] as? String, !previousMenuBar {
       guard previousId == observedSnapshot, application?.processIdentifier == app.processIdentifier,
-        let previous = window, windows.contains(where: { CFEqual($0, previous) })
-      else {
-        throw BridgeError("原观察窗口已失效；请重新 observe，不会自动切换到其他窗口")
+        let previous = window
+      else { throw BridgeError("原观察窗口已失效；请重新 observe", reason: "stale_frame") }
+      guard windows.contains(where: { CFEqual($0, previous) }) else {
+        guard windowClosed(previous) else {
+          throw BridgeError("暂时无法读取原观察窗口；请重新 observe，不会自动切换到其他窗口", reason: "stale_frame")
+        }
+        throw BridgeError("原观察窗口已关闭；不会自动切换到其他窗口", reason: "target_closed")
       }
       selected = previous
+    } else if let requested = args["windowId"] as? Int {
+      guard let match = windows.first(where: { NativeWindowIdentity.windowID($0).map(Int.init) == requested })
+      else { throw BridgeError("未找到窗口 \(requested)；请用 list(app) 查看当前窗口", reason: "target_not_found") }
+      selected = match
     } else if let title = args["windowTitle"] as? String {
       let titles = try windows.map { element -> String in
         let title = try tree.read(element, kAXTitleAttribute)
@@ -160,7 +139,8 @@ extension Bridge {
         let choices = (matching.isEmpty ? titles : matching.map { titles[$0] })
           .map(quoted).joined(separator: ", ")
         throw BridgeError(
-          "\(matching.isEmpty ? "未找到窗口" : "窗口标题不唯一") \(quoted(title))；请使用完整 windowTitle。可选标题: [\(choices)]")
+          "\(matching.isEmpty ? "未找到窗口" : "窗口标题不唯一") \(quoted(title))；请使用完整 windowTitle，同名窗口用 list(app) 返回的 windowId。可选标题: [\(choices)]",
+          reason: matching.isEmpty ? "target_not_found" : "ambiguous_target")
       }
       selected = windows[index]
     } else if let focused = attribute(root, kAXFocusedWindowAttribute),
@@ -172,8 +152,13 @@ extension Bridge {
       selected = windows.first
     }
     guard let selected else {
+      if let hint = try windowOwnerHint(app, args) {
+        throw BridgeError(
+          "应用 pid:\(app.processIdentifier) 自身没有窗口。\(hint)", reason: "target_not_found")
+      }
       throw BridgeError(
-        "已找到运行中的应用 pid:\(app.processIdentifier)，但没有可观察窗口（可能仍在启动或尚未打开窗口）；请用该 PID 重新观察。仅菜单栏应用使用 surface:'menu_bar'")
+        "已找到运行中的应用 pid:\(app.processIdentifier)，但没有可观察窗口（可能仍在启动或尚未打开窗口）；请用该 PID 重新观察。仅菜单栏应用使用 surface:'menu_bar'",
+        reason: "target_not_found")
     }
     // Some AX servers answer success with their application root in AXWindows. That is not
     // a window identity and must never be matched to a CGWindow by application-wide bounds.
@@ -187,6 +172,7 @@ extension Bridge {
       releaseFocus()
       cursor = nil
     }
+    if wantsPositions { tree.origin = try rect(selected).origin }
     let selectedWindowID: UInt32
     do {
       selectedWindowID = try identifyWindow(app.processIdentifier, selected)
@@ -205,7 +191,7 @@ extension Bridge {
     var observationRoot = selected
     if let requestedRoot {
       let candidate = previousHandles[requestedRoot]
-      if try tree.belongs(candidate, to: selected) {
+      if let candidate, try tree.belongs(candidate, to: selected) {
         observationRoot = candidate
         scope = "region"
       } else if allowRootFallback {
@@ -243,28 +229,111 @@ extension Bridge {
       throw BridgeError("观察预算内未能读取目标；请重新 observe")
     }
     if selectedTitle.isUnknown {
-      tree.unknown.append(["index": 0, "fields": ["windowTitle"]])
+      tree.unknown.append(["index": tree.rootIndex, "fields": ["windowTitle"]])
     }
     let id = UUID().uuidString
-    let result = try tree.response([
+    let appeared = newWindows(windows, app: app)
+    var result = try tree.response([
       "id": id,
       "app": !name.hasPrefix("pid:") ? (app.bundleIdentifier ?? name) : "pid:\(app.processIdentifier)",
       "windowTitle": selectedTitle.value ?? "",
       "windowId": selectedWindowID, "bounds": boundsJSON(selectedBounds),
       "cursor": cursor.map { ["x": $0.x, "y": $0.y] } as Any? ?? NSNull(),
     ], scope: scope, fallback: fallback)
+    if !appeared.windows.isEmpty { result["newWindows"] = appeared.windows }
+    if string(selected, kAXMinimizedAttribute) == "1", let text = result["text"] as? String {
+      result["text"] =
+        text + "\n[Window is minimized: screenshots and pointer input do not work. Ask the user to restore it.]"
+    }
     try inspect?(tree)
     try checkCancellation()
     try assertOwnership()
-    guard !app.isTerminated else { throw BridgeError("原观察应用已退出；请重新 observe") }
+    guard !app.isTerminated else { throw BridgeError("原观察应用已退出", reason: "target_closed") }
     // Publish the candidate atomically. Failed reads leave no usable old frame.
     menuBarTarget = nil
+    applicationMenu = false
+    knownWindows = appeared.known
     application = app
     window = selected
     regionRoot = scope == "region" ? observationRoot : nil
     windowID = selectedWindowID
-    indexed = tree.nodes.map(\.element)
+    targetOnScreen = windowOnScreen(selectedWindowID)
+    publish(tree)
+    positions = wantsPositions
+    snapshot = id
+    observedSnapshot = id
+    return result
+  }
+
+  private func windowOnScreen(_ id: UInt32) -> Bool {
+    let records = CGWindowListCopyWindowInfo([.optionAll], kCGNullWindowID) as? [[String: Any]] ?? []
+    return records.first { $0[kCGWindowNumber as String] as? UInt32 == id }?[
+      kCGWindowIsOnscreen as String] as? Bool == true
+  }
+
+  /// Call only after the window was missing from a fresh list.
+  func windowClosed(_ element: AXUIElement?) -> Bool {
+    guard let element else { return false }
+    var role: CFTypeRef?
+    let status = AXUIElementCopyAttributeValue(element, kAXRoleAttribute as CFString, &role)
+    return WindowClosure.confirmed(
+      handleInvalid: status == .invalidUIElement, listed: false, wasOnScreen: targetOnScreen,
+      isOnScreen: windowOnScreen(windowID))
+  }
+
+  private func publish(_ tree: ObservationTree) {
+    indexed = Dictionary(tree.nodes.map { ($0.index, $0.element) }, uniquingKeysWith: { first, _ in first })
     visibleIndexes = Set(tree.visibleNodes.map(\.index))
+    observedRootIndex = tree.rootIndex
+    indexes.prune(keeping: Set(indexed.keys))
+  }
+
+  /// Windows opened since the previous observation of this app, such as a dialog a click produced.
+  private func newWindows(
+    _ windows: [AXUIElement], app: NSRunningApplication
+  ) -> (known: Set<UInt32>, windows: [[String: Any]]) {
+    let ids = windows.compactMap { window in NativeWindowIdentity.windowID(window).map { ($0, window) } }
+    let known = Set(ids.map(\.0))
+    guard application?.processIdentifier == app.processIdentifier, !knownWindows.isEmpty else {
+      return (known, [])
+    }
+    return (known, ids.filter { !knownWindows.contains($0.0) }.prefix(8).map { id, window in
+      ["windowId": Int(id), "title": String(string(window, kAXTitleAttribute).prefix(512))]
+    })
+  }
+
+  /// AppKit publishes menu commands without opening them. The Apple menu holds system commands
+  /// such as Shut Down, which do not belong to the selected application.
+  private func observeApplicationMenu(
+    _ app: NSRunningApplication, _ root: AXUIElement, _ tree: ObservationTree, name: String
+  ) throws -> [String: Any] {
+    guard let bar = axNode(root, kAXMenuBarAttribute) else {
+      throw BridgeError("应用没有可读取的主菜单", reason: "target_not_found")
+    }
+    releaseFocus()
+    for item in elements(bar, kAXChildrenAttribute, 64).dropFirst() {
+      try tree.walk(item)
+    }
+    guard !tree.nodes.isEmpty else {
+      throw BridgeError("应用主菜单为空或暂时无法读取", reason: "target_not_found")
+    }
+    let id = UUID().uuidString
+    let title = "\(app.localizedName ?? name) menu"
+    let result = try tree.response([
+      "id": id, "app": !name.hasPrefix("pid:") ? (app.bundleIdentifier ?? name) : name,
+      "windowTitle": title,
+    ], scope: "app_menu", fallback: nil)
+    try checkCancellation()
+    try assertOwnership()
+    application = app
+    menuBarTarget = nil
+    applicationMenu = true
+    window = nil
+    regionRoot = nil
+    windowID = 0
+    cursor = nil
+    positions = false
+    publish(tree)
     snapshot = id
     observedSnapshot = id
     return result
@@ -291,7 +360,7 @@ extension Bridge {
           || ["AXSystemDialog", "AXFloatingWindow", "AXDialog"].contains(string(window, kAXSubroleAttribute))
           ? .transient : .window)
     else {
-      throw BridgeError("无法确认目标窗口身份；不会通过位置猜测窗口，请重新 observe")
+      throw BridgeError("无法确认目标窗口身份；不会通过位置猜测窗口，请重新 observe", reason: "stale_frame")
     }
     return number
   }

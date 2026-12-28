@@ -273,3 +273,45 @@ test.skipIf(process.platform === "win32")(
     ).rejects.toBeDefined();
   },
 );
+
+test.skipIf(process.platform === "win32")(
+  "a large reply split across many reads is assembled once and reasons survive the bridge",
+  async () => {
+    const bridge = await fixture(`
+      if(r.operation==='list'){console.log(JSON.stringify({ok:false,message:'needs approval',applied:'no',reason:'approval_required'}));return;}
+      const reply=JSON.stringify({ok:true,result:{id:'one',app:r.app,windowTitle:'test',text:'控件'.repeat(400000)}})+'\\n';
+      const bytes=Buffer.from(reply);let at=0;
+      const next=()=>{if(at>=bytes.length)return;process.stdout.write(bytes.subarray(at,at+=4093),next);};next();`);
+    const state = await bridge.observe({ app: "test" }, AbortSignal.timeout(5000));
+    expect(state.text).toBe("控件".repeat(400000));
+    await expect(bridge.list({ app: "test" }, AbortSignal.timeout(5000))).rejects.toMatchObject({
+      code: "approval_required",
+      applied: "no",
+    });
+  },
+);
+
+test.skipIf(process.platform === "win32")(
+  "a listing keeps the window titles of accessory apps and the hint naming a window's real owner",
+  async () => {
+    const bridge = await fixture(`
+      const engine={app:'vendor.engine',name:'Engine',pid:7,hidden:false,windowTitles:['Card Game']};
+      console.log(JSON.stringify({ok:true,result:r.app?{app:r.app,windows:[],hint:'use vendor.engine'}:{applications:[engine]}}));`);
+    expect(await bridge.list(undefined, AbortSignal.timeout(5000))).toEqual({
+      applications: [
+        {
+          app: "vendor.engine",
+          name: "Engine",
+          pid: 7,
+          hidden: false,
+          windowTitles: ["Card Game"],
+        },
+      ],
+    });
+    expect(await bridge.list({ app: "Card Game" }, AbortSignal.timeout(5000))).toEqual({
+      app: "Card Game",
+      windows: [],
+      hint: "use vendor.engine",
+    });
+  },
+);

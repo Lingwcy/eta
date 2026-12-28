@@ -29,7 +29,7 @@ extension Bridge {
     }
     var original: AXUIElement?
     var prepared = false
-    defer { if prepared { finishInput(window) } }
+    defer { if prepared { finishInput(window, near: container) } }
     func readSelection(_ reader: ObservationTree) throws -> ControlState.Read {
       guard try ownsContainer(reader), let original else { return .unknown }
       if let selectionAttribute {
@@ -165,6 +165,8 @@ extension Bridge {
         } catch let error as BridgeError {
           throw BridgeError(error.message, reason: error.reason)
         }
+        let release = presentPress(option, window)
+        defer { release() }
         let result: AXError
         if let selectionAttribute {
           result = AXUIElementSetAttributeValue(container, selectionAttribute as CFString, [option] as CFArray)

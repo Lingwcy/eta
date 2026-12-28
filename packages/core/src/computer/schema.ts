@@ -1,7 +1,14 @@
 import { Type } from "typebox";
 import { intentParameter, TOOL_INTENT } from "@eta/agent/tools";
+import { maximumElementIndex } from "@eta/computer-use/protocol";
 
 const Point = Type.Object({ x: Type.Number(), y: Type.Number() });
+const Region = Type.Object({
+  x: Type.Number(),
+  y: Type.Number(),
+  width: Type.Number(),
+  height: Type.Number(),
+});
 const Projection = Type.Union([
   Type.Literal("full"),
   Type.Literal("compact"),
@@ -23,13 +30,14 @@ const Condition = Type.Union([
       kind: Type.Union([Type.Literal("present"), Type.Literal("absent")]),
       text: Type.String({ minLength: 1, maxLength: 1200 }),
       role: Type.Optional(Type.String({ pattern: "^AX[A-Za-z0-9]{1,126}$" })),
+      match: Type.Optional(Type.Union([Type.Literal("exact"), Type.Literal("contains")])),
     },
     { additionalProperties: false },
   ),
   Type.Object(
     {
       kind: Type.Literal("enabled"),
-      elementIndex: Type.Integer({ minimum: 0, maximum: 799 }),
+      elementIndex: Type.Integer({ minimum: 0, maximum: maximumElementIndex }),
       equals: Type.Boolean(),
     },
     { additionalProperties: false },
@@ -37,7 +45,7 @@ const Condition = Type.Union([
   Type.Object(
     {
       kind: Type.Literal("value"),
-      elementIndex: Type.Integer({ minimum: 0, maximum: 799 }),
+      elementIndex: Type.Integer({ minimum: 0, maximum: maximumElementIndex }),
       equals: Type.String({ maxLength: 1200 }),
     },
     { additionalProperties: false },
@@ -66,7 +74,13 @@ const WaitOutcome = Type.Object({
   probeReads: Type.Integer({ minimum: 0 }),
 });
 const Observation = Type.Object({
-  scope: Type.Union([Type.Literal("window"), Type.Literal("region"), Type.Literal("menu_bar")]),
+  scope: Type.Union([
+    Type.Literal("window"),
+    Type.Literal("region"),
+    Type.Literal("menu_bar"),
+    Type.Literal("app_menu"),
+  ]),
+  rootIndex: Type.Optional(Type.Integer()),
   projection: Projection,
   complete: Type.Boolean(),
   exhaustive: Type.Boolean(),
@@ -119,11 +133,41 @@ export const computerResult = Type.Union([
     ok: Type.Literal(true),
     frame: Type.Optional(Frame), // 可选的观察帧
     image: Type.Optional(Image), // 可选的截图数据
-    accessibility: Type.Optional(Type.String()), // 可选的无障碍控件树
+    accessibility: Type.Optional(Type.String()), // 可选的无障碍控件树，始终为全文
+    // 相对 since 帧的变化；仅当该帧已展示给模型时才能替代全文
+    accessibilityUpdate: Type.Optional(Type.Object({ since: Type.String(), text: Type.String() })),
+    newWindows: Type.Optional(
+      Type.Array(Type.Object({ windowId: Type.Integer(), title: Type.String() })),
+    ),
+    targetClosed: Type.Optional(Type.Literal(true)), // 输入已执行，且目标窗口随之关闭
+    windows: Type.Optional(
+      Type.Array(
+        Type.Object({
+          windowId: Type.Integer(),
+          title: Type.String(),
+          focused: Type.Boolean(),
+          minimized: Type.Boolean(),
+        }),
+      ),
+    ),
+    applications: Type.Optional(
+      Type.Array(
+        Type.Object({
+          app: Type.String(),
+          name: Type.String(),
+          pid: Type.Integer(),
+          hidden: Type.Boolean(),
+          windowTitles: Type.Optional(Type.Array(Type.String())),
+        }),
+      ),
+    ),
+    zoom: Type.Optional(Type.Object({ region: Region })),
     app: Type.Optional(Type.String()), // 可选的目标应用
     windowTitle: Type.Optional(Type.String()), // 可选的窗口标题
     observation: Type.Optional(Observation),
-    applied: Type.Optional(Type.Union([Type.Literal("yes"), Type.Literal("no")])),
+    applied: Type.Optional(
+      Type.Union([Type.Literal("yes"), Type.Literal("no"), Type.Literal("unknown")]),
+    ),
     verification: Type.Optional(Verification),
     wait: Type.Optional(WaitOutcome),
     notes: Type.Array(Type.String()), // 提供的附加信息
@@ -148,9 +192,12 @@ export const computerParameters = Type.Object(
     action: Type.Union([
       Type.Literal("observe"), // 默认拿取 ax 控件树，按需带 screenshoot
       Type.Literal("screenshot"), // 获取目标窗口截图
+      Type.Literal("list"), // 列出运行中的应用，或某个应用的窗口
+      Type.Literal("zoom"), // 放大当前截图的局部
       Type.Literal("wait"), // 等待指定时间
       Type.Literal("release"), // 释放当前持有的输入状态
       Type.Literal("click"), // 点击元素或者坐标
+      Type.Literal("hover"), // 悬停，不按下
       Type.Literal("type"), // 输入文本
       Type.Literal("key"), // 按下按键或者组合按键
       Type.Literal("scroll"), // 滚动
@@ -178,7 +225,7 @@ export const computerParameters = Type.Object(
     rootIndex: Type.Optional(
       Type.Integer({
         minimum: 0,
-        maximum: 799,
+        maximum: maximumElementIndex,
         description:
           "observe: read this region from the latest frameId. Requires app and frameId. Retains the original window and image coordinate system. Omit for a whole-window recovery observation.",
       }),
@@ -200,10 +247,29 @@ export const computerParameters = Type.Object(
           "observe/screenshot: exact title or a unique case-insensitive substring. Exact matches take priority; ambiguous titles are rejected with candidate titles. Omit to use the app's focused window. On input and framed waits, an optional title hint must match the observed window; it never retargets a frame. wait requires frameId when windowTitle is supplied.",
       }),
     ),
-    surface: Type.Optional(
-      Type.Literal("menu_bar", {
+    windowId: Type.Optional(
+      Type.Integer({
+        minimum: 1,
         description:
-          "observe/screenshot: select this app's menu-bar status icon, even when it has no window. Click its numbered item to open the menu or popover; subsequent input returns the opened panel. Omit for normal windows.",
+          "observe/screenshot: exact window from list(app), newWindows or windows. Use it when titles repeat.",
+      }),
+    ),
+    surface: Type.Optional(
+      Type.Union([Type.Literal("menu_bar"), Type.Literal("app_menu")], {
+        description:
+          "observe: menu_bar selects the app's status icon; click it to open its panel. app_menu lists the app's own File/Edit/... commands without opening them; click a command's index to run it. Omit for normal windows.",
+      }),
+    ),
+    positions: Type.Optional(
+      Type.Boolean({
+        description:
+          "observe: add @x,y,width,height in window points to each control. Default false.",
+      }),
+    ),
+    region: Type.Optional(
+      Type.Object(Region.properties, {
+        description:
+          "zoom: rectangle in pixels of the current screenshot. Returns a more detailed image only for reading; point still uses the original screenshot's pixels.",
       }),
     ),
     // 是否截图
@@ -218,7 +284,7 @@ export const computerParameters = Type.Object(
       Type.Number({
         multipleOf: 1,
         minimum: 0,
-        maximum: 799,
+        maximum: maximumElementIndex,
         description:
           "Index from the latest accessibility tree, bound to frameId. Prefer this over point.",
       }),
@@ -243,10 +309,23 @@ export const computerParameters = Type.Object(
       Type.Array(
         Type.String({
           description:
-            "Case-insensitive chord: Enter/ENTER, Escape, Tab, ArrowLeft, command/cmd, control/ctrl, shift, option/alt. Modifiers may appear anywhere in the array; all modifiers are held before the other keys.",
+            "Case-insensitive chord: Enter/ENTER, Escape, Tab, ArrowLeft, command/cmd, control/ctrl, shift, option/alt, letters, digits and punctuation such as ',' or '['. Modifiers may appear anywhere in the array; all modifiers are held before the other keys.",
         }),
         { minItems: 1, maxItems: 8 },
       ),
+    ),
+    repeat: Type.Optional(
+      Type.Integer({
+        minimum: 1,
+        maximum: 100,
+        description: "key: press the chord this many times.",
+      }),
+    ),
+    modifiers: Type.Optional(
+      Type.Array(Type.String(), {
+        maxItems: 4,
+        description: "click: held keys, any of command, control, shift, option.",
+      }),
     ),
     overwrite: Type.Optional(Type.Boolean()),
     state: Type.Optional(
@@ -256,10 +335,12 @@ export const computerParameters = Type.Object(
     ),
     // 是否按下enter
     enter: Type.Optional(Type.Boolean()),
-    // 鼠标左右键
-    button: Type.Optional(Type.Union([Type.Literal("left"), Type.Literal("right")])),
+    // 鼠标按键
+    button: Type.Optional(
+      Type.Union([Type.Literal("left"), Type.Literal("right"), Type.Literal("middle")]),
+    ),
     // 点击次数
-    count: Type.Optional(Type.Union([Type.Literal(1), Type.Literal(2)])),
+    count: Type.Optional(Type.Union([Type.Literal(1), Type.Literal(2), Type.Literal(3)])),
     deltaX: Type.Optional(Type.Number({ multipleOf: 1, minimum: -1000, maximum: 1000 })),
     deltaY: Type.Optional(Type.Number({ multipleOf: 1, minimum: -1000, maximum: 1000 })),
     // 持续时间 对于 wait 是等待时间；对于 drag 是期望的整条轨迹时长，省略时默认根据路径长度决定

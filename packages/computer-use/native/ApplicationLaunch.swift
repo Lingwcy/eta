@@ -37,18 +37,20 @@ extension Bridge {
   func openApplication(_ args: [String: Any]) throws -> [String: Any] {
     try checkCancellation()
     try assertOwnership()
-    if let issue = DesktopSession.issue { throw BridgeError(issue) }
+    if let issue = DesktopSession.issue { throw BridgeError(issue, reason: "session_unavailable") }
     guard let name = args["app"] as? String, !name.isEmpty, !name.hasPrefix("pid:") else {
       throw BridgeError("open requires an application name or bundle identifier")
     }
     guard let url = installedApplicationURL(name) else {
-      throw BridgeError("未找到已安装应用 \(quoted(name))；请确认应用名称、bundle ID 或 .app 路径")
+      throw BridgeError("未找到已安装应用 \(quoted(name))；请确认应用名称、bundle ID 或 .app 路径", reason: "target_not_found")
     }
+    let bundleIdentifier = Bundle(url: url)?.bundleIdentifier
+    try assertAccess(args, pid: 0, bundleIdentifier: bundleIdentifier)
     releaseFocus()
     guard !cleanupFailed else { throw BridgeError("无法清理旧输入；请重启 Eta", "unknown") }
     snapshot = ""
     observedSnapshot = ""
-    indexed = []
+    indexed = [:]
     visibleIndexes = []
     let configuration = NSWorkspace.OpenConfiguration()
     configuration.activates = false

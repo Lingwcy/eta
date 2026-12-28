@@ -33,6 +33,58 @@ struct ObservationReader {
   var timeout: (AXUIElement, Float) -> Void = { element, timeout in
     AXUIElementSetMessagingTimeout(element, timeout)
   }
+  // One round trip for a node's plain attributes. Fixtures leave this unset and are read one by one.
+  var batch: ((AXUIElement, [String]) -> (AXError, [(AXError, CFTypeRef?)]))?
+
+  static let live: ObservationReader = {
+    var reader = ObservationReader()
+    reader.batch = { element, names in
+      var values: CFArray?
+      let status = AXUIElementCopyMultipleAttributeValues(
+        element, names as CFArray, AXCopyMultipleAttributeOptions(rawValue: 0), &values)
+      guard status == .success else { return (status, []) }
+      guard let raw = values as? [AnyObject], raw.count == names.count else { return (.failure, []) }
+      return (.success, raw.map { value in
+        if CFGetTypeID(value) == CFNullGetTypeID() { return (.noValue, nil) }
+        if CFGetTypeID(value) == AXValueGetTypeID(), AXValueGetType(value as! AXValue) == .axError {
+          var error = AXError.failure
+          AXValueGetValue(value as! AXValue, .axError, &error)
+          return (error, nil)
+        }
+        return (.success, value)
+      })
+    }
+    return reader
+  }()
+}
+
+// A control keeps its number while the same AX handle survives, so inserting one row does not
+// renumber (and resend) the rest. A number is never reused within this helper's lifetime.
+final class StableIndexes {
+  static let retained = 4_000
+  private var buckets: [CFHashCode: [(element: AXUIElement, index: Int)]] = [:]
+  private var next = 0
+  private var count = 0
+
+  func index(for element: AXUIElement) -> Int {
+    let hash = CFHash(element)
+    if let known = buckets[hash]?.first(where: { CFEqual($0.element, element) }) { return known.index }
+    let index = next
+    next += 1
+    count += 1
+    buckets[hash, default: []].append((element, index))
+    return index
+  }
+
+  /// Drop handles that left the published tree once enough of them accumulated.
+  func prune(keeping live: Set<Int>) {
+    guard count > Self.retained else { return }
+    buckets = buckets.compactMapValues { entries in
+      let kept = entries.filter { live.contains($0.index) }
+      return kept.isEmpty ? nil : kept
+    }
+    count = live.count
+  }
 }
 
 // Candidate records and handles are private until WindowObservation publishes the
@@ -47,6 +99,10 @@ final class ObservationTree {
     let available: ObservationEvidence<[String]>
     let writable: ObservationEvidence<Bool>
     let transparent: Bool
+    var root = false
+    var flags: [String] = []
+    /// Window-relative logical points, only when positions were requested.
+    var frame: CGRect?
 
     func render(_ projection: String) -> String {
       var parts = ["\(String(repeating: "  ", count: depth))[\(index)] \(role.value ?? "AXUnknown")"]
@@ -59,9 +115,14 @@ final class ObservationTree {
           parts.append("\(name)=\(quoted(value))")
         }
       }
+      parts += flags
       if writable.value == true { parts.append("settable") }
       if let actions = available.value, !actions.isEmpty {
         parts.append("actions=\(actions.joined(separator: ","))")
+      }
+      if let frame {
+        parts.append(
+          "@\(Int(frame.minX.rounded())),\(Int(frame.minY.rounded())),\(Int(frame.width.rounded())),\(Int(frame.height.rounded()))")
       }
       return parts.joined(separator: " ")
     }
@@ -78,13 +139,18 @@ final class ObservationTree {
   var projection: String
   let cancel: () throws -> Void
   let reader: ObservationReader
+  let indexes: StableIndexes
+  /// Set to the window origin to report control positions.
+  var origin: CGPoint?
+  var rootIndex: Int { nodes.first?.index ?? 0 }
 
   init(
-    projection: String, reader: ObservationReader = ObservationReader(),
+    projection: String, reader: ObservationReader = .live, indexes: StableIndexes = StableIndexes(),
     cancel: @escaping () throws -> Void
   ) {
     self.projection = projection
     self.reader = reader
+    self.indexes = indexes
     self.cancel = cancel
   }
 
@@ -98,11 +164,34 @@ final class ObservationTree {
   func read(_ element: AXUIElement, _ name: String) throws -> ObservationEvidence<String> {
     guard try prepare(element) else { return .unknown }
     let (result, raw) = reader.attribute(element, name)
+    return decode(result, raw)
+  }
+
+  private func decode(_ result: AXError, _ raw: CFTypeRef?) -> ObservationEvidence<String> {
     if result == .attributeUnsupported || result == .noValue { return .absent }
     guard result == .success, let raw else { return .unknown }
     if let value = raw as? String { return .known(String(value.prefix(1201))) }
     if let value = raw as? NSNumber { return .known(value.stringValue) }
     return .unknown
+  }
+
+  /// Raw values keyed by name; a missing key means the read was not admitted or the element failed.
+  private func readRaw(
+    _ element: AXUIElement, _ names: [String]
+  ) throws -> [String: (AXError, CFTypeRef?)] {
+    if let batch = reader.batch {
+      guard try prepare(element) else { return [:] }
+      let (status, values) = batch(element, names)
+      if status == .success { return Dictionary(uniqueKeysWithValues: zip(names, values)) }
+      // A dead or busy element would only repeat the same failure once per attribute.
+      if [.cannotComplete, .invalidUIElement, .apiDisabled].contains(status) { return [:] }
+    }
+    var result: [String: (AXError, CFTypeRef?)] = [:]
+    for name in names {
+      guard try prepare(element) else { break }
+      result[name] = reader.attribute(element, name)
+    }
+    return result
   }
 
   func readActions(_ element: AXUIElement) throws -> ObservationEvidence<[String]> {
@@ -164,8 +253,9 @@ final class ObservationTree {
     return false
   }
 
-  func walk(_ element: AXUIElement, rawDepth: Int = 0, depth: Int = 0, parent: Int = 0) throws {
+  func walk(_ element: AXUIElement, rawDepth: Int = 0, depth: Int = 0, parent: Int? = nil) throws {
     try cancel()
+    let parent = parent ?? rootIndex
     if let reason = budget.exhausted { boundary(parent, reason); return }
     if textLimitReached { boundary(parent, "text_bytes"); return }
     guard rawDepth <= ObservationBudget.rawDepth else {
@@ -178,41 +268,60 @@ final class ObservationTree {
     }
     buckets[hash, default: []].append(element)
     visitedNodes += 1
-    let index = nodes.count
-    let role = try read(element, kAXRoleAttribute)
+    let index = indexes.index(for: element)
+    let isRoot = nodes.isEmpty
+    var names = [
+      kAXRoleAttribute, kAXSubroleAttribute, kAXTitleAttribute, kAXDescriptionAttribute,
+      kAXIdentifierAttribute, "AXPlaceholderValue", kAXEnabledAttribute, kAXFocusedAttribute,
+      kAXSelectedAttribute,
+    ]
+    if projection == "full" { names += [kAXRoleDescriptionAttribute, kAXHelpAttribute] }
+    if origin != nil { names += [kAXPositionAttribute, kAXSizeAttribute] }
+    let raw = try readRaw(element, names)
+    func field(_ name: String) -> ObservationEvidence<String> {
+      raw[name].map { decode($0.0, $0.1) } ?? .unknown
+    }
+    let role = field(kAXRoleAttribute)
     var fields: [(String, ObservationEvidence<String>)] = []
     for name in [
       kAXSubroleAttribute, kAXTitleAttribute, kAXDescriptionAttribute,
       kAXIdentifierAttribute, "AXPlaceholderValue", kAXEnabledAttribute,
     ] {
-      fields.append((name, try read(element, name)))
+      fields.append((name, field(name)))
     }
+    // Focus and selection are hints: an app that cannot report them does not make the tree incomplete.
+    var flags: [String] = []
+    if field(kAXFocusedAttribute).value == "1" { flags.append("focused") }
+    if field(kAXSelectedAttribute).value == "1" { flags.append("selected") }
     let subrole = fields[0].1
     if let name = role.value, ControlState.expanded.supports(name) {
       fields.append(("expanded", try readDisclosure(element, role: name).1))
     }
     // Unknown subrole cannot prove this is safe to expose.
     if !subrole.isUnknown && subrole.value != kAXSecureTextFieldSubrole {
-      fields.append(("value", try read(element, kAXValueAttribute)))
-      fields.append(("selected", try read(element, kAXSelectedTextAttribute)))
+      let content = try readRaw(element, [kAXValueAttribute, kAXSelectedTextAttribute])
+      for (label, name) in [("value", kAXValueAttribute), ("selectedText", kAXSelectedTextAttribute)] {
+        fields.append((label, content[name].map { decode($0.0, $0.1) } ?? .unknown))
+      }
     }
     if projection == "full" {
-      fields.append((kAXRoleDescriptionAttribute, try read(element, kAXRoleDescriptionAttribute)))
-      fields.append((kAXHelpAttribute, try read(element, kAXHelpAttribute)))
+      fields.append((kAXRoleDescriptionAttribute, field(kAXRoleDescriptionAttribute)))
+      fields.append((kAXHelpAttribute, field(kAXHelpAttribute)))
     }
     let available = try readActions(element)
     let writable = try readWritable(element)
     let enabled = fields.first { $0.0 == kAXEnabledAttribute }!.1
-    let transparent = !enabled.isUnknown && enabled.value != "0" && ObservationBudget.transparent(
+    let transparent = flags.isEmpty && !enabled.isUnknown && enabled.value != "0" && ObservationBudget.transparent(
       role: role.value ?? "",
       fields: fields.filter { $0.0 != kAXEnabledAttribute }.map(\.1),
       actions: available, writable: writable)
     let node = Node(
       element: element, index: index, depth: depth, role: role, fields: fields,
-      available: available, writable: writable, transparent: transparent)
+      available: available, writable: writable, transparent: transparent, root: isRoot, flags: flags,
+      frame: origin.flatMap { Self.frame(raw, relativeTo: $0) })
     // Always expose the root and every boundary handle. Transparent wrappers
     // still consume raw traversal and index budgets.
-    let visible = projection == "full" || !transparent || index == 0
+    let visible = projection == "full" || !transparent || isRoot
     let size = visible ? node.render(projection).utf8.count + 1 : 0
     guard textBytes + size <= ObservationBudget.textBytes else {
       textLimitReached = true
@@ -230,7 +339,7 @@ final class ObservationTree {
     if !unread.isEmpty { unknown.append(["index": index, "fields": unread]) }
 
     let nextDepth = depth + (projection != "full" && transparent ? 0 : 1)
-    let namedRegion = index != 0
+    let namedRegion = !isRoot
       && ["AXGroup", "AXScrollArea", "AXWebArea", "AXSplitGroup", "AXOutline", "AXTable"]
         .contains(role.value ?? "")
       && fields.contains { [kAXTitleAttribute, kAXDescriptionAttribute, kAXIdentifierAttribute]
@@ -245,6 +354,9 @@ final class ObservationTree {
       boundary(index, budget.exhausted ?? "deadline"); return
     }
     let (result, count) = reader.count(element)
+    // The timeout belongs to this handle and outlives the walk. Leaving the short counting
+    // budget on a leaf made later actions on that control report failure after 25 ms.
+    reader.timeout(element, ObservationBudget.readTimeout)
     if result == .attributeUnsupported || result == .noValue { return }
     guard result == .success, count >= 0 else { boundary(index, "children_unknown"); return }
     guard count > 0 else { return }
@@ -270,9 +382,24 @@ final class ObservationTree {
     if count > maximum { boundary(index, "child_list", omitted: count - maximum) }
   }
 
+  private static func frame(
+    _ raw: [String: (AXError, CFTypeRef?)], relativeTo origin: CGPoint
+  ) -> CGRect? {
+    guard let p = raw[kAXPositionAttribute]?.1, let s = raw[kAXSizeAttribute]?.1,
+      CFGetTypeID(p) == AXValueGetTypeID(), CFGetTypeID(s) == AXValueGetTypeID()
+    else { return nil }
+    var point = CGPoint.zero
+    var size = CGSize.zero
+    guard AXValueGetValue(p as! AXValue, .cgPoint, &point),
+      AXValueGetValue(s as! AXValue, .cgSize, &size),
+      [point.x, point.y, size.width, size.height].allSatisfy({ $0.isFinite && abs($0) < 1_000_000 })
+    else { return nil }
+    return CGRect(origin: point, size: size).offsetBy(dx: -origin.x, dy: -origin.y)
+  }
+
   var visibleNodes: [Node] {
     let boundaryIndexes = Set(boundaries.map(\.index))
-    return nodes.filter { projection == "full" || !$0.transparent || $0.index == 0
+    return nodes.filter { projection == "full" || !$0.transparent || $0.root
       || boundaryIndexes.contains($0.index) }
   }
 
@@ -290,10 +417,11 @@ final class ObservationTree {
       if data.count <= ObservationBudget.responseBytes - 64 && !textOversized { return result }
       guard nodes.count > 1 else { throw BridgeError("观察响应超出编码大小限制") }
       nodes.removeLast(max(1, nodes.count / 4))
-      unknown.removeAll { ($0["index"] as? Int ?? Int.max) >= nodes.count }
-      boundaries.removeAll { $0.index >= nodes.count
+      let kept = Set(nodes.map(\.index))
+      unknown.removeAll { !kept.contains($0["index"] as? Int ?? -1) }
+      boundaries.removeAll { !kept.contains($0.index)
         || $0.reason == "response_bytes" || $0.reason == "text_bytes" }
-      boundary(0, textOversized ? "text_bytes" : "response_bytes")
+      boundary(rootIndex, textOversized ? "text_bytes" : "response_bytes")
     }
   }
 
@@ -303,7 +431,7 @@ final class ObservationTree {
       "complete": boundaries.allSatisfy { $0.reason == "projection" } && unknown.isEmpty,
       "exhaustive": boundaries.isEmpty && unknown.isEmpty,
       "boundaries": boundaries.map(\.json), "unknown": unknown,
-      "visitedNodes": visitedNodes, "axReads": budget.readCount,
+      "rootIndex": rootIndex, "visitedNodes": visitedNodes, "axReads": budget.readCount,
     ]
     if let fallback { result["fallback"] = fallback }
     return result

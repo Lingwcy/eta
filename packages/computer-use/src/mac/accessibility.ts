@@ -8,6 +8,7 @@ import type {
   ComputerCondition,
   CaptureLimits,
   ComputerCapture,
+  ComputerListing,
 } from "../protocol.ts";
 
 const Reply = Schema.Union([
@@ -16,7 +17,20 @@ const Reply = Schema.Union([
     ok: Schema.Literal(false),
     message: Schema.String,
     applied: Schema.Literals(["no", "yes", "unknown"]),
-    reason: Schema.optionalKey(Schema.Literals(["user_interrupted", "stale_frame"])),
+    reason: Schema.optionalKey(
+      Schema.Literals([
+        "user_interrupted",
+        "stale_frame",
+        "invalid_input",
+        "target_closed",
+        "target_not_found",
+        "ambiguous_target",
+        "target_denied",
+        "approval_required",
+        "unsupported_action",
+        "session_unavailable",
+      ]),
+    ),
   }),
 ]);
 const Application = Schema.Struct({
@@ -31,7 +45,8 @@ const Bounds = Schema.Struct({
 });
 const Layout = Schema.Struct({ id: Schema.String, revision: Schema.String, bounds: Bounds });
 const Observation = Schema.Struct({
-  scope: Schema.Literals(["window", "region", "menu_bar"]),
+  scope: Schema.Literals(["window", "region", "menu_bar", "app_menu"]),
+  rootIndex: Schema.optionalKey(Schema.Number),
   projection: Schema.Literals(["full", "compact", "overview"]),
   complete: Schema.Boolean,
   exhaustive: Schema.Boolean,
@@ -49,6 +64,7 @@ const Observation = Schema.Struct({
   axReads: Schema.Number,
   fallback: Schema.optionalKey(Schema.Literals(["root_unavailable", "menu_opened"])),
 });
+const WindowReference = Schema.Struct({ windowId: Schema.Number, title: Schema.String });
 const State = Schema.Struct({
   id: Schema.String,
   app: Schema.String,
@@ -58,7 +74,33 @@ const State = Schema.Struct({
   bounds: Schema.optionalKey(Bounds),
   cursor: Schema.optionalKey(Schema.NullOr(Point)),
   observation: Schema.optionalKey(Observation),
+  newWindows: Schema.optionalKey(Schema.Array(WindowReference)),
 });
+const Listing = Schema.Union([
+  Schema.Struct({
+    applications: Schema.Array(
+      Schema.Struct({
+        app: Schema.String,
+        name: Schema.String,
+        pid: Schema.Number,
+        hidden: Schema.Boolean,
+        windowTitles: Schema.optionalKey(Schema.Array(Schema.String)),
+      }),
+    ),
+  }),
+  Schema.Struct({
+    app: Schema.String,
+    windows: Schema.Array(
+      Schema.Struct({
+        windowId: Schema.Number,
+        title: Schema.String,
+        focused: Schema.Boolean,
+        minimized: Schema.Boolean,
+      }),
+    ),
+    hint: Schema.optionalKey(Schema.String),
+  }),
+]);
 const WaitEvidence = Schema.Literals(["satisfied", "unsatisfied", "unknown", "ambiguous"]);
 const WaitReply = Schema.Struct({
   outcome: Schema.Struct({
@@ -83,7 +125,14 @@ const StateReceipt = Schema.Union([
   Schema.Struct({
     applied: Schema.Literal("yes"),
     verification: Schema.Struct({
-      status: Schema.Literals(["satisfied", "unsatisfied", "unknown"]),
+      status: Schema.Literals(["unverified", "satisfied", "unsatisfied", "unknown"]),
+      reason: Schema.optionalKey(Schema.String),
+    }),
+  }),
+  Schema.Struct({
+    applied: Schema.Literal("unknown"),
+    verification: Schema.Struct({
+      status: Schema.Literal("unknown"),
       reason: Schema.optionalKey(Schema.String),
     }),
   }),
@@ -92,11 +141,13 @@ const StateReceipt = Schema.Union([
 function accessibilityState({
   cursor,
   observation,
+  newWindows,
   ...state
 }: typeof State.Type): ComputerAccessibility {
   return {
     ...state,
     ...(cursor ? { cursor } : {}),
+    ...(newWindows?.length ? { newWindows: newWindows.map((window) => ({ ...window })) } : {}),
     ...(observation
       ? {
           observation: {
@@ -137,7 +188,10 @@ export function createAccessibilityBridge(
 ) {
   let child: ChildProcessWithoutNullStreams | undefined;
   let pending: { resolve(value: unknown): void; reject(error: unknown): void } | undefined;
-  let buffer = "";
+  // Unfinished output, kept as pieces: a screenshot spans many reads and only the newest read
+  // can contain the terminator, so earlier text is never searched or copied again.
+  let fragments: string[] = [];
+  let buffered = 0;
   let diagnostic = "";
   let stopping: Promise<void> | undefined;
   let cleanupFailure: ComputerError | undefined;
@@ -178,7 +232,8 @@ export function createAccessibilityBridge(
     if (child) return child;
     const current = spawn(binary, [], { stdio: "pipe" });
     child = current;
-    buffer = "";
+    fragments = [];
+    buffered = 0;
     diagnostic = "";
     current.stderr.setEncoding("utf8");
     current.stderr.on("data", (data: string) => {
@@ -187,18 +242,23 @@ export function createAccessibilityBridge(
     current.stdout.setEncoding("utf8");
     current.stdout.on("data", (data: string) => {
       if (child !== current) return;
-      buffer += data;
-      if (buffer.length > 4_500_000) {
+      buffered += data.length;
+      if (buffered > 4_500_000) {
         pending?.reject(new Error("桌面观察返回内容过大"));
         pending = undefined;
         void reset().catch(() => {});
         return;
       }
-      let newline = buffer.indexOf("\n");
-      while (newline >= 0) {
-        const line = buffer.slice(0, newline);
-        buffer = buffer.slice(newline + 1);
-        newline = buffer.indexOf("\n");
+      const pieces = data.split("\n");
+      const rest = pieces.pop()!;
+      if (!pieces.length) {
+        fragments.push(rest);
+        return;
+      }
+      pieces[0] = fragments.join("") + pieces[0];
+      fragments = rest ? [rest] : [];
+      buffered = rest.length;
+      for (const line of pieces) {
         let parsed: unknown;
         try {
           parsed = JSON.parse(line);
@@ -289,8 +349,26 @@ export function createAccessibilityBridge(
       if (existingOnly && (!child || stopping)) return;
       await request({ operation: "check_ownership" }, signal);
     },
-    openApplication: async (app: string, signal: AbortSignal) =>
-      Schema.decodeUnknownSync(Application)(await request({ operation: "open", app }, signal)),
+    openApplication: async (app: string, signal: AbortSignal, restrictedApps?: readonly string[]) =>
+      Schema.decodeUnknownSync(Application)(
+        await request({ operation: "open", app, restrictedApps }, signal),
+      ),
+    list: async (
+      target: Pick<ComputerTarget, "app" | "restrictedApps"> | undefined,
+      signal: AbortSignal,
+    ): Promise<ComputerListing> => {
+      const listing = Schema.decodeUnknownSync(Listing)(
+        await request({ operation: "list", ...target }, signal),
+      );
+      return "windows" in listing
+        ? { ...listing, windows: listing.windows.map((window) => ({ ...window })) }
+        : {
+            applications: listing.applications.map(({ windowTitles, ...app }) => ({
+              ...app,
+              ...(windowTitles ? { windowTitles: [...windowTitles] } : {}),
+            })),
+          };
+    },
     observe: async (
       target: ComputerTarget,
       signal: AbortSignal,
@@ -351,7 +429,8 @@ export function createAccessibilityBridge(
         { ...input, id: state.id, operation, expectedBounds: state.bounds },
         signal,
       );
-      if (operation === "set_checked" || operation === "set_expanded" || operation === "select")
+      const required = ["set_checked", "set_expanded", "select"].includes(operation);
+      if (required || (typeof result === "object" && result !== null && "applied" in result))
         return Schema.decodeUnknownSync(StateReceipt)(result);
     },
     reset,

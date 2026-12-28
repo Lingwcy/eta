@@ -23,9 +23,20 @@ extension Bridge {
       focusGuard = nil
     }
   }
-  func hasMenu(_ window: AXUIElement) -> Bool {
+  // Look where a menu normally appears first: below the operated control, then below the
+  // application itself. A large window can exhaust the budget before its popup is reached.
+  func hasMenu(_ window: AXUIElement, near element: AXUIElement? = nil) -> Bool {
     var budget = 128
     let deadline = Date().addingTimeInterval(0.15)
+    func opened(_ parent: AXUIElement) -> Bool {
+      elements(parent, kAXChildrenAttribute, 32).contains { string($0, kAXRoleAttribute) == kAXMenuRole }
+    }
+    if let element, opened(element) { return true }
+    if let pid = application?.processIdentifier {
+      let root = AXUIElementCreateApplication(pid)
+      AXUIElementSetMessagingTimeout(root, 0.1)
+      if opened(root) { return true }
+    }
     func visit(_ element: AXUIElement, _ depth: Int) -> Bool {
       guard budget > 0, depth < 16, Date() < deadline else { return false }
       budget -= 1
@@ -36,10 +47,10 @@ extension Bridge {
     }
     return visit(window, 0)
   }
-  func finishInput(_ window: AXUIElement) {
+  func finishInput(_ window: AXUIElement, near element: AXUIElement? = nil) {
     RunLoop.current.run(until: Date().addingTimeInterval(0.08))
     do { try focusGuard?.assertHealthy() } catch { cleanupFailed = true }
-    let menuOpen = hasMenu(window)
+    let menuOpen = hasMenu(window, near: element)
     focusGuard?.endInput(menuOpen: menuOpen)
     if cleanupFailed {
       releaseFocus()
@@ -50,7 +61,7 @@ extension Bridge {
 
   func prepareInput(_ app: NSRunningApplication, _ window: AXUIElement) throws {
     try assertOwnership()
-    if let issue = DesktopSession.issue { throw BridgeError(issue) }
+    if let issue = DesktopSession.issue { throw BridgeError(issue, reason: "session_unavailable") }
     guard let server = WindowServerFocus.shared, let front = server.frontPID() else {
       throw BridgeError("无法确认前台输入所有权")
     }
@@ -129,24 +140,24 @@ extension Bridge {
     _ args: [String: Any], _ operation: String, _ element: AXUIElement?,
     _ app: NSRunningApplication, _ window: AXUIElement
   ) throws -> [String: Any] {
-    guard events.available else { throw BridgeError("当前 macOS 的后台输入接口不可用；不会切换为全局输入") }
+    guard events.available else { throw BridgeError("当前 macOS 的后台输入接口不可用；不会切换为全局输入", reason: "unsupported_action") }
     let bounds = try rect(window)
     if let expected = args["expectedBounds"] as? [String: Double], expected != boundsJSON(bounds) {
-      throw BridgeError("目标窗口位置已变化；请重新 observe 后操作")
+      throw BridgeError("目标窗口位置已变化；请重新 observe 后操作", reason: "stale_frame")
     }
     let pid = app.processIdentifier
     let root = AXUIElementCreateApplication(pid)
     AXUIElementSetMessagingTimeout(root, 0.4)
-    guard try identifyWindow(pid, window) == windowID else { throw BridgeError("目标窗口身份已变化") }
+    guard try identifyWindow(pid, window) == windowID else { throw BridgeError("目标窗口身份已变化", reason: "stale_frame") }
     func point(_ name: String) throws -> CGPoint {
       guard let raw = args[name] as? [String: Double], let x = raw["x"], let y = raw["y"],
         x.isFinite, y.isFinite, bounds.contains(CGPoint(x: x, y: y))
-      else { throw BridgeError("坐标超出目标窗口") }
+      else { throw BridgeError("坐标超出目标窗口", reason: "invalid_input") }
       return CGPoint(x: x, y: y)
     }
     func middle(_ e: AXUIElement) throws -> CGPoint {
       let r = try rect(e).intersection(bounds)
-      guard !r.isNull, !r.isEmpty else { throw BridgeError("控件不在当前窗口可见范围内") }
+      guard !r.isNull, !r.isEmpty else { throw BridgeError("控件不在当前窗口可见范围内；请先滚动使其可见", reason: "unsupported_action") }
       return CGPoint(x: r.midX, y: r.midY)
     }
     var trajectory: DragTrajectory?
@@ -185,17 +196,17 @@ extension Bridge {
     } else {
       target = nil
     }
-    let keyCodes: [String: CGKeyCode] = [
-      "a": 0, "s": 1, "d": 2, "f": 3, "h": 4, "g": 5, "z": 6, "x": 7, "c": 8, "v": 9, "b": 11,
-      "q": 12, "w": 13, "e": 14, "r": 15, "y": 16, "t": 17, "1": 18, "2": 19, "3": 20, "4": 21,
-      "6": 22, "5": 23, "9": 25, "7": 26, "8": 28, "0": 29, "o": 31, "u": 32, "i": 34, "p": 35,
-      "l": 37, "j": 38, "k": 40, "n": 45, "m": 46, "return": 36, "tab": 48, "space": 49,
+    var keyCodes: [String: KeyboardLayout.Key] = [
+      "return": 36, "tab": 48, "space": 49,
       "backspace": 51, "escape": 53, "cmd": 55, "shift": 56, "alt": 58, "control": 59, "fn": 63,
       "delete": 117, "home": 115, "end": 119, "pageup": 116, "pagedown": 121, "left": 123,
       "right": 124, "down": 125, "up": 126, "f1": 122, "f2": 120, "f3": 99, "f4": 118, "f5": 96,
       "f6": 97, "f7": 98, "f8": 100, "f9": 101, "f10": 109, "f11": 103, "f12": 111, "f13": 105,
       "f14": 107, "f15": 113, "f16": 106, "f17": 64, "f18": 79, "f19": 80, "f20": 90,
-    ]
+    ].mapValues { KeyboardLayout.Key(code: $0, shift: false) }
+    if ["key", "type"].contains(operation) {
+      for (character, key) in KeyboardLayout.current() { keyCodes[String(character)] = key }
+    }
     let modifiers: [String: CGEventFlags] = [
       "cmd": .maskCommand, "shift": .maskShift, "alt": .maskAlternate, "control": .maskControl,
       "fn": .maskSecondaryFn,
@@ -204,17 +215,25 @@ extension Bridge {
     if operation == "key"
       && (chord.isEmpty || chord.count > 8 || chord.contains(where: { keyCodes[$0] == nil }))
     {
-      throw BridgeError("无效快捷键")
+      throw BridgeError("无效快捷键", reason: "invalid_input")
     }
     if operation == "type" && (args["text"] as? String).map({ $0.count <= 16000 }) != true {
       throw BridgeError("type requires text")
     }
     if operation == "click"
-      && (target == nil || ![1, 2].contains(args["count"] as? Int ?? 1)
-        || !["left", "right"].contains(args["button"] as? String ?? "left"))
+      && (target == nil || ![1, 2, 3].contains(args["count"] as? Int ?? 1)
+        || !["left", "right", "middle"].contains(args["button"] as? String ?? "left"))
     {
-      throw BridgeError("无效点击参数")
+      throw BridgeError("无效点击参数", reason: "invalid_input")
     }
+    let held = args["modifiers"] as? [String] ?? []
+    guard held.allSatisfy({ modifiers[$0] != nil }) else {
+      throw BridgeError("无效修饰键", reason: "invalid_input")
+    }
+    let clickFlags = held.reduce(into: CGEventFlags()) { $0.insert(modifiers[$1]!) }
+    let repeats = args["repeat"] as? Int ?? 1
+    guard (1...100).contains(repeats) else { throw BridgeError("无效重复次数", reason: "invalid_input") }
+    if operation == "hover" && target == nil { throw BridgeError("hover 需要目标", reason: "invalid_input") }
     let dx = args["deltaX"] as? Int ?? 0
     let dy = args["deltaY"] as? Int ?? 0
     if operation == "scroll"
@@ -244,7 +263,11 @@ extension Bridge {
         appWindows(AXUIElementCreateApplication(pid)).contains(where: {
           CFEqual($0, window)
         })
-      else { throw BridgeError("目标窗口已关闭", "unknown") }
+      else {
+        throw BridgeError(
+          "目标窗口已关闭或暂时无法读取", "unknown",
+          reason: app.isTerminated || windowClosed(window) ? "target_closed" : "stale_frame")
+      }
       guard try rect(window) == bounds else {
         throw BridgeError("输入过程中目标窗口已移动或缩放；已停止后续输入，请重新观察", "unknown")
       }
@@ -267,7 +290,7 @@ extension Bridge {
       }
       if background {
         if completed {
-          finishInput(window)
+          finishInput(window, near: element)
         } else {
           RunLoop.current.run(until: Date().addingTimeInterval(0.08))
           releaseFocus()
@@ -277,14 +300,18 @@ extension Bridge {
     // Only target-local AppKit state changes. The foreground process remains untouched.
     try prepareInput(app, window)
     try checkContext()
-    func click(_ p: CGPoint, _ right: Bool = false, _ count: Int = 1) throws {
+    func click(_ p: CGPoint, _ button: String = "left", _ count: Int = 1, _ flags: CGEventFlags = [])
+      throws
+    {
+      let (down, up): (NSEvent.EventType, NSEvent.EventType) =
+        button == "right" ? (.rightMouseDown, .rightMouseUp)
+        : button == "middle" ? (.otherMouseDown, .otherMouseUp) : (.leftMouseDown, .leftMouseUp)
       try events.mouse(.mouseMoved, p, bounds, pid, windowID)
       for number in 1...count {
         try checkContext()
-        let up: NSEvent.EventType = right ? .rightMouseUp : .leftMouseUp
         heldButton = (up, p)
-        try events.mouse(right ? .rightMouseDown : .leftMouseDown, p, bounds, pid, windowID, number)
-        try events.mouse(up, p, bounds, pid, windowID, number)
+        try events.mouse(down, p, bounds, pid, windowID, number, flags)
+        try events.mouse(up, p, bounds, pid, windowID, number, flags)
         heldButton = nil
       }
       cursor = CGPoint(x: p.x - bounds.minX, y: p.y - bounds.minY)
@@ -380,12 +407,14 @@ extension Bridge {
       for key in keys {
         let recipient = try currentKeyboardTarget().pid
         if let modifier = modifiers[key] { flags.insert(modifier) }
-        let code = keyCodes[key]!
-        heldKeys.append((code, flags, recipient))
-        try events.keyboard(code, true, flags, recipient)
+        let target = keyCodes[key]!
+        // A layout may type this character only with Shift; that belongs to this key alone.
+        let applied = target.shift ? flags.union(.maskShift) : flags
+        heldKeys.append((target.code, applied, recipient))
+        try events.keyboard(target.code, true, applied, recipient)
       }
       for key in keys.reversed() {
-        let code = keyCodes[key]!
+        let code = keyCodes[key]!.code
         if let modifier = modifiers[key] { flags.remove(modifier) }
         try events.keyboard(code, false, flags, heldKeys.last!.2)
         heldKeys.removeLast()
@@ -439,8 +468,21 @@ extension Bridge {
     }
     switch operation {
     case "click":
-      try click(target!, args["button"] as? String == "right", args["count"] as? Int ?? 1)
-    case "key": try press(chord)
+      try click(target!, args["button"] as? String ?? "left", args["count"] as? Int ?? 1, clickFlags)
+    case "hover":
+      try events.mouse(.mouseMoved, target!, bounds, pid, windowID)
+      cursor = CGPoint(x: target!.x - bounds.minX, y: target!.y - bounds.minY)
+      // Tooltips and hover menus normally wait for a resting pointer.
+      let rest = Date().addingTimeInterval(0.6)
+      while Date() < rest {
+        try checkContext()
+        RunLoop.current.run(until: Date().addingTimeInterval(0.05))
+      }
+    case "key":
+      for number in 1...repeats {
+        try press(chord)
+        if number < repeats { RunLoop.current.run(until: Date().addingTimeInterval(0.01)) }
+      }
     case "type":
       let text = args["text"] as! String
       if args["overwrite"] as? Bool == true {
@@ -495,8 +537,93 @@ extension Bridge {
   }
 
   func input(_ args: [String: Any]) throws -> [String: Any] {
+    let operation = args["operation"] as? String ?? ""
+    if ["check_ownership", "layout", "capture"].contains(operation) { return try performInput(args) }
+    // State actions poll their own control; everything else waits for the interface to go quiet.
+    let settle = ControlState(rawValue: operation) != nil || operation == "select"
+      ? nil : application.map { InterfaceSettle($0.processIdentifier) }
+    defer { settle?.stop() }
+    let before = events.deliveries
+    do {
+      let result = try performInput(args)
+      do { try settle?.wait() } catch let error as BridgeError {
+        throw BridgeError(error.message, result["applied"] as? String ?? "yes", reason: error.reason)
+      }
+      return result
+    } catch let error as BridgeError where error.applied == "no" && events.deliveries != before {
+      // Geometry and ownership helpers default to non-execution, but input was already sent.
+      throw BridgeError(error.message, "unknown", reason: error.reason)
+    }
+  }
+
+  private func pressApplicationMenu(_ args: [String: Any]) throws -> [String: Any] {
+    guard let app = application, !app.isTerminated, args["id"] as? String == snapshot, !snapshot.isEmpty
+    else { throw BridgeError("应用菜单观察已失效；请重新 observe", reason: "stale_frame") }
+    let operation = args["operation"] as? String ?? ""
+    guard operation == "click" && (args["button"] as? String ?? "left") == "left"
+      && (args["count"] as? Int ?? 1) == 1 && (args["modifiers"] as? [String] ?? []).isEmpty
+      || operation == "perform_action" && args["name"] as? String == kAXPressAction
+    else { throw BridgeError("应用菜单只支持 click(elementIndex)", reason: "unsupported_action") }
+    guard let index = args["elementIndex"] as? Int, visibleIndexes.contains(index),
+      let item = indexed[index]
+    else { throw BridgeError("elementIndex 不属于当前观察", reason: "stale_frame") }
+    AXUIElementSetMessagingTimeout(item, ObservationBudget.readTimeout)
+    guard string(item, kAXRoleAttribute) == kAXMenuItemRole,
+      !elements(item, kAXChildrenAttribute, 1).contains(where: { string($0, kAXRoleAttribute) == kAXMenuRole })
+    else { throw BridgeError("请选择具体的菜单命令，而不是菜单或子菜单标题", reason: "unsupported_action") }
+    guard string(item, kAXEnabledAttribute) != "0" else {
+      throw BridgeError("菜单命令当前被禁用", reason: "unsupported_action")
+    }
+    snapshot = ""
+    try checkCancellation()
+    return try deliver(item, kAXPressAction)
+  }
+
+  /// A press can outlast its reply while the app opens a dialog or tracks a menu. The event has
+  /// been handed over, so report uncertainty with the fresh state instead of a failed action.
+  func deliver(_ element: AXUIElement, _ action: String) throws -> [String: Any] {
+    AXUIElementSetMessagingTimeout(element, 1)
+    let result = AXUIElementPerformAction(element, action as CFString)
+    if result == .cannotComplete {
+      return [
+        "applied": "unknown", "verification": ["status": "unknown", "reason": "delivery_unconfirmed"],
+      ]
+    }
+    guard result == .success else {
+      let refused: [AXError] = [.actionUnsupported, .invalidUIElement, .apiDisabled]
+      throw BridgeError(
+        "AX action failed (\(result.rawValue))", refused.contains(result) ? "no" : "unknown",
+        reason: result == .invalidUIElement ? "stale_frame" : nil)
+    }
+    return ["applied": "yes", "verification": ["status": "unverified"]]
+  }
+
+  /// Setting a value can succeed without the app accepting it, notably in web forms.
+  private func verifyValue(_ element: AXUIElement, _ expected: String) -> [String: Any] {
+    guard string(element, kAXSubroleAttribute) != kAXSecureTextFieldSubrole else {
+      return ["applied": "yes", "verification": ["status": "unverified"]]
+    }
+    let deadline = ProcessInfo.processInfo.systemUptime + 0.4
+    var current: String?
+    repeat {
+      current = attribute(element, kAXValueAttribute).flatMap { $0 as? String ?? ($0 as? NSNumber)?.stringValue }
+      if current == expected {
+        return ["applied": "yes", "verification": ["status": "satisfied"]]
+      }
+      RunLoop.current.run(until: Date().addingTimeInterval(0.04))
+    } while ProcessInfo.processInfo.systemUptime < deadline
+    return [
+      "applied": "yes",
+      "verification": current == nil
+        ? ["status": "unknown", "reason": "value_unavailable"]
+        : ["status": "unsatisfied", "reason": "value_differs"],
+    ]
+  }
+
+  private func performInput(_ args: [String: Any]) throws -> [String: Any] {
     try assertOwnership()
     if args["operation"] as? String == "check_ownership" { return [:] }
+    if applicationMenu { return try pressApplicationMenu(args) }
     if let target = menuBarTarget {
       guard let app = application, !app.isTerminated,
         args["id"] as? String == snapshot, !snapshot.isEmpty
@@ -509,29 +636,33 @@ extension Bridge {
         (operation == "click" && (args["button"] as? String ?? "left") == "left"
           && (args["count"] as? Int ?? 1) == 1)
           || (operation == "perform_action" && args["name"] as? String == kAXPressAction)
-      else { throw BridgeError("菜单栏入口请使用 click(elementIndex:0) 打开，再观察面板") }
+      else { throw BridgeError("菜单栏入口请使用 click(elementIndex:0) 打开，再观察面板", reason: "unsupported_action") }
       snapshot = ""
       try checkCancellation()
-      guard AXUIElementPerformAction(target.item, kAXPressAction as CFString) == .success
-      else { throw BridgeError("菜单栏图标 AXPress 失败；请重新观察确认状态", "unknown") }
-      return [:]
+      return try deliver(target.item, kAXPressAction)
     }
     guard let id = args["id"] as? String, id == snapshot, !snapshot.isEmpty,
       let app = application, !app.isTerminated, let window
     else {
-      throw BridgeError("辅助功能观察已失效；请重新 observe")
+      throw BridgeError("辅助功能观察已失效；请重新 observe", reason: "stale_frame")
     }
     let root = AXUIElementCreateApplication(app.processIdentifier)
     guard appWindows(root).contains(where: { CFEqual($0, window) }) else {
       snapshot = ""
-      throw BridgeError("目标窗口已关闭；请重新 observe")
+      throw BridgeError(
+        "目标窗口已关闭或暂时无法读取；请重新 observe",
+        reason: windowClosed(window) ? "target_closed" : "stale_frame")
     }
     var element: AXUIElement?
     if let index = args["elementIndex"] as? Int {
-      guard visibleIndexes.contains(index) else { throw BridgeError("elementIndex 不属于当前观察") }
-      element = indexed[index]
+      guard visibleIndexes.contains(index), let selected = indexed[index] else {
+        throw BridgeError("elementIndex 不属于当前观察", reason: "stale_frame")
+      }
+      element = selected
+      // The observation that produced this handle may have left it with a nearly spent deadline.
+      AXUIElementSetMessagingTimeout(selected, ObservationBudget.readTimeout)
       guard attribute(element!, kAXRoleAttribute) != nil else {
-        throw BridgeError("目标控件已失效；请重新 observe")
+        throw BridgeError("目标控件已失效；请重新 observe", reason: "stale_frame")
       }
     }
     guard let operation = args["operation"] as? String else {
@@ -540,7 +671,7 @@ extension Bridge {
     if operation == "layout" { return try layout(args) }
     if operation == "capture" { return try capture(args) }
     guard try identifyWindow(app.processIdentifier, window) == windowID else {
-      throw BridgeError("目标窗口身份已变化；请重新 observe")
+      throw BridgeError("目标窗口身份已变化；请重新 observe", reason: "stale_frame")
     }
     if let regionRoot {
       let reader = ObservationTree(projection: "compact") {
@@ -567,37 +698,38 @@ extension Bridge {
       snapshot = ""
       return try setControlState(kind, desired: desired.boolValue, element: element, app: app, window: window)
     }
-    if let element, string(element, kAXEnabledAttribute) == "0" { throw BridgeError("目标控件被禁用") }
+    if let element, string(element, kAXEnabledAttribute) == "0" {
+      throw BridgeError("目标控件被禁用", reason: "unsupported_action")
+    }
+    let modified = !(args["modifiers"] as? [String] ?? []).isEmpty
+    let pressable = try element.map { try publishedActions($0).contains(kAXPressAction) } ?? false
     // Consume the observation before the first mutation, including AX focus changes.
     snapshot = ""
     try checkCancellation()
-    if ["click", "type", "key", "scroll", "drag"].contains(operation)
-      && (element == nil || operation != "click" || args["button"] as? String == "right"
-        || args["count"] as? Int == 2
-        || (element.map { !actions($0).contains(kAXPressAction) } ?? false))
+    if ["click", "type", "key", "scroll", "drag", "hover"].contains(operation)
+      && (element == nil || operation != "click" || (args["button"] as? String ?? "left") != "left"
+        || (args["count"] as? Int ?? 1) > 1 || modified || !pressable)
     {
       return try directed(args, operation, element, app, window)
     }
     guard let element else { throw BridgeError("该动作需要 elementIndex") }
     try prepareInput(app, window)
-    defer { finishInput(window) }
+    defer { finishInput(window, near: element) }
+    var receipt: [String: Any] = [:]
     switch operation {
     case "click", "perform_action":
       let action = operation == "click" ? kAXPressAction : (args["name"] as? String ?? "")
       guard actions(element).contains(action) else {
-        throw BridgeError("控件不支持 \(action)；请使用其公开 action 或截图坐标")
+        throw BridgeError("控件不支持 \(action)；请使用其公开 action 或截图坐标", reason: "unsupported_action")
       }
-      if let r = try? rect(element), let bounds = try? rect(window) {
-        presentPointer(
-          CGPoint(x: r.midX, y: r.midY), bounds, app.processIdentifier, windowID, "move")
-      }
-      let result = AXUIElementPerformAction(element, action as CFString)
-      guard result == .success else {
-        throw BridgeError("AX action failed (\(result.rawValue))", "unknown")
-      }
+      let release = presentPress(element, window)
+      defer { release() }
+      receipt = try deliver(element, action)
     case "set_value":
       guard let value = args["text"] as? String else { throw BridgeError("text required") }
+      AXUIElementSetMessagingTimeout(element, 1)
       try set(element, kAXValueAttribute, value as CFString)
+      receipt = verifyValue(element, value)
     case "select_text":
       guard let phrase = args["text"] as? String, !phrase.isEmpty else {
         throw BridgeError("select_text requires nonempty text")
@@ -627,19 +759,17 @@ extension Bridge {
       try set(element, kAXSelectedTextRangeAttribute, selection)
     default: throw BridgeError("Unknown AX operation")
     }
-    if let r = try? rect(element), let bounds = try? rect(window) {
-      let point = CGPoint(x: r.midX, y: r.midY)
-      if operation == "click" {
-        presentPointer(point, bounds, app.processIdentifier, windowID, "up")
-      } else {
-        presentPointer(point, bounds, app.processIdentifier, windowID, "move")
-      }
+    if !["click", "perform_action"].contains(operation), let r = try? rect(element),
+      let bounds = try? rect(window)
+    {
+      presentPointer(
+        CGPoint(x: r.midX, y: r.midY), bounds, app.processIdentifier, windowID, "move")
     }
     // Successful close/cancel actions may destroy the surface before cursor bookkeeping.
     // That must not turn an already-applied action into an applied=no geometry error.
     if let target = try? rect(element), let b = try? rect(window) {
       cursor = CGPoint(x: target.midX - b.minX, y: target.midY - b.minY)
     }
-    return [:]
+    return receipt
   }
 }

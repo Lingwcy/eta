@@ -18,6 +18,7 @@ import { activeRootRun, runGrant } from "./approval-doc.ts";
 import type { Approval } from "./approval-doc.ts";
 import { createReviewTask } from "./review.ts";
 import { gitMetadataScope } from "../git/metadata.ts";
+import { restrictedApplication } from "@eta/computer-use/policy";
 import type { GitMetadataScope } from "../git/metadata.ts";
 import type { ReviewOptions } from "./review.ts";
 import { defaultApprovalReviewerMode } from "../../shared/runtime-settings.ts";
@@ -155,6 +156,22 @@ export function createSandboxApprovals(
         writableRoots.push(dirname(path));
       }
     }
+    if (call.name === "computer" && typeof call.arguments.app === "string") {
+      const app = restrictedApplication(call.arguments.app);
+      const { action } = call.arguments;
+      if (
+        app &&
+        typeof action === "string" &&
+        ["observe", "screenshot", "open", "list"].includes(action)
+      )
+        return {
+          reason: `需要在本次任务中操作敏感应用：${app}。它可以在工作区沙盒之外执行命令或读取凭证`,
+          readableRoots,
+          writableRoots,
+          networkAccess,
+          requiresUser: true,
+        };
+    }
     if (call.name === "bash") {
       if (mode === "read-only") reason = "只读模式下运行命令需要批准";
       if (call.arguments.sandbox !== undefined) {
@@ -274,6 +291,21 @@ export function createSandboxApprovals(
                 };
               if (previous.status === "pending") return { waitFor: previous.taskId };
             }
+            // Approving a restricted application covers the current task under the same policy.
+            if (
+              call.name === "computer" &&
+              rootRunId !== undefined &&
+              state?.requests.some(
+                (request) =>
+                  request.tool === "computer" &&
+                  request.rootRunId === rootRunId &&
+                  request.revision === (sandbox?.revision ?? 0) &&
+                  request.reason === scope.reason &&
+                  request.decidedBy === "user" &&
+                  (request.status === "approved" || request.status === "consumed"),
+              )
+            )
+              return;
             const { requiresUser: userOnly, reusable, ...fields } = scope;
             const grant = {
               ...fields,
