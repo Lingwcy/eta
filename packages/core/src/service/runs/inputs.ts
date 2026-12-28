@@ -8,7 +8,7 @@ import type { ImageAttachment } from "../../images/types.ts";
 import type { ThreadRuntime } from "../runtime/index.ts";
 import { CoreError } from "../errors.ts";
 
-type InputRecord = {
+export type InputRecord = {
   requestId: string;
   fingerprint: string;
   canonicalFingerprint?: string;
@@ -22,6 +22,10 @@ type InputRecord = {
   /** Absent on legacy records, whose withdrawal intent cannot be inferred. */
   withdrawn?: boolean;
   placedEntryId?: number;
+  /** Wall-clock timestamp (epoch ms) when the run settled with a final answer. */
+  completedAt?: number;
+  /** Assistant entry ID answering this input, recorded alongside `completedAt`. */
+  answerEntryId?: number;
 };
 
 export const InputsDoc = defineDoc<{ records: InputRecord[] }>({
@@ -118,6 +122,9 @@ export async function rememberInput(
       doc.records[index] = { ...current!, ...preview };
       if (current?.skillsPrepared) doc.records[index]!.skillsPrepared = true;
       if (current?.withdrawn) doc.records[index]!.withdrawn = true;
+      if (current?.completedAt !== undefined) doc.records[index]!.completedAt = current.completedAt;
+      if (current?.answerEntryId !== undefined)
+        doc.records[index]!.answerEntryId = current.answerEntryId;
       if (current?.placedEntryId !== undefined)
         doc.records[index]!.placedEntryId = current.placedEntryId;
       if (current?.recoverable === false) {

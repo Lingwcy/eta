@@ -7,7 +7,7 @@ import { EntranceAnimation, Reveal } from "@/components/ui/reveal";
 import { MessageMarkdown } from "./message-markdown";
 import type { AgentSnapshot, SnapshotTool } from "@eta/core/agent/protocol";
 import { TaskList } from "@/components/task-list";
-import { MessageUsage } from "./message-usage";
+import { MessageFooter, type MessageForkAction } from "./message-footer";
 import { ThinkingMessage } from "./thinking-message";
 import { isActivityMessage } from "./chat-messages";
 import { ActivitySummary } from "./activity-summary";
@@ -61,6 +61,10 @@ export function ChatMessage({
   animate = true,
   activity,
   onToggleChain,
+  entryId,
+  durationMs,
+  completedAt,
+  fork,
 }: {
   message: AgentSnapshot["transcript"][number]["message"];
   /** Already associated with this message, including its nested calls. */
@@ -69,6 +73,10 @@ export function ChatMessage({
   animate?: boolean;
   activity?: ActivityView;
   onToggleChain?: (id: string) => void;
+  entryId?: number;
+  durationMs?: number;
+  completedAt?: number;
+  fork?: MessageForkAction;
 }) {
   useTranslation();
   const markdownActions = useMarkdownActions();
@@ -186,7 +194,14 @@ export function ChatMessage({
               <div className="flex flex-col gap-2.5">
                 <MarkdownMessage text={text} />
                 {(message.stopReason === "stop" || message.stopReason === "length") && (
-                  <MessageUsage usage={message.usage} />
+                  <MessageFooter
+                    text={text}
+                    usage={message.usage}
+                    durationMs={durationMs}
+                    completedAt={completedAt}
+                    entryId={entryId}
+                    fork={entryId !== undefined ? fork : undefined}
+                  />
                 )}
               </div>
             ))}

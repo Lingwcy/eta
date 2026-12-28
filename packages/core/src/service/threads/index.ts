@@ -1,5 +1,10 @@
-import { withdrawInput } from "../runs/inputs.ts";
-import type { InputMode, WithdrawnInput } from "../../agent/protocol.ts";
+import { InputsDoc, inputRecords, withdrawInput } from "../runs/inputs.ts";
+import type { ForkThreadInput, InputMode, WithdrawnInput } from "../../agent/protocol.ts";
+import { SystemEntry } from "@eta/agent";
+import type { ContextEdit, Cursor, EntryDraft, EntryId, EntryRecord } from "@eta/agent";
+import { SubagentEventEntry } from "../../agent/extension/subagent/index.ts";
+import { SandboxDoc } from "../runtime/sandbox.ts";
+import { AgentModeDoc } from "../runtime/codemode.ts";
 import { canGenerateTitle, applyInputTitle, applyManualTitle } from "../titles/policy.ts";
 import type { SubagentCommand, SubagentSummary } from "../../shared/subagents.ts";
 import type { CreateThreadConfiguration, SnapshotResponse } from "../../agent/protocol.ts";
@@ -64,6 +69,7 @@ export class ThreadService extends Context.Service<
       requestId?: string,
       configuration?: CreateThreadConfiguration,
     ): Effect.Effect<OpenThread, ThreadError>;
+    fork(input: ForkThreadInput): Effect.Effect<OpenThread, ThreadError>;
     open(id: string): Effect.Effect<OpenThread, ThreadError>;
     configureSandbox(id: string, mode: SandboxMode): Effect.Effect<OpenThread, ThreadError>;
     decideApproval(
@@ -499,6 +505,271 @@ export class ThreadService extends Context.Service<
                       configuration?.sandboxMode,
                       ssh,
                     );
+                    yield* catalog.update((state) => ({
+                      ...state,
+                      threads: [...state.threads, thread],
+                    }));
+                  }).pipe(
+                    Effect.catch((error) =>
+                      Effect.gen(function* () {
+                        yield* registry
+                          .close(ref)
+                          .pipe(Effect.catch((cleanup) => Effect.logError(cleanup.message)));
+                        yield* repository
+                          .quarantine(ref)
+                          .pipe(Effect.catch((cleanup) => Effect.logError(cleanup.message)));
+                        return yield* Effect.fail(error);
+                      }),
+                    ),
+                  );
+                  return yield* open(thread.id);
+                }),
+              );
+            }),
+          ),
+        fork: (input) =>
+          lockedCreate(
+            Effect.gen(function* () {
+              if (
+                input.atEntryId !== undefined &&
+                (!Number.isSafeInteger(input.atEntryId) || input.atEntryId <= 0)
+              ) {
+                return yield* new CoreError({
+                  code: "InvalidInput",
+                  message: "分支位置参数无效",
+                });
+              }
+              const source = yield* get(input.threadId);
+              if (
+                source.ssh &&
+                input.workspaceId !== undefined &&
+                input.workspaceId !== source.workspaceId
+              ) {
+                return yield* new CoreError({
+                  code: "InvalidInput",
+                  message: "SSH 会话仅支持在当前目录创建分支",
+                });
+              }
+              const targetWorkspaceId = input.workspaceId ?? source.workspaceId;
+              if (input.requestId) {
+                const existing = (yield* catalog.read).threads.find(
+                  (thread) => thread.requestId === input.requestId,
+                );
+                if (existing) {
+                  if (
+                    existing.workspaceId !== targetWorkspaceId ||
+                    !sshBindingEquals(existing.ssh, source.ssh)
+                  ) {
+                    return yield* new CoreError({
+                      code: "InvalidInput",
+                      message: "此分支创建请求已经绑定到另一个工作区",
+                    });
+                  }
+                  return yield* lockedThread(existing.id, open(existing.id));
+                }
+              }
+              const targetWorkspace = yield* workspaces.validate(targetWorkspaceId);
+              const copied = yield* lockedThread(
+                source.id,
+                Effect.gen(function* () {
+                  const sourceRuntime = yield* registry.acquire(
+                    source.sessionRef,
+                    undefined,
+                    undefined,
+                    source.ssh,
+                  );
+                  return yield* adapter("无法读取原会话历史", async () => {
+                    const [sourceAgent, sourceSandbox, sourceAgentMode, sourceInputs] =
+                      await Promise.all([
+                        sourceRuntime.conversation.agent(BACKGROUND_CONTEXT),
+                        sourceRuntime.harness.snapshot(SandboxDoc, BACKGROUND_CONTEXT),
+                        sourceRuntime.harness.snapshot(
+                          AgentModeDoc,
+                          sourceRuntime.conversation.id,
+                          BACKGROUND_CONTEXT,
+                        ),
+                        inputRecords(sourceRuntime),
+                      ]);
+                    const allEntries: EntryRecord[] = [];
+                    let cursor: Cursor | undefined;
+                    do {
+                      const page = await sourceRuntime.conversation.entries(
+                        {},
+                        200,
+                        cursor,
+                        BACKGROUND_CONTEXT,
+                      );
+                      allEntries.push(...page.items);
+                      cursor = page.next;
+                    } while (cursor !== undefined);
+                    allEntries.sort((a, b) => a.id - b.id);
+                    if (
+                      input.atEntryId !== undefined &&
+                      !allEntries.some((entry) => entry.id === input.atEntryId)
+                    ) {
+                      throw new CoreError({
+                        code: "NotFound",
+                        message: "指定的分支消息不存在",
+                      });
+                    }
+                    const cutoff = input.atEntryId;
+                    const entries = allEntries.filter(
+                      (entry) =>
+                        (cutoff === undefined || entry.id <= cutoff) &&
+                        !SystemEntry.is(entry) &&
+                        !SubagentEventEntry.is(entry),
+                    );
+                    return {
+                      sourceAgent,
+                      sandboxMode: sourceSandbox?.mode,
+                      agentMode: sourceAgentMode?.mode,
+                      sourceInputs,
+                      entries,
+                    };
+                  });
+                }),
+              );
+              const defaults = yield* settings.read;
+              const preferredModel =
+                copied.sourceAgent.model &&
+                models.models.getModel(
+                  copied.sourceAgent.model.provider,
+                  copied.sourceAgent.model.modelId,
+                )
+                  ? {
+                      provider: copied.sourceAgent.model.provider,
+                      id: copied.sourceAgent.model.modelId,
+                    }
+                  : yield* models.select(defaults);
+              const selected = models.models.getModel(preferredModel.provider, preferredModel.id);
+              if (!selected) {
+                return yield* new CoreError({
+                  code: "ModelUnavailable",
+                  message: "模型不可用",
+                });
+              }
+              const thinkingLevel = clampThinkingLevel(
+                selected,
+                copied.sourceAgent.thinkingLevel ?? defaults.defaultThinkingLevel,
+              );
+              const instructions = yield* resources.instructions(targetWorkspace.cwd);
+              const ref = yield* repository.create(targetWorkspace.cwd);
+              const now = DateTime.toEpochMillis(yield* DateTime.now);
+              const baseTitle = source.title.trim();
+              const hasRealTitle = Boolean(baseTitle) && source.titleSource !== "temporary";
+              const title = hasRealTitle
+                ? baseTitle.endsWith("(Fork)")
+                  ? baseTitle
+                  : `${baseTitle} (Fork)`
+                : "新会话";
+              const inheritProjectId =
+                targetWorkspace.projectId === null &&
+                targetWorkspace.id === source.workspaceId &&
+                source.projectId !== undefined
+                  ? { projectId: source.projectId }
+                  : {};
+              const thread: ThreadMetadata = {
+                id: randomUUID(),
+                workspaceId: targetWorkspace.id,
+                ...inheritProjectId,
+                sessionRef: ref,
+                title,
+                titleSource: hasRealTitle ? "manual" : "temporary",
+                createdAt: now,
+                ...(input.requestId ? { requestId: input.requestId } : {}),
+                ...(source.ssh ? { ssh: source.ssh } : {}),
+              };
+              return yield* lockedThread(
+                thread.id,
+                Effect.gen(function* () {
+                  yield* Effect.gen(function* () {
+                    const runtime = yield* registry.acquire(
+                      ref,
+                      {
+                        model: { provider: preferredModel.provider, modelId: preferredModel.id },
+                        thinkingLevel: thinkingLevel === "off" ? null : thinkingLevel,
+                        cwd: targetWorkspace.cwd,
+                        instructions,
+                      },
+                      copied.sandboxMode,
+                      source.ssh,
+                    );
+                    if (copied.entries.length > 0 || copied.agentMode) {
+                      yield* adapter("无法复制分支会话历史", async () => {
+                        await runtime.conversation.commit(async (tx) => {
+                          const idMap = new Map<EntryId, EntryId>();
+                          for (const entry of copied.entries) {
+                            let remappedHead: EntryId | "self" | undefined;
+                            if (entry.head !== undefined) {
+                              if (entry.head === entry.id) {
+                                remappedHead = "self";
+                              } else {
+                                const direct = idMap.get(entry.head);
+                                if (direct !== undefined) {
+                                  remappedHead = direct;
+                                } else {
+                                  const nextKept = [...idMap.entries()].find(
+                                    ([oldId]) => oldId >= entry.head!,
+                                  );
+                                  remappedHead = nextKept ? nextKept[1] : "self";
+                                }
+                              }
+                            }
+                            let remappedEdits: ContextEdit[] | undefined;
+                            if (entry.edits?.length) {
+                              const mapped: ContextEdit[] = [];
+                              for (const edit of entry.edits) {
+                                const target = idMap.get(edit.target);
+                                if (target !== undefined) mapped.push({ ...edit, target });
+                              }
+                              if (mapped.length > 0) remappedEdits = mapped;
+                            }
+                            const draft: EntryDraft = {
+                              kind: entry.kind,
+                              ...(entry.model !== undefined ? { model: entry.model } : {}),
+                              ...(entry.data !== undefined ? { data: entry.data } : {}),
+                              ...(remappedHead !== undefined ? { head: remappedHead } : {}),
+                              ...(remappedEdits !== undefined ? { edits: remappedEdits } : {}),
+                            };
+                            const written = await tx.appendEntry(runtime.conversation.id, draft);
+                            idMap.set(entry.id, written.id);
+                          }
+                          if (copied.agentMode) {
+                            const modeDoc = await tx.doc(AgentModeDoc, runtime.conversation.id);
+                            modeDoc.mode = copied.agentMode;
+                          }
+                          const inputsDoc = await tx.doc(InputsDoc, runtime.conversation.id);
+                          for (const record of copied.sourceInputs) {
+                            if (
+                              record.answerEntryId === undefined ||
+                              record.completedAt === undefined
+                            )
+                              continue;
+                            const mappedAnswer = idMap.get(record.answerEntryId as EntryId);
+                            if (mappedAnswer === undefined) continue;
+                            const mappedPlaced =
+                              record.placedEntryId !== undefined
+                                ? idMap.get(record.placedEntryId as EntryId)
+                                : undefined;
+                            inputsDoc.records.push({
+                              requestId: `fork:${randomUUID()}`,
+                              fingerprint: record.fingerprint,
+                              ...(record.canonicalFingerprint
+                                ? { canonicalFingerprint: record.canonicalFingerprint }
+                                : {}),
+                              submittedAt: record.submittedAt,
+                              mode: record.mode,
+                              images: record.images,
+                              ...(mappedPlaced !== undefined
+                                ? { placedEntryId: mappedPlaced }
+                                : {}),
+                              completedAt: record.completedAt,
+                              answerEntryId: mappedAnswer,
+                            });
+                          }
+                        }, BACKGROUND_CONTEXT);
+                      });
+                    }
                     yield* catalog.update((state) => ({
                       ...state,
                       threads: [...state.threads, thread],

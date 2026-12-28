@@ -36,7 +36,7 @@ import type {
   WorkspaceChangesInput,
   WorkspaceFileDiffInput,
 } from "@eta/core/shared/diff";
-import type { CreateThreadConfiguration } from "@eta/core/agent/protocol";
+import type { CreateThreadConfiguration, ForkThreadInput } from "@eta/core/agent/protocol";
 import type { BotConnection, BotState } from "./shared/bot.ts";
 import type { SubagentCommand, SubagentSummary } from "@eta/core/shared/subagents";
 import type { ImageAttachment, ImageSource } from "@eta/core/images/types";
@@ -244,6 +244,7 @@ export interface DesktopBridge extends AgentBridge {
     configuration?: CreateThreadConfiguration,
     environment?: "local" | "cloud" | "ssh",
   ): Promise<SessionResponse>;
+  forkThread?(input: ForkThreadInput): Promise<SessionResponse>;
   sshSnapshot(configPath?: string): Promise<SshDiscoverySnapshot>;
   sshProbe(binding: SshBinding): Promise<SshProbeResult>;
   sshConnectStart(binding: SshBinding): Promise<SshConnectState>;

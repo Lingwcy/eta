@@ -21,7 +21,7 @@ import {
 } from "@eta/ssh";
 import { DesktopPluginManager } from "./plugins/index.ts";
 import { LocalizedError } from "../shared/i18n/messages.ts";
-import type { CreateThreadConfiguration } from "@eta/core/agent/protocol";
+import type { CreateThreadConfiguration, ForkThreadInput } from "@eta/core/agent/protocol";
 import { DesktopBot, withBot } from "./bot.ts";
 import type { SubagentCommand } from "@eta/core/shared/subagents";
 import { readFile, stat } from "node:fs/promises";
@@ -373,6 +373,7 @@ async function createLocalDesktopApplication(
         requestId?: string,
         configuration?: CreateThreadConfiguration,
       ) => selectThread(threads.create(workspaceId, requestId, configuration)),
+      forkThread: (input: ForkThreadInput) => selectThread(threads.fork(input)),
       openThread: (id: string) => selectThread(threads.open(id)),
       operation: (id: string, operationId: string) => run(threads.operation(id, operationId)),
       threadFile: async (id: string) => {

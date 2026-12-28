@@ -32,6 +32,7 @@ export function App() {
       desktop={shell.desktop}
       onOverlay={shell.setThreadOverlay}
       onSchedule={shell.addSchedule}
+      onOpenThread={(id, workspaceId) => shell.navigation.tabs.openThread(id, workspaceId)}
     >
       <ToastNotice message={shell.desktop.error ?? shell.actionError} />
       {shell.creatingSchedule && shell.desktop.library && (

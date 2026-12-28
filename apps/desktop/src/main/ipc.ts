@@ -140,6 +140,15 @@ const Command = Schema.Union([
       }),
     ),
   }),
+  Schema.Struct({
+    type: Schema.Literal("fork-thread"),
+    input: Schema.Struct({
+      threadId: Id,
+      atEntryId: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThan(0))),
+      workspaceId: Schema.optionalKey(Id),
+      requestId: Schema.optionalKey(Id),
+    }),
+  }),
   Schema.Struct({ type: Schema.Literal("open"), id: Id }),
   Schema.Struct({ type: Schema.Literal("operation"), id: Id, operationId: Id }),
   Schema.Struct({ type: Schema.Literal("withdraw-input"), id: Id, operationId: Id }),
@@ -441,6 +450,8 @@ export async function dispatchCommand(application: DesktopApplication, raw: unkn
         command.configuration,
         command.environment,
       );
+    case "fork-thread":
+      return application.forkThread(command.input);
     case "open":
       return application.openThread(command.id);
     case "operation":

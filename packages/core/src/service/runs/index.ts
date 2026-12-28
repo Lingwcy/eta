@@ -10,6 +10,7 @@ import { randomUUID } from "node:crypto";
 import {
   canonicalInputFingerprint,
   checkQueueCapacity,
+  InputsDoc,
   inputFingerprint,
   inputRecords,
   placeInterruptedInputs,
@@ -201,7 +202,8 @@ export class RunSupervisorService extends Context.Service<
                 continue;
               }
               owner.closing = true;
-              // Converge any legacy inbox left by a preserved failed run before releasing ownership.
+              // Converge any legacy inbox left by a preserved failed run and record completion times.
+              const settledAt = Date.now();
               await runtime.conversation.commit(async (tx) => {
                 const inbox = await tx.doc(InboxDoc, runtime.conversation.id);
                 for (let index = inbox.items.length - 1; index >= 0; index--) {
@@ -209,6 +211,19 @@ export class RunSupervisorService extends Context.Service<
                   if (input.mode === "write") continue;
                   tx.settleSubmission(input.id, { status: "unanswered", reason: "run_failed" });
                   inbox.items.splice(index, 1);
+                }
+                const inputsDoc = await tx.doc(InputsDoc, runtime.conversation.id);
+                for (const record of inputsDoc.records) {
+                  if (record.completedAt !== undefined || record.id === undefined) continue;
+                  const receipt = await tx.submission(record.id as SubmissionRecord["id"]);
+                  if (
+                    receipt?.type === "input" &&
+                    receipt.status === "done" &&
+                    receipt.answer !== undefined
+                  ) {
+                    record.completedAt = Math.max(record.submittedAt, settledAt);
+                    record.answerEntryId = receipt.answer;
+                  }
                 }
               }, BACKGROUND_CONTEXT);
               if (owner.kind === "run" && leases.get(runtime) === owner)

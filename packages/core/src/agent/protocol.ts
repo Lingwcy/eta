@@ -23,6 +23,13 @@ export interface CreateThreadConfiguration {
   thinkingLevel: ThinkingLevel;
 }
 
+export interface ForkThreadInput {
+  readonly threadId: string;
+  readonly atEntryId?: number;
+  readonly workspaceId?: string;
+  readonly requestId?: string;
+}
+
 export type AgentModel = Pick<Model<Api>, "id" | "provider" | "name" | "contextWindow"> &
   Partial<Pick<Model<Api>, "input" | "inputLimits">> & {
     readonly thinkingLevels: readonly ThinkingLevel[];
@@ -114,6 +121,10 @@ export interface AgentSnapshot {
     message: Message;
     requestId?: string;
     toolStatus?: "stopped";
+    /** Elapsed wall-clock duration of the user turn that ended with this assistant message. */
+    durationMs?: number;
+    /** Completion timestamp (epoch ms) of the turn that ended with this assistant message. */
+    completedAt?: number;
   }[];
   operation:
     | (Omit<OperationAdmission, "operationId" | "status"> & {

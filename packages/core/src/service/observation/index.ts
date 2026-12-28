@@ -276,6 +276,34 @@ async function project(
   for (const record of inputMetadata) {
     if (record.placedEntryId !== undefined) requestIds.set(record.placedEntryId, record.requestId);
   }
+  const entryTime = (id: number | undefined) =>
+    (id === undefined ? undefined : derived.byId.get(id)?.model?.[0]?.timestamp) ??
+    runtime.ref.metadata.createdAt;
+  const answerTimings = new Map<number, { durationMs: number; completedAt: number }>();
+  for (const record of inputMetadata) {
+    if (record.answerEntryId !== undefined && record.completedAt !== undefined) {
+      answerTimings.set(record.answerEntryId, {
+        durationMs: Math.max(0, record.completedAt - record.submittedAt),
+        completedAt: record.completedAt,
+      });
+    }
+  }
+  for (const receipt of receipts) {
+    if (receipt.type !== "input" || receipt.status !== "done" || receipt.answer === undefined)
+      continue;
+    if (answerTimings.has(receipt.answer)) continue;
+    const matched = inputMetadata.find(
+      (input) => input.id === receipt.id || input.requestId === receipt.requestId,
+    );
+    const startedAt = matched?.submittedAt ?? entryTime(receipt.entry);
+    const completedAt = matched?.completedAt ?? entryTime(receipt.answer);
+    if (completedAt >= startedAt) {
+      answerTimings.set(receipt.answer, {
+        durationMs: completedAt - startedAt,
+        completedAt,
+      });
+    }
+  }
   // Automatic reports remain model context, but are not messages authored by the user.
   const transcript = history
     .filter(
@@ -287,41 +315,46 @@ async function project(
     )
     .flatMap((entry) =>
       (entry.model ?? [])
-        .map((message, index) => ({
-          id: `${entry.id}:${index}`,
-          type: "message" as const,
-          ...(message.role === "user" && requestIds.has(entry.id)
-            ? { requestId: requestIds.get(entry.id) }
-            : {}),
-          message:
-            message.role === "toolResult" &&
-            message.toolName === "edit" &&
-            !message.isError &&
-            Predicate.isObject(message.details) &&
-            typeof message.details.patch === "string" &&
-            !Predicate.isObject(message.details.fileChange)
-              ? {
-                  ...message,
-                  details: {
-                    fileChange: { id: `legacy:${entry.id}:${index}`, path: "", status: "recorded" },
-                  },
-                }
-              : message,
-          ...(message.role === "toolResult" &&
-          ToolResultEntry.is(entry) &&
-          entry.data?.diagnostics.some((diagnostic) => diagnostic.code === "aborted")
-            ? { toolStatus: "stopped" as const }
-            : {}),
-        }))
+        .map((message, index) => {
+          const timing = message.role === "assistant" ? answerTimings.get(entry.id) : undefined;
+          return {
+            id: `${entry.id}:${index}`,
+            type: "message" as const,
+            ...(message.role === "user" && requestIds.has(entry.id)
+              ? { requestId: requestIds.get(entry.id) }
+              : {}),
+            ...(timing ? { durationMs: timing.durationMs, completedAt: timing.completedAt } : {}),
+            message:
+              message.role === "toolResult" &&
+              message.toolName === "edit" &&
+              !message.isError &&
+              Predicate.isObject(message.details) &&
+              typeof message.details.patch === "string" &&
+              !Predicate.isObject(message.details.fileChange)
+                ? {
+                    ...message,
+                    details: {
+                      fileChange: {
+                        id: `legacy:${entry.id}:${index}`,
+                        path: "",
+                        status: "recorded",
+                      },
+                    },
+                  }
+                : message,
+            ...(message.role === "toolResult" &&
+            ToolResultEntry.is(entry) &&
+            entry.data?.diagnostics.some((diagnostic) => diagnostic.code === "aborted")
+              ? { toolStatus: "stopped" as const }
+              : {}),
+          };
+        })
         .filter(({ message }) => message.role !== "system"),
     );
   const failed = terminal?.status === "unanswered" && terminal.reason !== "aborted";
   // 1.0 receipts do not contain wall-clock times; use persisted transcript timestamps, not reload time.
   const timestamp =
     transcript.findLast(({ message }) => message.timestamp !== undefined)?.message.timestamp ??
-    runtime.ref.metadata.createdAt;
-  const entryTime = (id: number | undefined) =>
-    (id === undefined ? undefined : derived.byId.get(id)?.model?.[0]?.timestamp) ??
     runtime.ref.metadata.createdAt;
   const active = receipts.find((receipt) => receipt.id === live.run?.inputs[0]);
   const inputTime = (receipt: SubmissionRecord | undefined) =>
@@ -438,7 +471,10 @@ async function project(
           operationId: String(terminal.id),
           kind: "run",
           startedAt: inputTime(terminal),
-          endedAt: terminal.status === "done" ? entryTime(terminal.answer) : timestamp,
+          endedAt:
+            terminal.status === "done"
+              ? (answerTimings.get(terminal.answer!)?.completedAt ?? entryTime(terminal.answer))
+              : timestamp,
           fromTipId: null,
           tipId: null,
           status: terminal.status === "done" ? "completed" : failed ? "failed" : "aborted",

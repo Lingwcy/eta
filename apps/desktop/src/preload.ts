@@ -138,6 +138,7 @@ const bridge: DesktopBridge = {
       ...(configuration ? { configuration } : {}),
       ...(environment ? { environment } : {}),
     }),
+  forkThread: (input) => invoke("eta:command", { type: "fork-thread", input }),
   sshSnapshot: (configPath) =>
     invoke("eta:command", {
       type: "ssh-snapshot",

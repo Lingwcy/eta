@@ -20,11 +20,14 @@ import {
   Folder,
   FolderMinus,
   FolderSymlink,
+  GitBranch,
+  GitFork,
   Pencil,
   Trash2,
   AppWindow,
 } from "lucide-react";
 import type { DesktopLibraryController } from "@/agent/use-desktop-library";
+import { forkConversation } from "@/agent/fork-thread";
 import type { ThreadMetadata } from "@eta/core/shared/threads";
 import { threadProjectId } from "@eta/core/shared/thread-project";
 import {
@@ -46,6 +49,7 @@ const Actions = createContext<{
   desktop: DesktopLibraryController;
   edit: (value: Edit) => void;
   schedule?: (id: string) => void;
+  openThread?: (id: string, workspaceId: string) => void;
   overlay: (open: boolean) => void;
 } | null>(null);
 
@@ -53,11 +57,13 @@ export function ThreadActionsProvider({
   desktop,
   onOverlay,
   onSchedule,
+  onOpenThread,
   children,
 }: {
   desktop: DesktopLibraryController;
   onOverlay: (open: boolean) => void;
   onSchedule?: (id: string) => void;
+  onOpenThread?: (id: string, workspaceId: string) => void;
   children: ReactNode;
 }) {
   const [edit, setEdit] = useState<Edit | null>(null);
@@ -67,7 +73,13 @@ export function ThreadActionsProvider({
   }, [menuOpen, edit, onOverlay]);
   return (
     <Actions.Provider
-      value={{ desktop, edit: setEdit, overlay: setMenuOpen, schedule: onSchedule }}
+      value={{
+        desktop,
+        edit: setEdit,
+        overlay: setMenuOpen,
+        schedule: onSchedule,
+        openThread: onOpenThread,
+      }}
     >
       {children}
       <Dialog
@@ -129,6 +141,48 @@ export function ThreadContextMenu({
           <Pencil size={16} />
           {t("chat:threadActions.rename")}
         </ContextMenuItem>
+        {typeof window.eta?.forkThread === "function" && (
+          <ContextMenuSubmenu>
+            <ContextMenuSubmenuTrigger disabled={desktop.busy}>
+              <GitFork size={16} />
+              {t("chat:threadActions.forkConversation")}
+            </ContextMenuSubmenuTrigger>
+            <ContextMenuContent submenu>
+              <ContextMenuItem
+                disabled={desktop.busy}
+                onClick={() =>
+                  void forkConversation({
+                    threadId: thread.id,
+                    mode: "current",
+                    workspaceId: thread.workspaceId,
+                    projectId: projectId ?? undefined,
+                    desktop,
+                    onOpenThread: actions.openThread,
+                  })
+                }
+              >
+                <Folder size={16} />
+                {t("chat:threadActions.forkInCurrentFolder")}
+              </ContextMenuItem>
+              <ContextMenuItem
+                disabled={desktop.busy || Boolean(thread.ssh) || !projectId}
+                onClick={() =>
+                  void forkConversation({
+                    threadId: thread.id,
+                    mode: "worktree",
+                    workspaceId: thread.workspaceId,
+                    projectId: projectId ?? undefined,
+                    desktop,
+                    onOpenThread: actions.openThread,
+                  })
+                }
+              >
+                <GitBranch size={16} />
+                {t("chat:threadActions.forkInNewWorktree")}
+              </ContextMenuItem>
+            </ContextMenuContent>
+          </ContextMenuSubmenu>
+        )}
         <ContextMenuSubmenu>
           <ContextMenuSubmenuTrigger disabled={desktop.busy}>
             <FolderSymlink size={16} />
