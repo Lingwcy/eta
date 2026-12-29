@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "expo-router";
 import * as ImagePicker from "expo-image-picker";
 import { pickedImage } from "../images.ts";
@@ -10,6 +10,8 @@ import {
   StyleSheet,
   Text,
   View,
+  type NativeScrollEvent,
+  type NativeSyntheticEvent,
 } from "react-native";
 import {
   ArrowDown,
@@ -117,6 +119,46 @@ export function ChatScreen() {
     [snapshot, state.submittedInputs, state.threadId],
   );
   const tools = useMemo(() => (snapshot ? buildToolIndex(snapshot) : undefined), [snapshot]);
+  const keyExtractor = useCallback(
+    (turn: ConversationTurn) => `${state.threadId ?? "draft"}:${turn.id}`,
+    [state.threadId],
+  );
+  const renderTurn = useCallback(
+    ({ item }: { item: ConversationTurn }) =>
+      snapshot && tools ? (
+        item.role === "assistant" ? (
+          <MessageView messages={item.messages} snapshot={snapshot} tools={tools} />
+        ) : (
+          <MessageView message={item.message} snapshot={snapshot} tools={tools} />
+        )
+      ) : null,
+    [snapshot, tools],
+  );
+  const handleScroll = useCallback(({ nativeEvent }: NativeSyntheticEvent<NativeScrollEvent>) => {
+    const near =
+      nativeEvent.contentSize.height -
+        nativeEvent.layoutMeasurement.height -
+        nativeEvent.contentOffset.y <
+      60;
+    if (atBottom.current !== near) {
+      atBottom.current = near;
+      setAway(!near);
+    }
+  }, []);
+  const keepAtBottom = useCallback(() => {
+    if (atBottom.current) list.current?.scrollToEnd({ animated: false });
+  }, []);
+  const listContentStyle = useMemo(
+    () => (turns.length ? styles.messages : [styles.messages, styles.emptyList]),
+    [turns.length],
+  );
+  const progress = useMemo(
+    () =>
+      snapshot && tools ? (
+        <ToolProgress key={state.threadId} turns={turns} tools={tools} snapshot={snapshot} />
+      ) : undefined,
+    [snapshot, tools, turns, state.threadId],
+  );
   const waitingForReply = isWaitingForReply(snapshot, turns);
   const workspace = state.library?.workspaces.find((value) => value.id === state.workspaceId);
   const group =
@@ -282,38 +324,18 @@ export function ChatScreen() {
             ref={list}
             style={styles.list}
             data={turns}
-            keyExtractor={(turn) => `${state.threadId ?? "draft"}:${turn.id}`}
+            keyExtractor={keyExtractor}
             keyboardShouldPersistTaps="handled"
             keyboardDismissMode={Platform.OS === "ios" ? "interactive" : "on-drag"}
-            contentContainerStyle={[styles.messages, !turns.length && styles.emptyList]}
-            renderItem={({ item }) =>
-              snapshot && tools ? (
-                item.role === "assistant" ? (
-                  <MessageView messages={item.messages} snapshot={snapshot} tools={tools} />
-                ) : (
-                  <MessageView message={item.message} snapshot={snapshot} tools={tools} />
-                )
-              ) : null
-            }
+            contentContainerStyle={listContentStyle}
+            renderItem={renderTurn}
             initialNumToRender={12}
             maxToRenderPerBatch={8}
             windowSize={7}
-            onScroll={({ nativeEvent }) => {
-              const near =
-                nativeEvent.contentSize.height -
-                  nativeEvent.layoutMeasurement.height -
-                  nativeEvent.contentOffset.y <
-                60;
-              atBottom.current = near;
-              setAway(!near);
-            }}
+            onScroll={handleScroll}
             scrollEventThrottle={100}
-            onContentSizeChange={() => {
-              if (atBottom.current) list.current?.scrollToEnd({ animated: false });
-            }}
-            onLayout={() => {
-              if (atBottom.current) list.current?.scrollToEnd({ animated: false });
-            }}
+            onContentSizeChange={keepAtBottom}
+            onLayout={keepAtBottom}
             ListEmptyComponent={
               fresh ? (
                 <View style={styles.welcome}>
@@ -395,17 +417,7 @@ export function ChatScreen() {
           )}
           <ComposerInput
             compact={!fresh}
-            progress={
-              snapshot &&
-              tools && (
-                <ToolProgress
-                  key={state.threadId}
-                  turns={turns}
-                  tools={tools}
-                  snapshot={snapshot}
-                />
-              )
-            }
+            progress={progress}
             images={images}
             onAddImages={() => {
               void selectImages();
