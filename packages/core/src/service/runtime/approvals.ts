@@ -7,6 +7,7 @@ import type { Context } from "@earendil-works/chord/context";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import { defineTask, hook, LiveDoc, ROOT_CONVERSATION_ID, ToolTask } from "@eta/agent";
 import type { ConversationId, Harness, JsonObject, TaskId, Tx } from "@eta/agent";
+import type { HarnessToolCallUpdate } from "@eta/harness/types";
 import type { ToolCall } from "@earendil-works/pi-ai";
 import { Schema } from "effect";
 import type { SandboxApproval } from "../../shared/sandbox.ts";
@@ -55,6 +56,7 @@ export function createSandboxApprovals(
   release: (taskId: string) => Promise<void>,
   deniedRoots: readonly string[] = [],
   review?: ReviewOptions,
+  notify?: () => void,
 ) {
   const reviewTask = review && createReviewTask(review);
   const commit = async (
@@ -258,6 +260,12 @@ export function createSandboxApprovals(
     }
     return streak;
   };
+  // An external CLI owns the tool, not an Eta tool task. Only the live RPC can consume
+  // its single decision; never persist it as a sandbox grant or replay it after restart.
+  const external = new Map<
+    string,
+    { request: SandboxApproval; finish: (approved: boolean) => void }
+  >();
   return {
     extension: {
       name: "eta-sandbox-approvals",
@@ -426,10 +434,52 @@ export function createSandboxApprovals(
         }),
       ],
     },
-    list: async () =>
-      ((await harness().snapshot(ApprovalsDoc, BACKGROUND_CONTEXT))?.requests ?? [])
+    requestExternal(
+      tool: HarnessToolCallUpdate,
+      signal: AbortSignal,
+      mode: SandboxApproval["mode"],
+      revision: number,
+    ) {
+      if (signal.aborted || !notify) return Promise.resolve(false);
+      const id = randomUUID();
+      return new Promise<boolean>((resolve) => {
+        const cancel = () => finish(false);
+        const finish = (approved: boolean) => {
+          if (!external.delete(id)) return;
+          signal.removeEventListener("abort", cancel);
+          resolve(approved && !signal.aborted);
+          notify();
+        };
+        external.set(id, {
+          finish,
+          request: {
+            id,
+            toolTaskId: `acp:${tool.callId}`,
+            conversationId: String(ROOT_CONVERSATION_ID),
+            tool: tool.name,
+            args: tool.args,
+            reason: `Antigravity: ${tool.description || tool.rawName}`,
+            mode,
+            revision,
+            status: "pending",
+            networkAccess: false,
+            readableRoots: [],
+            writableRoots: [],
+          },
+        });
+        signal.addEventListener("abort", cancel, { once: true });
+        notify();
+      });
+    },
+    cancelExternal() {
+      for (const item of external.values()) item.finish(false);
+    },
+    list: async (): Promise<SandboxApproval[]> => [
+      ...((await harness().snapshot(ApprovalsDoc, BACKGROUND_CONTEXT))?.requests ?? [])
         .filter((request) => request.status === "pending")
         .map(publicApproval),
+      ...Array.from(external.values(), (item) => item.request),
+    ],
     /** Recent decisions made without the user, so the client can show what was granted on its behalf. */
     history: async (limit = 20) =>
       ((await harness().snapshot(ApprovalsDoc, BACKGROUND_CONTEXT))?.requests ?? [])
@@ -486,6 +536,13 @@ export function createSandboxApprovals(
       approved: boolean,
       reuse: "call" | "run" = "call",
     ) => {
+      const rpc = external.get(id);
+      if (rpc) {
+        if (reuse !== "call" || conversationId !== ROOT_CONVERSATION_ID)
+          throw new CoreError({ code: "InvalidInput", message: "外部工具仅支持单次审批" });
+        rpc.finish(approved);
+        return;
+      }
       let reviewed: Approval | undefined;
       await commit(
         conversationId,

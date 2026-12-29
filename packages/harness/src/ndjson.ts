@@ -17,7 +17,7 @@ export class NdjsonLineSplitter {
   private readonly maxLineBytes: number;
   private readonly onLine: (line: string) => void;
   private readonly onOversizedLine?: (byteLength: number) => void;
-  private chunks: Buffer[] = [];
+  private buffer = Buffer.alloc(0);
   private bufferedBytes = 0;
   private discarding = false;
   private discardedBytes = 0;
@@ -83,21 +83,25 @@ export class NdjsonLineSplitter {
       this.resetBuffer();
       return;
     }
-    // Copy the slice so a large parent slab is never pinned across reads.
-    this.chunks.push(Buffer.from(fragment));
-    this.bufferedBytes += fragment.length;
+    // A peer may send an entire frame one byte at a time. Bound both storage and metadata.
+    const needed = this.bufferedBytes + fragment.length;
+    if (needed > this.buffer.length) {
+      const capacity = Math.min(this.maxLineBytes, Math.max(4096, needed, this.buffer.length * 2));
+      const next = Buffer.allocUnsafe(capacity);
+      this.buffer.copy(next, 0, 0, this.bufferedBytes);
+      this.buffer = next;
+    }
+    fragment.copy(this.buffer, this.bufferedBytes);
+    this.bufferedBytes = needed;
   }
 
   private emitLine(tail: Buffer): void {
-    const combined =
-      this.chunks.length === 0
-        ? tail
-        : tail.length === 0
-          ? this.chunks.length === 1
-            ? this.chunks[0]!
-            : Buffer.concat(this.chunks, this.bufferedBytes)
-          : Buffer.concat([...this.chunks, tail], this.bufferedBytes + tail.length);
-    this.resetBuffer();
+    let combined = tail;
+    if (this.bufferedBytes) {
+      this.appendFragment(tail);
+      combined = this.buffer.subarray(0, this.bufferedBytes);
+      this.resetBuffer();
+    }
     const trimmedEnd =
       combined.length > 0 && combined[combined.length - 1] === CR_BYTE
         ? combined.subarray(0, combined.length - 1)
@@ -107,7 +111,7 @@ export class NdjsonLineSplitter {
   }
 
   private resetBuffer(): void {
-    this.chunks = [];
+    if (this.buffer.length > 64 * 1024) this.buffer = Buffer.alloc(0);
     this.bufferedBytes = 0;
   }
 }

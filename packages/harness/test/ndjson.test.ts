@@ -1,3 +1,5 @@
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
 import { describe, expect, it } from "vite-plus/test";
 import { NdjsonLineSplitter } from "../src/ndjson.ts";
 
@@ -51,3 +53,25 @@ describe("NdjsonLineSplitter", () => {
     expect(oversizedBytes[0]).toBeGreaterThan(200);
   });
 });
+
+it("bounds fragment metadata for megabytes of one-byte ACP reads under a small heap", async () => {
+  const source = new URL("../src/ndjson.ts", import.meta.url).href;
+  const { stdout } = await promisify(execFile)(
+    process.execPath,
+    [
+      "--max-old-space-size=48",
+      "--experimental-strip-types",
+      "--input-type=module",
+      "-e",
+      `
+    import {NdjsonLineSplitter} from ${JSON.stringify(source)};
+    const splitter=new NdjsonLineSplitter({onLine:line=>console.log(line.length)});
+    const byte=Buffer.from("x");
+    for(let i=0;i<2*1024*1024;i++) splitter.push(byte);
+    splitter.push("\\n");
+  `,
+    ],
+    { timeout: 25000 },
+  );
+  expect(stdout.trim()).toBe("2097152");
+}, 30000);

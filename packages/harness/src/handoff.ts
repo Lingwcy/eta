@@ -20,15 +20,12 @@ function extractMessageText(message: Message): string {
   return parts.join("\n");
 }
 
-/** Returns true when the latest user message carries image attachments that CLI text prompts cannot forward. */
-export function latestUserHasImageContent(context: HarnessPromptContext): boolean {
-  for (let i = context.messages.length - 1; i >= 0; i--) {
-    const msg = context.messages[i];
-    if (msg?.role !== "user") continue;
-    if (!Array.isArray(msg.content)) return false;
-    return msg.content.some((block) => block.type === "image");
-  }
-  return false;
+/** Prior attachments belong to the native conversation, not the new turn. */
+export function latestUserImages(context: HarnessPromptContext) {
+  const latest = context.messages.findLast((message) => message.role === "user");
+  return Array.isArray(latest?.content)
+    ? latest.content.filter((block) => block.type === "image")
+    : [];
 }
 
 function extractSystemText(context: HarnessPromptContext): string {

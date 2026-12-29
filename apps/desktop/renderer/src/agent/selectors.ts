@@ -11,11 +11,16 @@ function extractHarnessTool(args: Record<string, unknown>): {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return { args };
   const rec = raw as Record<string, unknown>;
   const status = rec.status;
-  if (status !== "running" && status !== "settled" && status !== "error") return { args };
-  const cleanArgs: Record<string, unknown> = {};
-  for (const [key, value] of Object.entries(args)) {
-    if (key !== HARNESS_TOOL_META_KEY) cleanArgs[key] = value;
-  }
+  if (
+    status !== "running" &&
+    status !== "pending" &&
+    status !== "stopped" &&
+    status !== "settled" &&
+    status !== "error"
+  )
+    return { args };
+  const cleanArgs = { ...args };
+  delete cleanArgs[HARNESS_TOOL_META_KEY];
   return {
     args: cleanArgs,
     meta: {
@@ -26,6 +31,19 @@ function extractHarnessTool(args: Record<string, unknown>): {
       ...(rec.isError === true ? { isError: true } : {}),
     },
   };
+}
+
+function harnessStatus(
+  meta: HarnessToolMeta,
+  id: string,
+  live?: AgentSnapshot,
+): SnapshotTool["status"] {
+  if (meta.status === "stopped") return "stopped";
+  if (meta.status === "settled" || meta.status === "error") return "settled";
+  if (!live) return "incomplete";
+  if (live.approvals?.some((item) => item.status === "pending" && item.toolTaskId === `acp:${id}`))
+    return "waiting";
+  return meta.status;
 }
 
 const CodemodeDetails = Schema.Struct({
@@ -98,7 +116,7 @@ export function getTools(snapshot: AgentSnapshot): SnapshotTool[] {
           const { args, meta } = extractHarnessTool(content.arguments);
           if (meta) {
             tools.set(content.id, {
-              status: meta.status === "running" ? "incomplete" : "settled",
+              status: harnessStatus(meta, content.id),
               toolCallId: content.id,
               toolName: content.name,
               args,
@@ -184,7 +202,7 @@ export function getTools(snapshot: AgentSnapshot): SnapshotTool[] {
           toolCallId: part.id,
           toolName: part.name,
           args,
-          status: meta.status === "running" ? "running" : "settled",
+          status: harnessStatus(meta, part.id, snapshot),
           ...(meta.description ? { description: meta.description } : {}),
           ...(meta.output !== undefined
             ? { result: { content: [{ type: "text", text: meta.output }] } }

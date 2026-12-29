@@ -91,6 +91,7 @@ export const MessageSchema = z.object({
 });
 export type BotMessage = z.infer<typeof MessageSchema>;
 export const ApprovalSchema = z.object({
+  toolTaskId: z.string().optional(),
   id: z.string(),
   tool: z.string(),
   args: z.record(z.string(), z.unknown()),

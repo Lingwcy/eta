@@ -477,3 +477,40 @@ test("isWaitingForReply tracks active run before assistant output starts", () =>
   };
   expect(isWaitingForReply(withStream, conversationTurns(withStream))).toBe(false);
 });
+
+test("native tool cards use the live and persisted ACP results without protocol metadata", () => {
+  const message: BotMessage = {
+    role: "assistant",
+    content: [
+      {
+        type: "toolCall",
+        id: "acp-id",
+        name: "read",
+        arguments: { path: "a", __etaHarnessTool: { status: "running", description: "Read a" } },
+      },
+    ],
+  };
+  const snapshot: BotSnapshot = {
+    ...thread.snapshot,
+    operation: { id: "run", status: "running", runningTools: [], streamingMessage: message },
+  };
+  const step = () =>
+    buildAssistantReplyView([message], snapshot, buildToolIndex(snapshot)).steps[0];
+  expect(step()).toMatchObject({ description: "Read a", status: "running" });
+  snapshot.operation = null;
+  expect(step()).toMatchObject({ status: "incomplete" });
+  message.content = [
+    {
+      type: "toolCall",
+      id: "acp-id",
+      name: "read",
+      arguments: { path: "a", __etaHarnessTool: { status: "error", output: "missing" } },
+    },
+  ];
+  const failed = step();
+  expect(failed).toMatchObject({
+    status: "settled",
+    result: { isError: true, content: "missing" },
+  });
+  expect(failed?.type === "tool" && failed.part.arguments).toEqual({ path: "a" });
+});

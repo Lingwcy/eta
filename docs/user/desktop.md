@@ -14,6 +14,12 @@ In **Settings → Appearance → Visual mode**, choose **System**, **Light**, or
 
 Chats carry a small touch of the season, such as falling snow and a snowman on the message box in winter. The snow only falls in a new chat; what sits on the message box stays with the conversation, and is worth a click or two. The season follows your date and time zone; use **Settings → Appearance → Seasonal scene** to keep one season or turn it off.
 
+## Use Antigravity locally
+
+Install and sign in to `agy` on this computer, then restart Eta and choose an **Antigravity** model in a local chat. You can attach images directly, choose a thinking level on supported models and continue the same native session after restarting Eta. If the CLI does not support image input over ACP, update `agy` and resend the message.
+
+Antigravity runs its own tools and enforces its own permissions. Read-only selects its Plan mode, not an operating-system sandbox. Workspace write lets it edit workspace files. When it requests permission, review the action and approve once or deny it. Full access skips permission prompts.
+
 ## Use Magpie routing
 
 Set Eta up on Magpie’s Agents page — connect it and choose the models and routing groups it may see — then fully quit and reopen Eta. Magpie reaches Eta through its Eta agent plugin, which Magpie installs separately from Eta. The model picker adds a **Magpie** group with the models and routing groups Magpie makes available to Eta. Select an entry to use it; no additional address or key setup is needed in Eta. Your existing model sources and current selection stay unchanged.

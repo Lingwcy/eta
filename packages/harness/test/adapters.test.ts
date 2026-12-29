@@ -3,7 +3,6 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 import {
-  buildAntigravityArgs,
   createAntigravityAdapter,
   parseAntigravityModels,
   parseAntigravityUsage,
@@ -15,6 +14,7 @@ import {
   parseCodexWhamUsage,
 } from "../src/adapters/codex.ts";
 import { buildPiArgs, createPiAdapter, parsePiModelsList } from "../src/adapters/pi.ts";
+import { agyFixture } from "./agy-fixture.ts";
 import type { HarnessStreamEvent } from "../src/types.ts";
 
 const tempDirs: string[] = [];
@@ -74,143 +74,239 @@ describe("Antigravity adapter", () => {
     });
   });
 
-  it("builds `agy` args with `--effort` for family IDs and omits `--effort` for fixed-effort IDs", () => {
-    const familyArgs = buildAntigravityArgs({
-      modelId: "gemini-4-neon",
-      prompt: "Reply OK",
-      cwd: "/tmp/work",
-      sandboxMode: "read-only",
-      nativeSessionId: "conv-123",
-      thinkingLevel: "high",
-    });
-
-    expect(familyArgs).toEqual([
-      "--output-format",
-      "stream-json",
-      "--model",
-      "gemini-4-neon",
-      "--conversation",
-      "conv-123",
-      "--effort",
-      "high",
-      "--mode",
-      "plan",
-      "-p=Reply OK",
-    ]);
-
-    const fixedEffortArgs = buildAntigravityArgs({
-      modelId: "gemini-helium-medium",
-      prompt: "Reply OK",
-      cwd: "/tmp/work",
-      sandboxMode: "workspace-write",
-      thinkingLevel: "high",
-    });
-
-    expect(fixedEffortArgs).toEqual([
-      "--output-format",
-      "stream-json",
-      "--model",
-      "gemini-helium-medium",
-      "--mode",
-      "accept-edits",
-      "-p=Reply OK",
-    ]);
-  });
-
-  it("streams NDJSON events including structured tool calls, conversation_id, and usage", async () => {
-    const dir = await makeTempDir();
-    const bin = await makeExecutableScript(
-      dir,
-      "fake-agy",
-      `
-const events = [
-  { event: "init", conversation_id: "agy-conv-1", init: {} },
-  { event: "step_update", step_update: { step_type: "agent_response", thinking_delta: "Thinking..." } },
-  { event: "step_update", step_update: { step_index: 2, state: "ACTIVE", step_type: "tool", tool_name: "run_command", tool_info: { name: "run_command", parameters: { CommandLine: "echo hi" } } } },
-  { event: "step_update", step_update: { step_index: 2, state: "DONE", step_type: "tool", tool_name: "run_command", tool_info: { name: "run_command", parameters: { CommandLine: "echo hi" }, output: "hi\\n" } } },
-  { event: "step_update", step_update: { step_type: "agent_response", text_delta: "Hello " } },
-  { event: "step_update", step_update: { step_type: "agent_response", text_delta: "world" } },
-  { event: "result", result: { conversation_id: "agy-conv-1", status: "SUCCESS", response: "Hello world", usage: { input_tokens: 10, output_tokens: 5, cache_read_tokens: 2 } } },
-];
-for (const e of events) process.stdout.write(JSON.stringify(e) + "\\n");
-`,
-    );
-
-    const adapter = createAntigravityAdapter();
-    const received: HarnessStreamEvent[] = [];
-    const result = await adapter.runTurn(
+  it("maps ACP model, effort, tools, thought deltas and usage without replaying loaded messages", async () => {
+    const cwd = await makeTempDir();
+    const { bin, trace } = await agyFixture(cwd, "legacy");
+    const events: HarnessStreamEvent[] = [];
+    const turn = await createAntigravityAdapter().runTurn(
       bin,
       {
-        modelId: "gemini-4-neon",
-        prompt: "hi",
-        cwd: dir,
+        cwd,
+        modelId: "neon-high",
+        thinkingLevel: "low",
+        nativeSessionId: "native",
         sandboxMode: "workspace-write",
+        prompt: "inspect",
       },
-      (event) => received.push(event),
+      (event) => events.push(event),
     );
-
-    expect(result.nativeSessionId).toBe("agy-conv-1");
-    expect(result.finalText).toBe("Hello world");
-    expect(result.usage).toEqual({ input: 10, output: 5, cacheRead: 2, cacheWrite: 0 });
-    expect(received.some((e) => e.type === "thinking_delta" && e.delta === "Thinking...")).toBe(
-      true,
-    );
-    const toolEvents = received.filter((e) => e.type === "tool_call").map((e) => e.tool);
-    expect(toolEvents).toEqual([
+    expect(turn).toEqual({
+      nativeSessionId: "native",
+      finalText: "Hello 世界",
+      usage: { input: 10, output: 5, cacheRead: 2, cacheWrite: 0 },
+    });
+    const frames = await trace();
+    expect(frames.find((row) => row.method === "session/load")?.params).toMatchObject({
+      sessionId: "native",
+      cwd,
+    });
+    expect(
+      frames.filter((row) => row.method === "session/set_config_option").map((row) => row.params),
+    ).toEqual([
+      { sessionId: "native", configId: "model", value: "neon" },
+      { sessionId: "native", configId: "thought_level", value: "high" },
+      { sessionId: "native", configId: "mode", value: "accept-edits" },
+    ]);
+    expect(events).toContainEqual({ type: "thinking_delta", delta: "Checking" });
+    expect(events.filter((e) => e.type === "usage")).toHaveLength(1);
+    expect(events.filter((e) => e.type === "tool_call").map((e) => e.tool)).toMatchObject([
       {
-        callId: "agy:2",
-        rawName: "run_command",
+        callId: "native-call",
         name: "bash",
+        args: { command: "echo hi", cwd: "/project" },
         status: "running",
-        args: { command: "echo hi" },
-        description: "echo hi",
       },
       {
-        callId: "agy:2",
-        rawName: "run_command",
+        callId: "native-call",
         name: "bash",
-        status: "settled",
-        args: { command: "echo hi" },
         description: "echo hi",
         output: "hi\n",
+        status: "settled",
+      },
+      { callId: "read", name: "read", args: { path: "missing.txt" }, status: "pending" },
+      {
+        callId: "read",
+        name: "read",
+        description: "Read missing.txt",
+        status: "error",
+        isError: true,
+        output: "Missing file",
       },
     ]);
-    expect(
-      received
-        .filter((e) => e.type === "text_delta")
-        .map((e) => e.delta)
-        .join(""),
-    ).toBe("Hello world");
   });
 
-  it("kills child process cleanly when aborted", async () => {
-    const dir = await makeTempDir();
-    const bin = await makeExecutableScript(
-      dir,
-      "slow-agy",
-      `
-process.stdout.write(JSON.stringify({ event: "init", conversation_id: "agy-abort" }) + "\\n");
-setTimeout(() => {}, 30000);
-`,
-    );
-
-    const controller = new AbortController();
-    const adapter = createAntigravityAdapter();
-    const promise = adapter.runTurn(
+  it("retains paths and edits across updates, formats diffs, and never marks unfinished tools successful", async () => {
+    const cwd = await makeTempDir();
+    const { bin } = await agyFixture(cwd, "edit");
+    const events: HarnessStreamEvent[] = [];
+    await createAntigravityAdapter().runTurn(
       bin,
-      {
-        modelId: "gemini-4-neon-high",
-        prompt: "slow",
-        cwd: dir,
-        sandboxMode: "workspace-write",
-        signal: controller.signal,
-      },
-      (event) => {
-        if (event.type === "session") controller.abort();
-      },
+      { cwd, modelId: "neon", prompt: "edit", sandboxMode: "workspace-write" },
+      (e) => events.push(e),
     );
+    expect(events.filter((e) => e.type === "tool_call").map((e) => e.tool)).toMatchObject([
+      { name: "edit", status: "running", args: { path: "script.js" } },
+      {
+        name: "edit",
+        status: "settled",
+        args: { path: "script.js", edits: [{ old_string: "a", new_string: "b" }] },
+        output: "script.js\n- a\n+ b",
+      },
+      { name: "search", description: "Search *.js in src", args: { path: "src", pattern: "*.js" } },
+      { name: "bash", status: "pending" },
+      { name: "bash", status: "stopped" },
+    ]);
+  });
 
-    await expect(promise).rejects.toThrow(/aborted/i);
+  it("rejects invalid or excess images before starting agy", async () => {
+    const cwd = await makeTempDir();
+    const image = { type: "image" as const, mimeType: "image/png", data: "YQ==" };
+    for (const images of [
+      [{ ...image, data: "not base64" }],
+      [{ ...image, mimeType: "image/svg+xml" }],
+      Array.from({ length: 21 }, () => image),
+    ]) {
+      await expect(
+        createAntigravityAdapter().runTurn(
+          "missing-agy",
+          { cwd, modelId: "neon", prompt: "", sandboxMode: "read-only", images },
+          () => {},
+        ),
+      ).rejects.toThrow(/Antigravity image/);
+    }
+  });
+
+  it("retracts an unanswered permission when the caller stops the turn", async () => {
+    const cwd = await makeTempDir();
+    const { bin, trace } = await agyFixture(cwd, "permission");
+    const controller = new AbortController();
+    let retracted = false;
+    await expect(
+      createAntigravityAdapter().runTurn(
+        bin,
+        {
+          cwd,
+          modelId: "neon",
+          prompt: "ask",
+          sandboxMode: "workspace-write",
+          signal: AbortSignal.any([controller.signal, AbortSignal.timeout(10000)]),
+          requestPermission: async (_, signal) => {
+            controller.abort();
+            retracted = signal.aborted;
+            return true;
+          },
+        },
+        () => {},
+      ),
+    ).rejects.toThrow(/aborted/i);
+    expect(retracted).toBe(true);
+    expect((await trace()).some((row) => row.id === 24)).toBe(false);
+  });
+
+  it.each(["full", "ask", "deny", "ephemeral"])(
+    "scopes ACP permission decisions to one request (%s)",
+    async (scenario) => {
+      const cwd = await makeTempDir();
+      const { bin, trace } = await agyFixture(cwd, "permission");
+      const full = scenario === "full" || scenario === "ephemeral";
+      const received: string[] = [];
+      await createAntigravityAdapter().runTurn(
+        bin,
+        {
+          cwd,
+          modelId: "neon",
+          thinkingLevel: "xhigh",
+          prompt: "test",
+          ephemeral: scenario === "ephemeral",
+          nativeSessionId: "native",
+          sandboxMode: full ? "danger-full-access" : "workspace-write",
+          requestPermission: async (tool) => {
+            received.push(String(tool.args.command));
+            return scenario === "ask";
+          },
+        },
+        () => {},
+      );
+      const frames = await trace();
+      expect(received).toEqual(full ? [] : ["echo hi"]);
+      expect(frames[0]?.argv).toEqual([
+        "acp",
+        "--stdio",
+        ...(scenario === "full" ? ["--dangerously-skip-permissions"] : []),
+      ]);
+      expect(frames.find((f) => f.id === 24)?.result).toEqual({
+        outcome: {
+          outcome: "selected",
+          optionId: scenario === "full" || scenario === "ask" ? "once" : "deny",
+        },
+      });
+      expect(frames).toContainEqual(
+        expect.objectContaining({
+          params: { sessionId: "native", configId: "thought_level", value: "xhigh" },
+        }),
+      );
+      if (scenario === "ephemeral") {
+        expect(frames.some((f) => f.method === "session/new")).toBe(true);
+        expect(frames).toContainEqual(
+          expect.objectContaining({
+            params: { sessionId: "native", configId: "mode", value: "plan" },
+          }),
+        );
+      }
+    },
+  );
+
+  it.each([
+    ["lost", /session not found/],
+    ["text-only", /image attachments/],
+    ["malformed", /Malformed ACP/],
+    ["fail-exit", /exited .*7/],
+  ] as const)("fails closed on %s", async (scenario, error) => {
+    const cwd = await makeTempDir();
+    const { bin, trace } = await agyFixture(cwd, scenario);
+    await expect(
+      createAntigravityAdapter().runTurn(
+        bin,
+        {
+          cwd,
+          modelId: "neon",
+          prompt: "test",
+          sandboxMode: "read-only",
+          nativeSessionId: "native",
+          images: [{ type: "image", data: "aGk=", mimeType: "image/png" }],
+        },
+        () => {},
+      ),
+    ).rejects.toThrow(error);
+    const frames = await trace();
+    expect(frames.some((f) => f.method === "session/new")).toBe(false);
+    if (scenario === "text-only" || scenario === "lost")
+      expect(frames.some((f) => f.method === "session/prompt")).toBe(false);
+  });
+
+  it("cancels the admitted ACP session before releasing its process", async () => {
+    const cwd = await makeTempDir();
+    const { bin, trace } = await agyFixture(cwd, "cancel");
+    const controller = new AbortController();
+    await expect(
+      createAntigravityAdapter().runTurn(
+        bin,
+        {
+          cwd,
+          modelId: "neon",
+          prompt: "slow",
+          sandboxMode: "workspace-write",
+          signal: AbortSignal.any([controller.signal, AbortSignal.timeout(5000)]),
+        },
+        (event) => {
+          if (event.type === "text_delta") controller.abort();
+        },
+      ),
+    ).rejects.toThrow(/aborted/i);
+    expect((await trace()).at(-1)).toMatchObject({
+      method: "session/cancel",
+      params: { sessionId: "native" },
+    });
   });
 
   it("parses `agy usage --json` grouped quota buckets and TSV fallback", () => {

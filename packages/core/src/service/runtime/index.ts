@@ -231,6 +231,10 @@ export class RuntimeRegistryService extends Context.Service<
                   }),
               },
             },
+            () => {
+              if (runtimeRecord && !runtimeRecord.disposed)
+                for (const notify of runtimeRecord.changes) notify();
+            },
           );
           // SSH threads execute remotely with no local sandbox root; local path approvals would
           // mis-resolve remote POSIX paths against the empty temporary workspace and local $HOME.
@@ -433,6 +437,13 @@ export class RuntimeRegistryService extends Context.Service<
             const activeHarness = harness;
             unregisterHarnessThread = environment.harnesses.registerThread(ref.metadata.id, {
               cwd: ref.metadata.cwd,
+              requestPermission: async (tool, signal) => {
+                const scope = environmentScope;
+                const state = await activeHarness.snapshot(SandboxDoc, BACKGROUND_CONTEXT);
+                if (!scope.active || !runtimeRecord || runtimeRecord.disposed || !state)
+                  return false;
+                return approvals.requestExternal(tool, signal, state.mode, state.revision);
+              },
               getSandboxMode: async () => {
                 const state = await activeHarness.snapshot(SandboxDoc, BACKGROUND_CONTEXT);
                 return state?.mode ?? defaultSandboxMode;
@@ -578,6 +589,7 @@ export class RuntimeRegistryService extends Context.Service<
             },
             revokeSandboxGrants: async () => {
               await retireEnvironments(async (current) => {
+                approvals.cancelExternal();
                 await conversation.commit(async (tx) => {
                   const sandbox = await tx.doc(SandboxDoc);
                   sandbox.revision++;
@@ -648,6 +660,7 @@ export class RuntimeRegistryService extends Context.Service<
           const stopTitle = await Effect.runPromise(titles.watch(record));
           cleanups.set(record, async () => {
             record.disposed = true;
+            approvals.cancelExternal();
             await closeAll([
               () => computer?.close(),
               () => unsubscribeSettings?.(),
