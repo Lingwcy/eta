@@ -3,6 +3,7 @@ import { AppPathsService } from "../../platform/app-paths.ts";
 import { ScheduleStoreSchema, type ScheduleStoreState } from "../../shared/schedules.ts";
 import { CoreError } from "../errors.ts";
 import { trimScheduleHistory } from "./history.ts";
+import { ownRecordEntry } from "./management.ts";
 import { readJson, writeJson } from "../json-file.ts";
 
 const decode = Schema.decodeUnknownSync(ScheduleStoreSchema, { onExcessProperty: "error" });
@@ -38,7 +39,7 @@ export function decodeScheduleStore(input: unknown): ScheduleStoreState {
     }
     const deliveries = new Set<string>();
     for (const [id, occurrence] of Object.entries(state.occurrences)) {
-      const schedule = state.schedules[occurrence.scheduleId];
+      const schedule = ownRecordEntry(state.schedules, occurrence.scheduleId);
       if (
         id !== occurrence.id ||
         !schedule ||
@@ -54,7 +55,7 @@ export function decodeScheduleStore(input: unknown): ScheduleStoreState {
     for (const [id, origin] of Object.entries(state.messageOrigins ?? {})) {
       if (
         id !== origin.occurrenceId ||
-        state.schedules[origin.scheduleId]?.threadId !== origin.threadId
+        ownRecordEntry(state.schedules, origin.scheduleId)?.threadId !== origin.threadId
       )
         throw new Error("Invalid chat origin relation");
     }
@@ -63,39 +64,45 @@ export function decodeScheduleStore(input: unknown): ScheduleStoreState {
         throw new Error("Invalid proposal identity or expiry");
       if (
         proposal.change.action !== "create" &&
-        state.schedules[proposal.change.scheduleId]?.threadId !== proposal.threadId
+        ownRecordEntry(state.schedules, proposal.change.scheduleId)?.threadId !== proposal.threadId
       )
         throw new Error("Invalid proposal target");
       if (
         proposal.state === "approved" &&
         (!proposal.decisionRequestId ||
           !proposal.scheduleId ||
-          state.requests[proposal.decisionRequestId]?.state !== "applied")
+          ownRecordEntry(state.requests, proposal.decisionRequestId)?.state !== "applied")
       )
         throw new Error("Missing approval receipt");
     }
     for (const [id, request] of Object.entries(state.requests)) {
       if (id !== request.requestId) throw new Error("Request key mismatch");
-      if (request.scheduleId && state.schedules[request.scheduleId]?.threadId !== request.threadId)
+      if (
+        request.scheduleId &&
+        ownRecordEntry(state.schedules, request.scheduleId)?.threadId !== request.threadId
+      )
         throw new Error("Invalid request schedule");
       if (request.proposalId) {
-        const proposal = state.proposals[request.proposalId];
+        const proposal = ownRecordEntry(state.proposals, request.proposalId);
         if (proposal ? proposal.threadId !== request.threadId : request.state === "pending")
           throw new Error("Invalid request proposal");
       }
-      if (
-        request.occurrenceId &&
-        (state.occurrences[request.occurrenceId]
-          ? state.occurrences[request.occurrenceId].threadId !== request.threadId
-          : request.state !== "applied" || !request.scheduleId)
-      )
-        throw new Error("Invalid request occurrence");
+      if (request.occurrenceId) {
+        const occurrence = ownRecordEntry(state.occurrences, request.occurrenceId);
+        if (
+          occurrence
+            ? occurrence.threadId !== request.threadId
+            : request.state !== "applied" || !request.scheduleId
+        )
+          throw new Error("Invalid request occurrence");
+      }
     }
     for (const [id, intent] of Object.entries(state.lifecycleIntents)) {
+      const request = ownRecordEntry(state.requests, id);
       if (
         id !== intent.requestId ||
-        state.requests[id]?.state !== "pending" ||
-        state.requests[id]?.threadId !== intent.threadId
+        request?.state !== "pending" ||
+        request?.threadId !== intent.threadId
       )
         throw new Error("Invalid lifecycle receipt");
     }

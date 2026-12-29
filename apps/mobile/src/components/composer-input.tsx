@@ -272,8 +272,6 @@ const styles = StyleSheet.create({
   wrapper: {
     backgroundColor: colors.surfaceElevated,
     borderRadius: 24,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: colors.border,
     padding: 8,
   },
   newChat: {
@@ -291,9 +289,7 @@ const styles = StyleSheet.create({
     position: "relative",
     width: 58,
     height: 58,
-    borderRadius: 12,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: colors.border,
+    borderRadius: 11,
     backgroundColor: colors.surfaceGrouped,
     overflow: "hidden",
   },
@@ -375,15 +371,13 @@ const styles = StyleSheet.create({
   level: { color: colors.muted, fontSize: 11.5, fontWeight: "500", flexShrink: 0 },
   modelTrigger: {
     backgroundColor: colors.surfaceGrouped,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: colors.border,
-    height: 30,
+    height: 29,
     maxWidth: 228,
     flexDirection: "row",
     alignItems: "center",
     gap: 5,
     paddingHorizontal: 10,
-    borderRadius: 15,
+    borderRadius: 14.5,
   },
   modelTriggerPressed: {
     backgroundColor: colors.soft,

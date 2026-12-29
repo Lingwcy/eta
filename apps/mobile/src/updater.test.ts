@@ -453,3 +453,127 @@ test("concurrent onForeground resumes after granting install permission only inv
     updater.dispose();
   }
 });
+
+test.each(["fetch-error", "invalid-body"] as const)(
+  "fails closed and deletes downloaded APK when published sidecar checksum fails (%s)",
+  async (mode) => {
+    const adapter = createAdapter({
+      fetchReleases: async () => [
+        {
+          tag_name: "mobile-v0.2.0",
+          html_url: "https://github.com/Lingwcy/eta/releases/tag/mobile-v0.2.0",
+          assets: [
+            {
+              name: "Eta-mobile-0.2.0-android.apk",
+              browser_download_url: "https://example.com/020.apk",
+            },
+            {
+              name: "Eta-mobile-0.2.0-android.apk.sha256",
+              browser_download_url: "https://example.com/020.apk.sha256",
+            },
+          ],
+        },
+      ],
+      fetchText:
+        mode === "fetch-error"
+          ? vi.fn(async () => {
+              throw new Error("network dropped");
+            })
+          : vi.fn(async () => "not-a-valid-checksum\n"),
+      startDownloadApk: () => ({
+        promise: Promise.resolve({ fileUri: "file:///cache/unverified.apk" }),
+        cancel: vi.fn(),
+      }),
+    });
+
+    const updater = createMobileUpdater({ adapter, initialVersion: "0.1.0" });
+    try {
+      await updater.check(true);
+      await updater.downloadAndInstall();
+      expect(adapter.deleteFile).toHaveBeenCalledWith("file:///cache/unverified.apk");
+      expect(adapter.installApk).not.toHaveBeenCalled();
+      expect(updater.getSnapshot().state).toMatchObject({
+        status: "error",
+        message: "APK checksum verification failed",
+      });
+    } finally {
+      updater.dispose();
+    }
+  },
+);
+
+test("clamps non-finite download progress and aborts sidecar checksum fetch on cancel", async () => {
+  let onProgressCb: ((bytes: number, total: number) => void) | undefined;
+  let capturedSignal: AbortSignal | undefined;
+  const checksumGate = Promise.withResolvers<string>();
+  const downloadGate = Promise.withResolvers<{ fileUri: string }>();
+
+  const adapter = createAdapter({
+    fetchReleases: async () => [
+      {
+        tag_name: "mobile-v0.2.0",
+        html_url: "https://github.com/Lingwcy/eta/releases/tag/mobile-v0.2.0",
+        assets: [
+          {
+            name: "Eta-mobile-0.2.0-android.apk",
+            browser_download_url: "https://example.com/020.apk",
+            size: 1000,
+          },
+          {
+            name: "Eta-mobile-0.2.0-android.apk.sha256",
+            browser_download_url: "https://example.com/020.apk.sha256",
+          },
+        ],
+      },
+    ],
+    fetchText: (_url, signal) => {
+      capturedSignal = signal;
+      return checksumGate.promise;
+    },
+    startDownloadApk: (_candidate, onProgress) => {
+      onProgressCb = onProgress;
+      return { promise: downloadGate.promise, cancel: vi.fn() };
+    },
+  });
+
+  const updater = createMobileUpdater({ adapter, initialVersion: "0.1.0" });
+  try {
+    await updater.check(true);
+    const pending = updater.downloadAndInstall();
+    await Promise.resolve();
+
+    onProgressCb?.(Number.NaN, Number.NaN);
+    expect(updater.getSnapshot().state).toMatchObject({
+      status: "downloading",
+      percent: 0,
+      bytesWritten: 0,
+      totalBytes: 1000,
+    });
+    onProgressCb?.(-50, 1000);
+    expect(updater.getSnapshot().state).toMatchObject({
+      status: "downloading",
+      percent: 0,
+      bytesWritten: 0,
+    });
+    onProgressCb?.(5000, 1000);
+    expect(updater.getSnapshot().state).toMatchObject({
+      status: "downloading",
+      percent: 100,
+    });
+
+    downloadGate.resolve({ fileUri: "file:///cache/pending.apk" });
+    await vi.waitFor(() => expect(capturedSignal).toBeDefined());
+    expect(capturedSignal?.aborted).toBe(false);
+
+    updater.cancelDownload();
+    expect(capturedSignal?.aborted).toBe(true);
+    checksumGate.reject(new Error("aborted"));
+    await pending;
+    expect(adapter.deleteFile).toHaveBeenCalledWith("file:///cache/pending.apk");
+    expect(updater.getSnapshot().state.status).toBe("available");
+  } finally {
+    checksumGate.resolve("");
+    downloadGate.resolve({ fileUri: "file:///cache/pending.apk" });
+    updater.dispose();
+  }
+});
