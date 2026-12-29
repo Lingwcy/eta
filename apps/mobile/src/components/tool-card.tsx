@@ -275,7 +275,7 @@ const styles = StyleSheet.create({
   },
   statePillWaiting: {
     backgroundColor: colors.warningSoft,
-    borderColor: "#FDE68A",
+    borderColor: colors.warningBorder,
   },
   statePillError: {
     backgroundColor: colors.dangerSoft,

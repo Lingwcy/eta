@@ -7,8 +7,15 @@ import { useState } from "react";
 import type { DesktopLibrary } from "../../../../src/bridge.ts";
 import type { SchedulesController } from "@/agent/use-schedules";
 import { Button } from "@/components/ui/button";
-import { Popover } from "@base-ui/react/popover";
-import { Plus, ListFilter, Check, Monitor, Cloud } from "lucide-react";
+import {
+  Menu,
+  MenuCheckboxItem,
+  MenuContent,
+  MenuGroup,
+  MenuGroupLabel,
+  MenuTrigger,
+} from "@/components/ui/menu";
+import { Plus, ListFilter, Monitor, Cloud } from "lucide-react";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { ScheduleMenu } from "./schedule-menu";
 import { ScheduleForm } from "./schedule-form";
@@ -127,8 +134,8 @@ export function ScheduleSidebar({
       </div>
       <div className="flex items-center justify-between px-3 py-2">
         <span className="text-xs text-subtle">{t("schedules:scheduleSidebar.upcoming")}</span>
-        <Popover.Root>
-          <Popover.Trigger
+        <Menu>
+          <MenuTrigger
             render={
               <Button
                 variant="ghost"
@@ -139,37 +146,33 @@ export function ScheduleSidebar({
               </Button>
             }
           />
-          <Popover.Portal>
-            <Popover.Positioner side="bottom" align="end" sideOffset={4} className="z-50">
-              <Popover.Popup className="min-w-40 rounded-[10px] border border-contrast/12 bg-raised/95 p-1 text-xs shadow-popup outline-none backdrop-blur-xl">
-                <p className="px-2 py-1 text-subtle">{t("schedules:scheduleSidebar.filterBy")}</p>
-                {[
-                  ["active", t("schedules:scheduleSidebar.on")],
-                  ["paused", t("schedules:scheduleSidebar.paused")],
-                  ["completed", t("schedules:scheduleSidebar.completed")],
-                ].map(([value, label]) => (
-                  <Button
-                    key={value}
-                    variant="menu"
-                    size="menu-item"
-                    role="menuitemcheckbox"
-                    aria-checked={states.includes(value)}
-                    onClick={() =>
-                      setStates((current) =>
-                        current.includes(value)
-                          ? current.filter((item) => item !== value)
-                          : [...current, value],
-                      )
-                    }
-                  >
-                    <span className="flex-1">{label}</span>
-                    {states.includes(value) && <Check size={14} />}
-                  </Button>
-                ))}
-              </Popover.Popup>
-            </Popover.Positioner>
-          </Popover.Portal>
-        </Popover.Root>
+          <MenuContent size="default">
+            <MenuGroup>
+              <MenuGroupLabel>{t("schedules:scheduleSidebar.filterBy")}</MenuGroupLabel>
+              {[
+                ["active", t("schedules:scheduleSidebar.on")],
+                ["paused", t("schedules:scheduleSidebar.paused")],
+                ["completed", t("schedules:scheduleSidebar.completed")],
+              ].map(([value, label]) => (
+                <MenuCheckboxItem
+                  key={value}
+                  checked={states.includes(value)}
+                  onCheckedChange={(checked) =>
+                    setStates((current) =>
+                      checked
+                        ? current.includes(value)
+                          ? current
+                          : [...current, value]
+                        : current.filter((item) => item !== value),
+                    )
+                  }
+                >
+                  {label}
+                </MenuCheckboxItem>
+              ))}
+            </MenuGroup>
+          </MenuContent>
+        </Menu>
       </div>
       {(creating || edit) && library && (
         <ScheduleForm

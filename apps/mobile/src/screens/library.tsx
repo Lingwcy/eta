@@ -28,7 +28,7 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { useMobile, useUpdater } from "../provider.tsx";
 import { useI18n } from "../i18n/index.ts";
 import { groupFor, rootGroup } from "../bot/contracts.ts";
-import { colors, common, Sheet, useAction } from "../ui.tsx";
+import { colors, common, ListGroup, Sheet, useAction } from "../ui.tsx";
 import { BrandSplash } from "../components/splash.tsx";
 import { EtaMark } from "../components/eta-mark.tsx";
 import { ConnectionBanner, ErrorStrip, PendingNotice } from "../components/chat-status.tsx";
@@ -280,18 +280,20 @@ function ConnectedLibrary() {
       </KeyboardAvoidingView>
       {menu === "filter" && (
         <Sheet visible title={nav.filter} onClose={close}>
-          {options.map((item) => (
-            <MenuItem
-              key={item.id}
-              label={item.label}
-              icon={item.icon}
-              selected={filter === item.id}
-              onPress={() => {
-                setFilter(item.id);
-                close();
-              }}
-            />
-          ))}
+          <ListGroup>
+            {options.map((item) => (
+              <MenuItem
+                key={item.id}
+                label={item.label}
+                icon={item.icon}
+                selected={filter === item.id}
+                onPress={() => {
+                  setFilter(item.id);
+                  close();
+                }}
+              />
+            ))}
+          </ListGroup>
         </Sheet>
       )}
       {menu === "scope" && (
