@@ -3,6 +3,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createModels, type Context } from "@earendil-works/pi-ai";
 import { afterEach, describe, expect, it } from "vite-plus/test";
+import { agyFixture } from "./agy-fixture.ts";
+import { createAntigravityAdapter } from "../src/adapters/antigravity.ts";
 import { ExternalHarnessRegistry } from "../src/registry.ts";
 import { ExternalHarnessSessionStore } from "../src/session-store.ts";
 import {
@@ -380,6 +382,50 @@ describe("ExternalHarnessRegistry", () => {
     expect(sshResult.errorMessage).toContain("prod-gpu");
     expect(calls.length).toBe(sshCallsBefore);
     unregisterSsh();
+  });
+
+  it("sends only the latest image blocks over ACP and resumes without replaying history", async () => {
+    const cwd = await makeTempDir();
+    const fixture = await agyFixture(cwd);
+    const adapter = createAntigravityAdapter({
+      binaryPath: fixture.bin,
+      runCmd: async () => ({ stdout: "neon\tNeon", stderr: "", exitCode: 0 }),
+    });
+    const registry = new ExternalHarnessRegistry({ dataRoot: cwd, adapters: [adapter] });
+    await registry.discover();
+    const models = createModels();
+    for (const provider of registry.createProviders()) models.setProvider(provider);
+    const model = (await models.getAvailable("antigravity"))[0]!;
+    expect(model.input).toContain("image");
+    const unregister = registry.registerThread("photo", {
+      cwd,
+      getSandboxMode: async () => "read-only",
+    });
+    const first = { type: "image" as const, mimeType: "image/png", data: "iVBORw0KGgo=" };
+    const second = { type: "image" as const, mimeType: "image/jpeg", data: "/9j/4AAQ" };
+    const context: Context = { messages: [] };
+    for (const content of [
+      [first],
+      [{ type: "text" as const, text: "Compare" }, second, first],
+      "Continue",
+    ]) {
+      context.messages.push({ role: "user", content, timestamp: Date.now() });
+      const reply = await models.completeSimple(model, context, { sessionId: "photo" });
+      expect(reply.stopReason).toBe("stop");
+      context.messages.push(reply);
+    }
+    unregister();
+    const trace = await fixture.trace();
+    expect(trace.filter((line) => line.argv)).toEqual(Array(3).fill({ argv: ["acp", "--stdio"] }));
+    expect(trace.filter((line) => line.method === "session/new")).toHaveLength(1);
+    expect(trace.filter((line) => line.method === "session/resume")).toHaveLength(2);
+    expect(
+      trace.filter((line) => line.method === "session/prompt").map((line) => line.params),
+    ).toEqual([
+      { sessionId: "native", prompt: [first] },
+      { sessionId: "native", prompt: [{ type: "text", text: "Compare" }, second, first] },
+      { sessionId: "native", prompt: [{ type: "text", text: "Continue" }] },
+    ]);
   });
 
   it("advertises text-only input, rejects image attachments, and isolates subagents fail-closed when getRootSessionId fails", async () => {

@@ -1,3 +1,5 @@
+import type { ImageContent } from "@earendil-works/pi-ai";
+
 export const EXTERNAL_HARNESS_IDS = ["antigravity", "codex", "pi"] as const;
 
 export type ExternalHarnessId = (typeof EXTERNAL_HARNESS_IDS)[number];
@@ -17,7 +19,7 @@ export const HARNESS_TOOL_META_KEY = "__etaHarnessTool";
 
 export interface HarnessToolMeta {
   readonly rawName: string;
-  readonly status: "running" | "settled" | "error";
+  readonly status: "pending" | "running" | "settled" | "error" | "stopped";
   readonly description?: string;
   readonly output?: string;
   readonly isError?: boolean;
@@ -64,16 +66,11 @@ export interface HarnessUsage {
   readonly cacheWrite: number;
 }
 
-export interface HarnessToolCallUpdate {
+export interface HarnessToolCallUpdate extends HarnessToolMeta {
   readonly callId: string;
-  readonly rawName: string;
   /** Canonical Eta tool name used for icons/labels (`bash`, `read`, `edit`, `write`, `search`, `web`, `subagent`, `mcp`, or rawName). */
   readonly name: string;
-  readonly status: "running" | "settled" | "error";
   readonly args: Record<string, unknown>;
-  readonly description?: string;
-  readonly output?: string;
-  readonly isError?: boolean;
 }
 
 export type HarnessStreamEvent =
@@ -87,6 +84,11 @@ export type HarnessStreamEvent =
 export interface HarnessRunRequest {
   readonly modelId: string;
   readonly prompt: string;
+  readonly images?: readonly ImageContent[];
+  readonly requestPermission?: (
+    tool: HarnessToolCallUpdate,
+    signal: AbortSignal,
+  ) => Promise<boolean>;
   readonly cwd: string;
   readonly sandboxMode: HarnessSandboxMode;
   readonly thinkingLevel?: HarnessThinkingLevel;
@@ -96,6 +98,7 @@ export interface HarnessRunRequest {
 }
 
 export interface HarnessAdapter {
+  readonly supportsImages?: boolean;
   readonly id: ExternalHarnessId;
   readonly name: string;
   detect(signal?: AbortSignal): Promise<string | undefined>;

@@ -302,6 +302,7 @@ test("detected local external harnesses run full native turns and persist native
   const adapter: HarnessAdapter = {
     id: "antigravity",
     name: "Antigravity",
+    supportsImages: true,
     detect: async () => "/usr/local/bin/agy",
     listModels: async () => [
       {
@@ -318,6 +319,19 @@ test("detected local external harnesses run full native turns and persist native
       calls.push(request);
       const sessionId = request.nativeSessionId ?? "agy-native-1";
       if (!request.ephemeral) emit({ type: "session", sessionId });
+      if (!request.ephemeral && request.prompt !== "First native prompt") {
+        const tool = {
+          callId: "native-exec",
+          rawName: "run_command",
+          name: "bash",
+          status: "pending" as const,
+          args: { command: "echo approved" },
+        };
+        emit({ type: "tool_call", tool });
+        const approved = await request.requestPermission!(tool, request.signal!);
+        emit({ type: "tool_call", tool: { ...tool, status: approved ? "settled" : "error" } });
+        if (!approved) throw new Error("not approved");
+      }
       emit({ type: "thinking_delta", delta: "Working in native harness..." });
       emit({ type: "text_delta", delta: `Native reply: ${request.prompt}` });
       return { finalText: `Native reply: ${request.prompt}`, nativeSessionId: sessionId };
@@ -380,7 +394,34 @@ test("detected local external harnesses run full native turns and persist native
   // Reopen desktop runtime and verify native session continuity across restart.
   const secondApp = openRuntime();
   const threads2 = await secondApp.runPromise(ThreadService);
-  const op2 = await secondApp.runPromise(threads2.submit(thread.id, "Second native prompt"));
+  const image = {
+    type: "image" as const,
+    mimeType: "image/png",
+    data: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=",
+  };
+  const op2 = await secondApp.runPromise(
+    threads2.submit(thread.id, "Second native prompt", undefined, [image]),
+  );
+  const pending = async () =>
+    (await secondApp.runPromise(threads2.open(thread.id))).snapshot.approvals?.[0];
+  try {
+    await expect.poll(pending, { timeout: 8000 }).toMatchObject({
+      toolTaskId: "acp:native-exec",
+      tool: "bash",
+      args: { command: "echo approved" },
+    });
+    const approval = (await pending())!;
+    await expect(
+      secondApp.runPromise(threads2.decideApproval(thread.id, approval.id, true, "run")),
+    ).rejects.toThrow();
+    await secondApp.runPromise(threads2.decideApproval(thread.id, approval.id, true));
+    await expect(
+      secondApp.runPromise(threads2.decideApproval(thread.id, approval.id, true)),
+    ).rejects.toThrow();
+  } catch (error) {
+    await secondApp.runPromise(threads2.stop(thread.id));
+    throw error;
+  }
   await expect
     .poll(
       async () =>
@@ -401,5 +442,18 @@ test("detected local external harnesses run full native turns and persist native
     cwd: canonicalRoot,
     nativeSessionId: "agy-native-1",
     prompt: "Second native prompt",
+    images: [image],
   });
+  await secondApp.runPromise(threads2.submit(thread.id, "Cancel pending permission"));
+  try {
+    await expect.poll(pending, { timeout: 8000 }).toBeDefined();
+    const id = (await pending())!.id;
+    await secondApp.runPromise(threads2.stop(thread.id));
+    await expect.poll(pending).toBeUndefined();
+    await expect(
+      secondApp.runPromise(threads2.decideApproval(thread.id, id, true)),
+    ).rejects.toThrow();
+  } finally {
+    if (await pending()) await secondApp.runPromise(threads2.stop(thread.id));
+  }
 });

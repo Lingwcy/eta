@@ -1,3 +1,4 @@
+import { HARNESS_TOOL_META_KEY } from "@eta/harness/types";
 import { expect, test } from "vite-plus/test";
 import { fauxAssistantMessage, fauxToolCall } from "@earendil-works/pi-ai";
 import type { AgentSnapshot, SnapshotTool } from "@eta/core/agent/protocol";
@@ -417,4 +418,63 @@ test("cyclic nested tool identities cannot hang a message lookup", () => {
     },
   ];
   expect(toolsForMessage(indexTools(tools), ["second", "first"])).toEqual(tools);
+});
+
+test("native ACP calls show approval, failure details, and stopped state without leaking metadata", () => {
+  const state = snapshot();
+  const message = (status: string) =>
+    fauxAssistantMessage(
+      fauxToolCall(
+        "bash",
+        {
+          command: "echo hi",
+          [HARNESS_TOOL_META_KEY]: {
+            rawName: "run_command",
+            status,
+            description: "echo hi",
+            ...(status === "error" ? { output: "denied" } : {}),
+          },
+        },
+        { id: "test-acp" },
+      ),
+    );
+  state.operation = {
+    id: "op",
+    kind: "run",
+    startedAt: 0,
+    status: "running",
+    fromTipId: null,
+    runningTools: [],
+    streamingMessage: message("pending"),
+  };
+  const tool = () => getTools(state).find((item) => item.toolCallId === "test-acp");
+  expect(tool()?.status).toBe("pending");
+  state.approvals = [
+    {
+      id: "a",
+      toolTaskId: "acp:test-acp",
+      conversationId: "1",
+      tool: "bash",
+      reason: "run",
+      mode: "workspace-write",
+      revision: 0,
+      status: "pending",
+      networkAccess: false,
+      readableRoots: [],
+      writableRoots: [],
+      args: {},
+    },
+  ];
+  expect(tool()?.status).toBe("waiting");
+  state.operation = null;
+  state.approvals = [];
+  state.transcript = [{ type: "message", id: "failed", message: message("error") }];
+  expect(tool()).toMatchObject({
+    status: "settled",
+    isError: true,
+    result: { content: [{ type: "text", text: "denied" }] },
+  });
+  expect(tool()?.args).toEqual({ command: "echo hi" });
+  state.transcript = [{ type: "message", id: "stopped", message: message("stopped") }];
+  expect(tool()?.status).toBe("stopped");
 });

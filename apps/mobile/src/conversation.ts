@@ -404,6 +404,40 @@ export type PreambleStep = {
   text: string;
 };
 
+// External CLI tools finish inside the assistant message; no separate toolResult is sent.
+const HarnessTool = z.object({
+  status: z.enum(["pending", "running", "settled", "error", "stopped"]),
+  description: z.string().optional(),
+  output: z.string().optional(),
+  isError: z.boolean().optional(),
+});
+
+function harnessStep(part: ToolStep["part"], snapshot: BotSnapshot, live: boolean) {
+  if (!part.arguments || !Object.hasOwn(part.arguments, "__etaHarnessTool")) return;
+  const { __etaHarnessTool, ...args } = part.arguments;
+  const parsed = HarnessTool.safeParse(__etaHarnessTool);
+  if (!parsed.success) return;
+  const meta = parsed.data;
+  const failed = meta.status === "error" || meta.isError === true;
+  const finished = failed || meta.status === "settled";
+  const waiting = snapshot.approvals?.some(
+    (a) => a.status === "pending" && a.toolTaskId === `acp:${part.id}`,
+  );
+  const status = finished
+    ? "settled"
+    : meta.status === "stopped"
+      ? "stopped"
+      : !live
+        ? "incomplete"
+        : waiting
+          ? "waiting"
+          : meta.status;
+  const result: BotMessage | undefined = finished
+    ? { role: "toolResult", content: meta.output ?? "", isError: failed }
+    : undefined;
+  return { args, status, result, description: meta.description };
+}
+
 export type ToolStep = {
   type: "tool";
   key: string;
@@ -548,16 +582,29 @@ export function buildAssistantReplyView(
         const running = part.id === undefined ? undefined : tools.running.get(part.id);
         const stopped = tools.messages.get(msg)?.toolStatus;
         const nested = nestedTools(snapshot, part.id, tools);
-        const status = running?.status ?? stopped ?? toolCallState(snapshot, msg, part.id, tools);
+        const native = harnessStep(
+          part,
+          snapshot,
+          snapshot.operation?.streamingMessage === msg && msgStreaming,
+        );
+        const status =
+          running?.status ??
+          stopped ??
+          native?.status ??
+          toolCallState(snapshot, msg, part.id, tools);
         steps.push({
           type: "tool",
           key: part.id ?? `tool-${messageIndex}-${partIndex}`,
           message: msg,
-          part,
-          result,
+          part: native ? { ...part, arguments: native.args } : part,
+          result: result ?? native?.result,
           running,
           status,
-          description: toolDescription(snapshot, part.id, running?.description),
+          description: toolDescription(
+            snapshot,
+            part.id,
+            running?.description ?? native?.description,
+          ),
           nested,
         });
         return;

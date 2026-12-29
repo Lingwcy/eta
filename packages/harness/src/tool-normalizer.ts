@@ -2,6 +2,11 @@ import type { HarnessToolCallUpdate } from "./types.ts";
 
 const KEY_ALIASES: Readonly<Record<string, string>> = {
   CommandLine: "command",
+  commandLine: "command",
+  command_line: "command",
+  WorkingDirectory: "cwd",
+  workingDir: "cwd",
+  working_dir: "cwd",
   Command: "command",
   Cmd: "command",
   Path: "path",
@@ -45,10 +50,10 @@ function aliasRecordKeys(
   source: Record<string, unknown>,
   aliases: Readonly<Record<string, string>>,
 ): Record<string, unknown> {
-  const result: Record<string, unknown> = {};
+  const result: Record<string, unknown> = Object.create(null);
   for (const [key, value] of Object.entries(source)) {
     const mapped = Object.hasOwn(aliases, key) ? aliases[key] : undefined;
-    if (mapped === undefined || Object.hasOwn(source, mapped)) {
+    if (mapped === undefined || Object.hasOwn(source, mapped) || Object.hasOwn(result, mapped)) {
       result[key] = value;
       continue;
     }
@@ -77,6 +82,7 @@ export function canonicalHarnessToolName(rawName: string): string {
 
   if (
     normalized === "bash" ||
+    normalized === "execute" ||
     normalized === "shell" ||
     normalized === "run_command" ||
     normalized === "command_execution" ||
@@ -111,6 +117,7 @@ export function canonicalHarnessToolName(rawName: string): string {
 
   if (
     normalized === "edit" ||
+    normalized === "move" ||
     normalized === "edit_file" ||
     normalized === "replace_file_content" ||
     normalized === "multi_replace_file_content" ||
@@ -133,11 +140,11 @@ export function canonicalHarnessToolName(rawName: string): string {
   }
 
   if (
+    normalized === "fetch" ||
     normalized === "search_web" ||
     normalized === "web_search" ||
     normalized === "read_url_content" ||
     normalized === "web_fetch" ||
-    normalized === "fetch" ||
     normalized === "open_browser_url" ||
     normalized === "read_browser_page" ||
     normalized.startsWith("browser_")
@@ -270,7 +277,7 @@ export function describeHarnessToolCall(
 export function buildHarnessToolCallUpdate(input: {
   readonly callId: string;
   readonly rawName: string;
-  readonly status: "running" | "settled" | "error";
+  readonly status: HarnessToolCallUpdate["status"];
   readonly rawArgs?: unknown;
   readonly output?: string;
   readonly isError?: boolean;

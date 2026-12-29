@@ -19,7 +19,7 @@ import {
 import { createAntigravityAdapter } from "./adapters/antigravity.ts";
 import { createCodexAdapter } from "./adapters/codex.ts";
 import { createPiAdapter } from "./adapters/pi.ts";
-import { buildHarnessPrompt, latestUserHasImageContent } from "./handoff.ts";
+import { buildHarnessPrompt, latestUserImages } from "./handoff.ts";
 import { ExternalHarnessSessionStore } from "./session-store.ts";
 import {
   HARNESS_TOOL_META_KEY,
@@ -28,6 +28,7 @@ import {
   type HarnessAdapter,
   type HarnessModelSpec,
   type HarnessQuotaWindow,
+  type HarnessRunRequest,
   type HarnessSandboxMode,
   type HarnessThinkingLevel,
   type HarnessToolCallUpdate,
@@ -50,6 +51,7 @@ const DEFAULT_TOOL_KEEPALIVE_MS = 30_000;
 const MAX_TOOL_OUTPUT_CHARS = 32_768;
 
 export interface HarnessThreadContext {
+  readonly requestPermission?: HarnessRunRequest["requestPermission"];
   readonly cwd: string;
   readonly getSandboxMode: () => Promise<HarnessSandboxMode>;
   /** Returns the root conversation's provider sessionId so subagents never share the root native session. */
@@ -74,7 +76,8 @@ function toThinkingLevel(value: string | undefined): HarnessThinkingLevel | unde
     : undefined;
 }
 
-function toPiModel(harnessId: ExternalHarnessId, spec: HarnessModelSpec): Model<Api> {
+function toPiModel(adapter: HarnessAdapter, spec: HarnessModelSpec): Model<Api> {
+  const harnessId = adapter.id;
   const thinkingLevelMap = Object.fromEntries(
     ALL_THINKING_LEVELS.map((level) => [level, spec.thinkingLevels.includes(level) ? level : null]),
   );
@@ -84,8 +87,8 @@ function toPiModel(harnessId: ExternalHarnessId, spec: HarnessModelSpec): Model<
     provider: harnessId,
     api: `external-harness-${harnessId}`,
     baseUrl: `local-harness://${harnessId}`,
-    // Local CLI bridges only forward text prompts; do not advertise unsupported image input.
-    input: ["text"],
+    // A vision-capable model still needs a CLI transport for attachments.
+    input: adapter.supportsImages ? [...spec.input] : ["text"],
     reasoning: spec.reasoning && spec.thinkingLevels.length > 0,
     thinkingLevelMap,
     contextWindow: spec.contextWindow,
@@ -109,7 +112,7 @@ function toJsonValue(value: unknown, depth = 0): JsonValue {
   if (depth >= 6) return null;
   if (Array.isArray(value)) return value.map((item) => toJsonValue(item, depth + 1));
   if (typeof value === "object") {
-    const out: JsonObject = {};
+    const out: JsonObject = Object.create(null);
     for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
       if (v !== undefined) out[k] = toJsonValue(v, depth + 1);
     }
@@ -124,7 +127,7 @@ function truncateToolOutput(output: string): string {
 }
 
 function buildToolCallArguments(tool: HarnessToolCallUpdate): JsonObject {
-  const args: JsonObject = {};
+  const args: JsonObject = Object.create(null);
   for (const [key, value] of Object.entries(tool.args)) {
     if (key !== HARNESS_TOOL_META_KEY && value !== undefined) {
       args[key] = toJsonValue(value);
@@ -289,7 +292,7 @@ export class ExternalHarnessRegistry {
   }
 
   private buildProvider(adapter: HarnessAdapter, initial: DetectedHarness): Provider {
-    let currentModels = initial.models.map((spec) => toPiModel(adapter.id, spec));
+    let currentModels = initial.models.map((spec) => toPiModel(adapter, spec));
     let currentBinary = initial.binaryPath;
     let lastRefreshedAt = Date.now();
 
@@ -346,12 +349,18 @@ export class ExternalHarnessRegistry {
             if (slot.closed) continue;
             const block = partial.content[slot.index];
             if (block?.type === "toolCall") {
-              if (finalizeRunning) {
+              if (finalizeRunning || options?.signal?.aborted) {
                 const meta = block.arguments[HARNESS_TOOL_META_KEY];
-                if (isJsonObject(meta) && meta.status === "running") {
+                if (
+                  isJsonObject(meta) &&
+                  (meta.status === "running" || meta.status === "pending")
+                ) {
                   block.arguments = {
                     ...block.arguments,
-                    [HARNESS_TOOL_META_KEY]: { ...meta, status: "settled" },
+                    [HARNESS_TOOL_META_KEY]: {
+                      ...meta,
+                      status: finalizeRunning ? "settled" : "stopped",
+                    },
                   };
                 }
               }
@@ -387,7 +396,7 @@ export class ExternalHarnessRegistry {
               delta: JSON.stringify(toolArgs),
               partial,
             });
-            if (tool.status !== "running") {
+            if (tool.status !== "running" && tool.status !== "pending") {
               stream.push({ type: "toolcall_end", contentIndex: index, toolCall: block, partial });
               slot.closed = true;
             }
@@ -399,7 +408,7 @@ export class ExternalHarnessRegistry {
           block.name = tool.name;
           block.arguments = toolArgs;
           if (!existing.closed) {
-            if (tool.status !== "running") {
+            if (tool.status !== "running" && tool.status !== "pending") {
               stream.push({
                 type: "toolcall_end",
                 contentIndex: existing.index,
@@ -491,7 +500,7 @@ export class ExternalHarnessRegistry {
           }
           const sandboxMode: HarnessSandboxMode = ephemeral
             ? "read-only"
-            : await threadContext.getSandboxMode().catch(() => "workspace-write" as const);
+            : await threadContext.getSandboxMode();
           let sessionKey = threadId;
           if (
             !ephemeral &&
@@ -509,7 +518,8 @@ export class ExternalHarnessRegistry {
           const nativeSessionId =
             !ephemeral && sessionKey ? await this.sessions.get(sessionKey, adapter.id) : undefined;
 
-          if (latestUserHasImageContent(context)) {
+          const images = latestUserImages(context);
+          if (images.length && (!adapter.supportsImages || !model.input.includes("image"))) {
             throw new Error(
               `Local external harness (${adapter.name}) does not support image attachments. Switch to a direct API model to send images.`,
             );
@@ -520,7 +530,7 @@ export class ExternalHarnessRegistry {
             ephemeral,
           });
 
-          if (!prompt.trim()) {
+          if (!prompt.trim() && !images.length) {
             throw new Error(`No user prompt provided for ${adapter.name} harness`);
           }
 
@@ -532,8 +542,10 @@ export class ExternalHarnessRegistry {
             {
               modelId: model.id,
               prompt,
+              ...(images.length ? { images } : {}),
               cwd,
               sandboxMode,
+              requestPermission: ephemeral ? undefined : threadContext?.requestPermission,
               thinkingLevel: reasoning,
               nativeSessionId,
               ephemeral,
@@ -650,7 +662,7 @@ export class ExternalHarnessRegistry {
         const specs = await adapter.listModels(binaryPath, probeSignal);
         if (specs.length === 0) return currentModels;
         lastRefreshedAt = Date.now();
-        currentModels = specs.map((spec) => toPiModel(adapter.id, spec));
+        currentModels = specs.map((spec) => toPiModel(adapter, spec));
         const nextDetected: DetectedHarness = {
           id: adapter.id,
           name: adapter.name,
