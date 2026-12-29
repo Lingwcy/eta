@@ -83,10 +83,20 @@ export async function readWorkspaceFilePreview(
       displayPath,
     };
   }
+  if (!info.isFile()) {
+    return {
+      status: "unavailable",
+      reason: "unreadable",
+      absolutePath: resolved,
+      displayPath,
+    };
+  }
 
+  const openFlags =
+    constants.O_RDONLY | (process.platform === "win32" ? 0 : (constants.O_NONBLOCK ?? 0));
   let handle;
   try {
-    handle = await open(resolved, constants.O_RDONLY);
+    handle = await open(resolved, openFlags);
   } catch (error) {
     const code = errnoCode(error);
     if (code === "ENOENT" || code === "ENOTDIR")
@@ -95,7 +105,17 @@ export async function readWorkspaceFilePreview(
   }
 
   try {
-    const targetBytes = Math.min(Math.max(info.size, 0), WORKSPACE_FILE_PREVIEW_MAX_BYTES + 1);
+    const fdInfo = await handle.stat();
+    if (!fdInfo.isFile()) {
+      return {
+        status: "unavailable",
+        reason: "unreadable",
+        absolutePath: resolved,
+        displayPath,
+      };
+    }
+
+    const targetBytes = Math.min(Math.max(fdInfo.size, 0), WORKSPACE_FILE_PREVIEW_MAX_BYTES + 1);
     const buffer = Buffer.allocUnsafe(targetBytes);
     let bytesRead = 0;
     while (bytesRead < targetBytes) {
@@ -115,7 +135,8 @@ export async function readWorkspaceFilePreview(
     }
 
     const truncatedByBytes =
-      bytesRead > WORKSPACE_FILE_PREVIEW_MAX_BYTES || info.size > WORKSPACE_FILE_PREVIEW_MAX_BYTES;
+      bytesRead > WORKSPACE_FILE_PREVIEW_MAX_BYTES ||
+      fdInfo.size > WORKSPACE_FILE_PREVIEW_MAX_BYTES;
     const sliceLength = Math.min(bytesRead, WORKSPACE_FILE_PREVIEW_MAX_BYTES);
     let content = new TextDecoder("utf-8", { fatal: false })
       .decode(buffer.subarray(0, sliceLength))
@@ -146,7 +167,7 @@ export async function readWorkspaceFilePreview(
       content,
       truncated,
       totalLines,
-      size: info.size,
+      size: fdInfo.size,
     };
   } catch {
     return {
