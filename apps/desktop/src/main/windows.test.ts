@@ -3,12 +3,17 @@ import { afterEach, expect, test, vi } from "vite-plus/test";
 const fake = vi.hoisted(() => {
   const browsers: Array<{ dispose: ReturnType<typeof vi.fn>; reset: ReturnType<typeof vi.fn> }> =
     [];
+  const openExternal = vi.fn(async () => {});
+  const showErrorBox = vi.fn();
   class Window {
     static all: Window[] = [];
     readonly webContentsListeners = new Map<string, Array<(...args: unknown[]) => void>>();
+    windowOpenHandler?: (details: { url: string }) => { action: string };
     readonly webContents = {
       id: Window.all.length + 1,
-      setWindowOpenHandler() {},
+      setWindowOpenHandler: (handler: (details: { url: string }) => { action: string }) => {
+        this.windowOpenHandler = handler;
+      },
       on: (event: string, listener: (...args: unknown[]) => void) => {
         const list = this.webContentsListeners.get(event) ?? [];
         list.push(listener);
@@ -53,13 +58,13 @@ const fake = vi.hoisted(() => {
       return Promise.resolve();
     }
   }
-  return { Window, browsers };
+  return { Window, browsers, openExternal, showErrorBox };
 });
 vi.mock("electron", () => ({
   app: { getAppPath: () => "/tmp/eta" },
   BrowserWindow: fake.Window,
-  dialog: {},
-  shell: {},
+  dialog: { showErrorBox: fake.showErrorBox },
+  shell: { openExternal: fake.openExternal },
 }));
 vi.mock("./browser/electron.ts", () => ({
   createWindowBrowser: () => {
@@ -75,6 +80,8 @@ afterEach(() => {
   vi.unstubAllGlobals();
   fake.Window.all = [];
   fake.browsers.length = 0;
+  fake.openExternal.mockReset().mockResolvedValue(undefined);
+  fake.showErrorBox.mockReset();
 });
 
 test.each(["win32", "darwin", "linux"])(
@@ -225,6 +232,36 @@ test("reload and renderer crash reset embedded browser views while preserving wi
     // Window stays registered for subsequent appearance updates after reload.
     windows.updateAppearance({ preference: "dark", resolved: "dark", revision: 1 });
     expect(win.setBackgroundColor).toHaveBeenCalledWith("#131416");
+  } finally {
+    windows.dispose();
+  }
+});
+
+test("window open handler safely denies malformed and non-web URLs without throwing", () => {
+  const windows = createDesktopWindows(
+    () => {},
+    () => false,
+    () => ({ preference: "light", resolved: "light", revision: 0 }),
+  );
+  try {
+    windows.open();
+    const win = fake.Window.all[0]!;
+
+    expect(win.windowOpenHandler?.({ url: "https://example.com" })).toEqual({ action: "deny" });
+    expect(fake.openExternal).toHaveBeenCalledWith("https://example.com/");
+
+    fake.openExternal.mockClear();
+    for (const invalid of [
+      "",
+      "not a url",
+      "http://[invalid",
+      "javascript:alert(1)",
+      "file:///etc/passwd",
+    ]) {
+      expect(() => win.windowOpenHandler?.({ url: invalid })).not.toThrow();
+      expect(win.windowOpenHandler?.({ url: invalid })).toEqual({ action: "deny" });
+    }
+    expect(fake.openExternal).not.toHaveBeenCalled();
   } finally {
     windows.dispose();
   }
