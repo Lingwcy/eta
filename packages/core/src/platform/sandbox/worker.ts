@@ -44,12 +44,18 @@ async function execute(request: WorkerRequest, signal: AbortSignal): Promise<unk
       return getOrThrow(await reader.readLine(context));
     }
     case "closeReader": {
-      await readers.get(request.reader!)?.close(context);
-      readers.delete(request.reader!);
-      await binaryReaders.get(request.reader!)?.close(context);
-      binaryReaders.delete(request.reader!);
-      await dirReaders.get(request.reader!)?.close(context);
-      dirReaders.delete(request.reader!);
+      const id = request.reader!;
+      const textReader = readers.get(id);
+      readers.delete(id);
+      const binaryReader = binaryReaders.get(id);
+      binaryReaders.delete(id);
+      const dirReader = dirReaders.get(id);
+      dirReaders.delete(id);
+      await Promise.allSettled([
+        textReader?.close(context),
+        binaryReader?.close(context),
+        dirReader?.close(context),
+      ]);
       return;
     }
     case "openBinaryReader": {
@@ -58,33 +64,39 @@ async function execute(request: WorkerRequest, signal: AbortSignal): Promise<unk
       binaryReaders.set(id, reader);
       return id;
     }
-    case "binaryInfo":
-      return getOrThrow(await binaryReaders.get(request.reader!)!.info(context));
-    case "binaryRead":
+    case "binaryInfo": {
+      const reader = binaryReaders.get(request.reader!);
+      if (!reader) throw new Error("Reader is closed");
+      return getOrThrow(await reader.info(context));
+    }
+    case "binaryRead": {
+      const reader = binaryReaders.get(request.reader!);
+      if (!reader) throw new Error("Reader is closed");
       return Buffer.from(
-        getOrThrow(
-          await binaryReaders.get(request.reader!)!.read(request.offset!, request.length!, context),
-        ),
+        getOrThrow(await reader.read(request.offset!, request.length!, context)),
       ).toString("base64");
-    case "scanLines":
+    }
+    case "scanLines": {
+      const reader = binaryReaders.get(request.reader!);
+      if (!reader) throw new Error("Reader is closed");
       return getOrThrow(
-        await binaryReaders
-          .get(request.reader!)!
-          .scanLines(
-            { startLine: request.options!.startLine!, endLine: request.options?.endLine },
-            context,
-          ),
+        await reader.scanLines(
+          { startLine: request.options!.startLine!, endLine: request.options?.endLine },
+          context,
+        ),
       );
+    }
     case "openDirReader": {
       const reader = getOrThrow(await env.openDirReader(path(), context));
       const id = ++readerSequence;
       dirReaders.set(id, reader);
       return id;
     }
-    case "readDir":
-      return getOrThrow(
-        await dirReaders.get(request.reader!)!.next(request.options!.maxEntries!, context),
-      );
+    case "readDir": {
+      const reader = dirReaders.get(request.reader!);
+      if (!reader) throw new Error("Reader is closed");
+      return getOrThrow(await reader.next(request.options!.maxEntries!, context));
+    }
     case "watch": {
       const watcher = getOrThrow(
         await env.watch(
@@ -112,10 +124,13 @@ async function execute(request: WorkerRequest, signal: AbortSignal): Promise<unk
       watchers.set(request.id, watcher);
       return { id: request.id, mode: watcher.mode };
     }
-    case "closeWatcher":
-      await watchers.get(request.reader!)?.stop(context);
-      watchers.delete(request.reader!);
+    case "closeWatcher": {
+      const id = request.reader!;
+      const watcher = watchers.get(id);
+      watchers.delete(id);
+      await watcher?.stop(context);
       return;
+    }
     case "readTextLines":
       return getOrThrow(await env.readTextLines(path(), request.options, context));
     case "readBinaryFile":
@@ -171,15 +186,21 @@ async function execute(request: WorkerRequest, signal: AbortSignal): Promise<unk
         ),
       );
     case "cleanup": {
-      await env.cleanup(context);
-      for (const reader of readers.values()) await reader.close(context);
+      const openReaders = [...readers.values()];
       readers.clear();
-      for (const reader of binaryReaders.values()) await reader.close(context);
+      const openBinary = [...binaryReaders.values()];
       binaryReaders.clear();
-      for (const reader of dirReaders.values()) await reader.close(context);
+      const openDirs = [...dirReaders.values()];
       dirReaders.clear();
-      for (const watcher of watchers.values()) await watcher.stop(context);
+      const openWatchers = [...watchers.values()];
       watchers.clear();
+      await Promise.allSettled([
+        env.cleanup(context),
+        ...openReaders.map((reader) => reader.close(context)),
+        ...openBinary.map((reader) => reader.close(context)),
+        ...openDirs.map((reader) => reader.close(context)),
+        ...openWatchers.map((watcher) => watcher.stop(context)),
+      ]);
       return;
     }
     case "cancel":
@@ -189,7 +210,12 @@ async function execute(request: WorkerRequest, signal: AbortSignal): Promise<unk
 }
 
 process.on("message", (value) => {
-  const request = Schema.decodeUnknownSync(RequestSchema)(value);
+  let request: WorkerRequest;
+  try {
+    request = Schema.decodeUnknownSync(RequestSchema)(value);
+  } catch {
+    return;
+  }
   if (request.method === "cancel") {
     invocations.get(request.id)?.abort();
     return;
