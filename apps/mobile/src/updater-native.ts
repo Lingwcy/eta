@@ -6,6 +6,7 @@ import { NativeModules, Platform } from "react-native";
 
 import {
   DEFAULT_RELEASES_API_URL,
+  parseHttpsUrl,
   type DownloadHandle,
   type GitHubRelease,
   type ReleaseCandidate,
@@ -74,9 +75,10 @@ export function createNativeUpdaterAdapter(): UpdaterAdapter {
       };
     },
     startDownloadApk(candidate: ReleaseCandidate, onProgress): DownloadHandle {
-      if (!candidate.downloadUrl) {
+      const safeDownloadUrl = parseHttpsUrl(candidate.downloadUrl);
+      if (!safeDownloadUrl) {
         return {
-          promise: Promise.reject(new Error("Missing APK download URL")),
+          promise: Promise.reject(new Error("Invalid or non-HTTPS APK download URL")),
           cancel: () => {},
         };
       }
@@ -93,7 +95,7 @@ export function createNativeUpdaterAdapter(): UpdaterAdapter {
         }
       }
 
-      const task = new DownloadTask(candidate.downloadUrl, destination, {
+      const task = new DownloadTask(safeDownloadUrl, destination, {
         onProgress: ({ bytesWritten, totalBytes }) => {
           onProgress(bytesWritten, totalBytes);
         },
@@ -134,7 +136,9 @@ export function createNativeUpdaterAdapter(): UpdaterAdapter {
       await nativeInstaller.installApk(fileUri);
     },
     async openExternalUrl(url) {
-      await Linking.openURL(url);
+      const safeUrl = parseHttpsUrl(url);
+      if (!safeUrl) throw new Error("Unsupported non-HTTPS external URL");
+      await Linking.openURL(safeUrl);
     },
   };
 }

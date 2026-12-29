@@ -363,3 +363,93 @@ test("auto-check runs on startup delay, throttles foreground re-checks, and iOS 
   updater.dispose();
   vi.useRealTimers();
 });
+
+test("pickMobileRelease rejects non-HTTPS APK downloads and sanitizes non-HTTPS release/checksum URLs", () => {
+  const releases: GitHubRelease[] = [
+    {
+      tag_name: "mobile-v0.4.0",
+      html_url: "intent://evil/#Intent;end",
+      assets: [
+        {
+          name: "Eta-mobile-0.4.0-android.apk",
+          browser_download_url: "http://insecure.example.com/040.apk",
+        },
+      ],
+    },
+    {
+      tag_name: "mobile-v0.3.0",
+      html_url: "javascript:alert(1)",
+      assets: [
+        {
+          name: "Eta-mobile-0.3.0-android.apk",
+          browser_download_url: "https://user:pass@example.com/030.apk",
+        },
+      ],
+    },
+    {
+      tag_name: "mobile-v0.2.0",
+      html_url: "javascript:alert(1)",
+      assets: [
+        {
+          name: "Eta-mobile-0.2.0-android.apk",
+          browser_download_url: "https://example.com/020.apk",
+        },
+        {
+          name: "Eta-mobile-0.2.0-android.apk.sha256",
+          browser_download_url: "http://insecure.example.com/020.apk.sha256",
+        },
+      ],
+    },
+  ];
+
+  const picked = pickMobileRelease(releases, "0.1.0", "android");
+  expect(picked).toMatchObject({
+    version: "0.2.0",
+    releaseUrl: "https://github.com/Lingwcy/eta/releases",
+    downloadUrl: "https://example.com/020.apk",
+    sha256Url: undefined,
+  });
+});
+
+test("concurrent onForeground resumes after granting install permission only invoke installApk once", async () => {
+  let canInstall = false;
+  const gate = Promise.withResolvers<boolean>();
+  let permissionCalls = 0;
+  const adapter = createAdapter({
+    fetchReleases: async () => [
+      {
+        tag_name: "mobile-v0.2.0",
+        html_url: "https://github.com/Lingwcy/eta/releases/tag/mobile-v0.2.0",
+        assets: [
+          {
+            name: "Eta-mobile-0.2.0-android.apk",
+            browser_download_url: "https://example.com/020.apk",
+          },
+        ],
+      },
+    ],
+    canRequestPackageInstalls: async () => {
+      permissionCalls++;
+      if (permissionCalls === 1) return canInstall;
+      return gate.promise;
+    },
+  });
+
+  const updater = createMobileUpdater({ adapter, initialVersion: "0.1.0" });
+  try {
+    await updater.check(true);
+    await updater.downloadAndInstall();
+    expect(updater.getSnapshot().state.status).toBe("permission-required");
+
+    canInstall = true;
+    const first = updater.onForeground();
+    const second = updater.onForeground();
+    gate.resolve(true);
+    await Promise.all([first, second]);
+
+    expect(adapter.installApk).toHaveBeenCalledTimes(1);
+    expect(updater.getSnapshot().state.status).toBe("downloaded");
+  } finally {
+    updater.dispose();
+  }
+});
