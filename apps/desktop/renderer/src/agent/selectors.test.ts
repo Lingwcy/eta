@@ -478,3 +478,104 @@ test("native ACP calls show approval, failure details, and stopped state without
   state.transcript = [{ type: "message", id: "stopped", message: message("stopped") }];
   expect(tool()?.status).toBe("stopped");
 });
+
+test("reuses historical tool objects and codemode decoding across streaming ticks", () => {
+  let callsReads = 0;
+  const details = {
+    get calls() {
+      callsReads++;
+      return [{ id: 1, name: "read", args: '{"path":"a.ts"}', status: "ok" as const }];
+    },
+  };
+  const sharedTranscript: AgentSnapshot["transcript"] = [
+    {
+      id: "call-proto",
+      type: "message",
+      message: fauxAssistantMessage(fauxToolCall("read", { path: "p.ts" }, { id: "__proto__" })),
+    },
+    {
+      id: "code-call",
+      type: "message",
+      message: fauxAssistantMessage(fauxToolCall("codemode", { code: "" }, { id: "cm-1" })),
+    },
+    {
+      id: "code-result",
+      type: "message",
+      message: {
+        role: "toolResult",
+        toolCallId: "cm-1",
+        toolName: "codemode",
+        content: [],
+        details,
+        isError: false,
+        timestamp: 2,
+      },
+    },
+  ];
+  const intents = JSON.parse('{"__proto__":"Proto intent","cm-1":"Run script"}') as Record<
+    string,
+    string
+  >;
+
+  let firstRun: SnapshotTool[] = [];
+  for (let tick = 0; tick < 20; tick++) {
+    const current: AgentSnapshot = {
+      configuration: {
+        model: { provider: "test-provider", modelId: "test-model" },
+        thinkingLevel: "off",
+      },
+      transcript: sharedTranscript,
+      toolIntents: { ...intents },
+      operation: {
+        id: "run",
+        kind: "run",
+        status: "running",
+        startedAt: 10,
+        fromTipId: null,
+        runningTools: [],
+        streamingMessage: fauxAssistantMessage(`Token ${tick}`, { timestamp: 10 }),
+      },
+      lastResult: null,
+      faulted: false,
+    };
+    const tools = getTools(current);
+    if (tick === 0) {
+      firstRun = tools;
+      expect(tools.map((item) => item.toolCallId)).toEqual(["__proto__", "cm-1", "cm-1/c1"]);
+      expect(tools[0]?.description).toBe("Proto intent");
+      expect(tools[1]?.description).toBe("Run script");
+    } else {
+      // Every settled historical tool keeps exact object identity across streaming ticks.
+      expect(tools).toHaveLength(firstRun.length);
+      for (let i = 0; i < firstRun.length; i++) {
+        expect(tools[i]).toBe(firstRun[i]);
+      }
+    }
+  }
+  expect(callsReads).toBe(1);
+
+  // Appending to a new transcript array still skips re-decoding previously decoded codemode details.
+  const appended: AgentSnapshot = {
+    configuration: {
+      model: { provider: "test-provider", modelId: "test-model" },
+      thinkingLevel: "off",
+    },
+    transcript: [
+      ...sharedTranscript,
+      {
+        id: "later",
+        type: "message",
+        message: fauxAssistantMessage("Done", { timestamp: 20 }),
+      },
+    ],
+    operation: null,
+    lastResult: null,
+    faulted: false,
+  };
+  expect(getTools(appended).map((item) => item.toolCallId)).toEqual([
+    "__proto__",
+    "cm-1",
+    "cm-1/c1",
+  ]);
+  expect(callsReads).toBe(1);
+});

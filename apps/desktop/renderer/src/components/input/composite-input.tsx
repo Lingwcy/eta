@@ -2,7 +2,12 @@ import { LocalizedError, describeError, localizedMessage, type Message } from "@
 import { useTranslation } from "react-i18next";
 import { t } from "@/i18n";
 import type { InputMode } from "@eta/core/agent/protocol";
-import type { ImageSource } from "@eta/core/images/types";
+import {
+  NATIVE_MEDIA_MAX_RAW_BYTES,
+  isVideoMimeType,
+  supportsNativeMedia,
+  type ImageSource,
+} from "@eta/core/images/types";
 import type { SkillCatalog } from "@eta/core/skills/types";
 import {
   MAX_COMPOSER_CONTEXT_ITEMS,
@@ -37,6 +42,7 @@ const LARGE_PASTE_LINE_LIMIT = 60;
 const MAX_DIFF_PATCH_FILES = 8;
 const MAX_DIFF_TOTAL_CHARS = 48 * 1024;
 const IMAGE_EXT_RE = /\.(png|jpe?g|webp|gif|bmp|avif|heic|heif|tiff?)$/i;
+const VIDEO_EXT_RE = /\.mp4$/i;
 
 type AutocompleteEntry =
   | { readonly kind: "slash"; readonly command: SlashCommandItem; readonly row: AutocompleteRow }
@@ -161,14 +167,15 @@ function toAttachmentFromPrepared(
     endLine?: number;
   },
 ): ComposerAttachmentItem {
-  if (result.kind === "image") {
+  if (result.kind === "image" || result.kind === "video") {
     return {
       id,
       dedupeKey: options?.dedupeKey,
-      kind: "image",
+      kind: result.kind,
       status: "ready",
       label: result.name,
       rawPath: options?.rawPath,
+      ...(result.kind === "video" ? { meta: formatByteSize(result.size) } : {}),
       image: result.attachment,
       source: options?.source,
     };
@@ -361,6 +368,7 @@ export function CompositeInput({
   const blocked = disabled || (isRunning && !allowSubmitWhileRunning);
   const locked = blocked || submitting;
 
+  const nativeMediaSupported = supportsNativeMedia(toolbar.model?.provider);
   const prepareImage = useCallback(
     (source: ImageSource) =>
       window.eta.prepareImage(source, cwd, toolbar.model?.provider, toolbar.model?.id),
@@ -620,7 +628,7 @@ export function CompositeInput({
 
   const checkContextCapacity = useCallback((): boolean => {
     const contextCount = attachmentsRef.current.filter(
-      (item) => item.kind !== "image" && item.status !== "error",
+      (item) => item.kind !== "image" && item.kind !== "video" && item.status !== "error",
     ).length;
     if (contextCount >= MAX_COMPOSER_CONTEXT_ITEMS) {
       setAttachmentError(
@@ -662,7 +670,7 @@ export function CompositeInput({
           .map((item) => item.dedupeKey!),
       );
       let projectedContextCount = attachmentsRef.current.filter(
-        (item) => item.kind !== "image" && item.status !== "error",
+        (item) => item.kind !== "image" && item.kind !== "video" && item.status !== "error",
       ).length;
 
       for (const entry of paths) {
@@ -674,7 +682,9 @@ export function CompositeInput({
         if (existingKeys.has(dedupeKey)) continue;
 
         const isImage = entry.fallbackKind !== "dir" && IMAGE_EXT_RE.test(entry.path);
-        if (!isImage) {
+        const isVideo =
+          nativeMediaSupported && entry.fallbackKind !== "dir" && VIDEO_EXT_RE.test(entry.path);
+        if (!isImage && !isVideo) {
           if (projectedContextCount >= MAX_COMPOSER_CONTEXT_ITEMS) {
             setAttachmentError(
               localizedMessage("chat:compositeInput.tooManyContextItems", {
@@ -711,7 +721,9 @@ export function CompositeInput({
               ? "folder"
               : IMAGE_EXT_RE.test(entry.path)
                 ? "image"
-                : "file",
+                : nativeMediaSupported && VIDEO_EXT_RE.test(entry.path)
+                  ? "video"
+                  : "file",
           status: "loading",
           label: entry.name,
           path: entry.path,
@@ -748,7 +760,10 @@ export function CompositeInput({
             }
             const resolved = toAttachmentFromPrepared(entry.id, prepared, {
               dedupeKey: entry.dedupeKey,
-              source: prepared.kind === "image" ? { path: entry.path } : undefined,
+              source:
+                prepared.kind === "image" || prepared.kind === "video"
+                  ? { path: entry.path }
+                  : undefined,
               rawPath: entry.path,
               line: entry.line,
               endLine: entry.endLine,
@@ -759,14 +774,24 @@ export function CompositeInput({
             continue;
           }
 
-          if (entry.fallbackKind !== "dir" && IMAGE_EXT_RE.test(entry.path)) {
+          if (
+            entry.fallbackKind !== "dir" &&
+            (IMAGE_EXT_RE.test(entry.path) ||
+              (nativeMediaSupported && VIDEO_EXT_RE.test(entry.path)))
+          ) {
             const source: ImageSource = { path: entry.path };
             const image = await prepareImage(source);
             if (!current()) continue;
             setAttachments((items) =>
               items.map((item) =>
                 item.id === entry.id
-                  ? { ...item, kind: "image", status: "ready", image, source }
+                  ? {
+                      ...item,
+                      kind: isVideoMimeType(image.mimeType) ? "video" : "image",
+                      status: "ready",
+                      image,
+                      source,
+                    }
                   : item,
               ),
             );
@@ -810,7 +835,15 @@ export function CompositeInput({
         }
       }
     },
-    [locked, workspaceId, cwd, toolbar.model?.provider, toolbar.model?.id, prepareImage],
+    [
+      locked,
+      workspaceId,
+      cwd,
+      toolbar.model?.provider,
+      toolbar.model?.id,
+      nativeMediaSupported,
+      prepareImage,
+    ],
   );
 
   const addFiles = useCallback(
@@ -829,6 +862,7 @@ export function CompositeInput({
         localPath: string | null;
         dedupeKey?: string;
         isImage: boolean;
+        isVideo: boolean;
         id: string;
       }> = [];
       for (const file of files) {
@@ -837,11 +871,14 @@ export function CompositeInput({
         if (dedupeKey && existingKeys.has(dedupeKey)) continue;
         if (dedupeKey) existingKeys.add(dedupeKey);
         const isImage = file.type.startsWith("image/") || IMAGE_EXT_RE.test(file.name);
+        const isVideo =
+          nativeMediaSupported && (file.type === "video/mp4" || VIDEO_EXT_RE.test(file.name));
         queued.push({
           file,
           localPath,
           dedupeKey,
           isImage,
+          isVideo,
           id: crypto.randomUUID(),
         });
       }
@@ -851,26 +888,28 @@ export function CompositeInput({
 
       setAttachments((items) => [
         ...items,
-        ...queued.map<ComposerAttachmentItem>(({ file, localPath, dedupeKey, isImage, id }) => ({
-          id,
-          dedupeKey,
-          kind: isImage ? "image" : "file",
-          status: "loading",
-          label:
-            file.name ||
-            (localPath ? pathBaseName(localPath) : t("chat:compositeInput.pastedImage")),
-          path: localPath ?? undefined,
-          rawPath: localPath ?? undefined,
-        })),
+        ...queued.map<ComposerAttachmentItem>(
+          ({ file, localPath, dedupeKey, isImage, isVideo, id }) => ({
+            id,
+            dedupeKey,
+            kind: isImage ? "image" : isVideo ? "video" : "file",
+            status: "loading",
+            label:
+              file.name ||
+              (localPath ? pathBaseName(localPath) : t("chat:compositeInput.pastedImage")),
+            path: localPath ?? undefined,
+            rawPath: localPath ?? undefined,
+          }),
+        ),
       ]);
 
-      for (const { file, localPath, isImage, id } of queued) {
+      for (const { file, localPath, isImage, isVideo, id } of queued) {
         if (!mounted.current) return;
         // Each selection gets a fresh ID; removal invalidates its queued and in-flight work.
         const current = () => mounted.current && liveAttachments.current.has(id);
         if (!current()) continue;
 
-        if (!hasPrepareAttachment && !isImage) {
+        if (!hasPrepareAttachment && !isImage && !isVideo) {
           const message = localizedMessage("chat:compositeInput.onlyImageAttachmentsAreSupported");
           setAttachmentError(message);
           setAttachments((items) =>
@@ -903,11 +942,18 @@ export function CompositeInput({
             }
             const resolved = toAttachmentFromPrepared(id, prepared, {
               dedupeKey: `file:${normalizePathKey(localPath)}`,
-              source: prepared.kind === "image" ? { path: localPath } : undefined,
+              source:
+                prepared.kind === "image" || prepared.kind === "video"
+                  ? { path: localPath }
+                  : undefined,
               rawPath: localPath,
             });
             setAttachments((items) => items.map((item) => (item.id === id ? resolved : item)));
             continue;
+          }
+
+          if (isVideo && file.size > NATIVE_MEDIA_MAX_RAW_BYTES) {
+            throw new LocalizedError("errors:attachment.tooLarge");
           }
 
           if (file.size > MAX_READER_BYTES) {
@@ -961,7 +1007,8 @@ export function CompositeInput({
               continue;
             }
             const resolved = toAttachmentFromPrepared(id, prepared, {
-              source: prepared.kind === "image" ? { data, name } : undefined,
+              source:
+                prepared.kind === "image" || prepared.kind === "video" ? { data, name } : undefined,
             });
             setAttachments((items) => items.map((item) => (item.id === id ? resolved : item)));
             continue;
@@ -972,7 +1019,15 @@ export function CompositeInput({
           if (current()) {
             setAttachments((items) =>
               items.map((item) =>
-                item.id === id ? { ...item, kind: "image", status: "ready", image, source } : item,
+                item.id === id
+                  ? {
+                      ...item,
+                      kind: isVideoMimeType(image.mimeType) ? "video" : "image",
+                      status: "ready",
+                      image,
+                      source,
+                    }
+                  : item,
               ),
             );
           }
@@ -996,7 +1051,15 @@ export function CompositeInput({
         }
       }
     },
-    [locked, workspaceId, cwd, toolbar.model?.provider, toolbar.model?.id, prepareImage],
+    [
+      locked,
+      workspaceId,
+      cwd,
+      toolbar.model?.provider,
+      toolbar.model?.id,
+      nativeMediaSupported,
+      prepareImage,
+    ],
   );
 
   const attachDiffContext = useCallback(async () => {
@@ -1447,13 +1510,24 @@ export function CompositeInput({
     setSubmitting(true);
     setAttachmentError(undefined);
     try {
-      const { prompt: promptWithoutInlineImages, paths } = extractImagePaths(text);
+      const { prompt: promptWithoutInlineImages, paths } = extractImagePaths(text, {
+        allowVideo: nativeMediaSupported,
+      });
       const imageItems = attachments.filter(
-        (item) => item.kind === "image" && item.status === "ready",
+        (item) => (item.kind === "image" || item.kind === "video") && item.status === "ready",
       );
       const contextItems = attachments.flatMap((item) =>
-        item.kind !== "image" && item.status === "ready" && item.context ? [item.context] : [],
+        item.kind !== "image" && item.kind !== "video" && item.status === "ready" && item.context
+          ? [item.context]
+          : [],
       );
+
+      if (
+        !nativeMediaSupported &&
+        imageItems.some((item) => item.kind === "video" || isVideoMimeType(item.image?.mimeType))
+      ) {
+        throw new LocalizedError("chat:compositeInput.thisModelDoesNotSupportVideoAttachments");
+      }
 
       const attachedImagePaths = new Set<string>();
       for (const item of imageItems) {

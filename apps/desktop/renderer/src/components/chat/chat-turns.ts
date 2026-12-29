@@ -9,24 +9,40 @@ export interface ChatTurn {
   preview: string;
 }
 
+type TurnMessage = AgentSnapshot["transcript"][number]["message"];
+
+const parsedUserTitleCache = new WeakMap<TurnMessage, string | null>();
+
+function userTurnTitle(message: TurnMessage): string {
+  const cached = parsedUserTitleCache.get(message);
+  if (cached !== undefined) {
+    return cached ?? t("chat:chatTurns.messageWithAttachments");
+  }
+  const parsed = parseComposerPrompt(messageText(message));
+  const chipFallback = parsed.contexts.map((item) => item.label).join(", ");
+  const resolved = parsed.text.trim() || chipFallback || null;
+  parsedUserTitleCache.set(message, resolved);
+  return resolved ?? t("chat:chatTurns.messageWithAttachments");
+}
+
 /** One tick per user turn; tool rounds stay within that turn's preview. */
 export function getChatTurns(
   messages: readonly Pick<AgentSnapshot["transcript"][number], "id" | "message">[],
 ): ChatTurn[] {
   const turns: ChatTurn[] = [];
   for (const { id, message } of messages) {
-    const text = messageText(message);
     if (message.role === "user") {
-      const parsed = parseComposerPrompt(text);
-      const chipFallback = parsed.contexts.map((item) => item.label).join(", ");
       turns.push({
         id,
-        title: parsed.text.trim() || chipFallback || t("chat:chatTurns.messageWithAttachments"),
+        title: userTurnTitle(message),
         preview: "",
       });
-    } else if (text && turns.length) {
+    } else if (turns.length) {
       const turn = turns[turns.length - 1];
-      if (turn) turn.preview = `${turn.preview}${turn.preview ? "\n" : ""}${text}`.slice(0, 500);
+      if (turn && turn.preview.length < 500) {
+        const text = messageText(message);
+        if (text) turn.preview = `${turn.preview}${turn.preview ? "\n" : ""}${text}`.slice(0, 500);
+      }
     }
   }
   return turns;

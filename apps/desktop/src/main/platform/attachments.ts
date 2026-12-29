@@ -2,7 +2,12 @@ import { constants } from "node:fs";
 import { type FileHandle, lstat, open, opendir, readdir, realpath, stat } from "node:fs/promises";
 import { basename, join, relative, resolve, sep } from "node:path";
 import type { ModelImageResizeOptions } from "@earendil-works/pi-ai";
-import type { ImageProcessor } from "@eta/core/images/types";
+import {
+  NATIVE_MEDIA_MAX_RAW_BYTES,
+  hasGifMagic,
+  hasMp4Magic,
+  type ImageProcessor,
+} from "@eta/core/images/types";
 import { containsDirectory } from "@eta/core/service/git/workspace-access";
 import type {
   PrepareAttachmentInput,
@@ -12,6 +17,7 @@ import { languageForFileName } from "../../shared/workspace-files.ts";
 import { resolveWorkspaceFilePath } from "./workspace-file.ts";
 
 export const ATTACHMENT_IMAGE_MAX_BYTES = 32 * 1024 * 1024;
+export const ATTACHMENT_VIDEO_MAX_BYTES = NATIVE_MEDIA_MAX_RAW_BYTES;
 export const ATTACHMENT_PDF_MAX_BYTES = 15 * 1024 * 1024;
 export const ATTACHMENT_PDF_MAX_PAGES = 50;
 export const ATTACHMENT_TEXT_MAX_RAW_BYTES = 2 * 1024 * 1024;
@@ -193,6 +199,12 @@ function isRasterImage(name: string, mimeType: string | undefined, probe: Uint8A
   const mime = normalizeMimeType(mimeType);
   if (mime && RASTER_IMAGE_MIMES.has(mime)) return true;
   return false;
+}
+
+function isMp4Video(name: string, mimeType: string | undefined, probe: Uint8Array): boolean {
+  if (isSvgFile(name, mimeType) || hasRasterImageMagic(probe)) return false;
+  if (hasMp4Magic(probe)) return true;
+  return fileExtension(name) === "mp4" || normalizeMimeType(mimeType) === "video/mp4";
 }
 
 function containsNulByte(bytes: Uint8Array): boolean {
@@ -447,8 +459,13 @@ async function prepareImageAttachment(
   name: string,
   processImage: ImageProcessor | undefined,
   imageResize: ModelImageResizeOptions | undefined,
+  preserveNativeMedia?: boolean,
 ): Promise<PreparedAttachmentResult> {
-  if (bytes.length > ATTACHMENT_IMAGE_MAX_BYTES) {
+  const maxBytes =
+    preserveNativeMedia && hasGifMagic(bytes)
+      ? NATIVE_MEDIA_MAX_RAW_BYTES
+      : ATTACHMENT_IMAGE_MAX_BYTES;
+  if (bytes.length > maxBytes) {
     return { status: "error", reason: "too-large", name };
   }
   if (!processImage) {
@@ -460,7 +477,10 @@ async function prepareImageAttachment(
     };
   }
   try {
-    const attachment = await processImage(bytes, name, imageResize);
+    const attachment = await processImage(bytes, name, {
+      ...imageResize,
+      ...(preserveNativeMedia ? { preserveNativeMedia: true } : {}),
+    });
     return {
       status: "ready",
       kind: "image",
@@ -478,20 +498,42 @@ async function prepareImageAttachment(
   }
 }
 
+function prepareVideoAttachment(bytes: Uint8Array, name: string): PreparedAttachmentResult {
+  if (bytes.length > ATTACHMENT_VIDEO_MAX_BYTES) {
+    return { status: "error", reason: "too-large", name };
+  }
+  if (!hasMp4Magic(bytes)) {
+    return { status: "error", reason: "unreadable", name };
+  }
+  return {
+    status: "ready",
+    kind: "video",
+    name,
+    size: bytes.length,
+    attachment: {
+      type: "image",
+      name,
+      data: Buffer.from(bytes).toString("base64"),
+      mimeType: "video/mp4",
+    },
+  };
+}
+
 export interface PrepareComposerAttachmentOptions extends PrepareAttachmentInput {
   readonly processImage?: ImageProcessor;
   readonly imageResize?: ModelImageResizeOptions;
+  readonly preserveNativeMedia?: boolean;
   readonly workspaceCwd?: string;
 }
 
 /**
  * Classifies and prepares a local file/directory or base64 renderer attachment into a
- * bounded composer representation (image, text, PDF excerpt, folder tree, or workspace file-ref).
+ * bounded composer representation (image, native video, text, PDF excerpt, folder tree, or workspace file-ref).
  */
 export async function prepareComposerAttachment(
   input: PrepareComposerAttachmentOptions,
 ): Promise<PreparedAttachmentResult> {
-  const { source, processImage, imageResize } = input;
+  const { source, processImage, imageResize, preserveNativeMedia } = input;
   const workspaceCwd = input.workspaceCwd ?? input.cwd;
 
   if (!("path" in source)) {
@@ -511,7 +553,10 @@ export async function prepareComposerAttachment(
       return prepareTextAttachment(bytes, name);
     }
     if (isRasterImage(name, source.mimeType, probe)) {
-      return prepareImageAttachment(bytes, name, processImage, imageResize);
+      return prepareImageAttachment(bytes, name, processImage, imageResize, preserveNativeMedia);
+    }
+    if (preserveNativeMedia && isMp4Video(name, source.mimeType, probe)) {
+      return prepareVideoAttachment(bytes, name);
     }
     if (isPdfFile(name, source.mimeType, probe)) {
       return extractPdfAttachment(bytes, name);
@@ -612,12 +657,25 @@ export async function prepareComposerAttachment(
     }
 
     if (isRasterImage(name, undefined, probe)) {
-      if (fdInfo.size > ATTACHMENT_IMAGE_MAX_BYTES) {
+      const maxBytes =
+        preserveNativeMedia && hasGifMagic(probe)
+          ? NATIVE_MEDIA_MAX_RAW_BYTES
+          : ATTACHMENT_IMAGE_MAX_BYTES;
+      if (fdInfo.size > maxBytes) {
         return { status: "error", reason: "too-large", name };
       }
-      const full = await readRemainingUpTo(handle, probe, ATTACHMENT_IMAGE_MAX_BYTES);
+      const full = await readRemainingUpTo(handle, probe, maxBytes);
       if (full === "too-large") return { status: "error", reason: "too-large", name };
-      return prepareImageAttachment(full, name, processImage, imageResize);
+      return prepareImageAttachment(full, name, processImage, imageResize, preserveNativeMedia);
+    }
+
+    if (preserveNativeMedia && isMp4Video(name, undefined, probe)) {
+      if (fdInfo.size > ATTACHMENT_VIDEO_MAX_BYTES) {
+        return { status: "error", reason: "too-large", name };
+      }
+      const full = await readRemainingUpTo(handle, probe, ATTACHMENT_VIDEO_MAX_BYTES);
+      if (full === "too-large") return { status: "error", reason: "too-large", name };
+      return prepareVideoAttachment(full, name);
     }
 
     if (isPdfFile(name, undefined, probe)) {

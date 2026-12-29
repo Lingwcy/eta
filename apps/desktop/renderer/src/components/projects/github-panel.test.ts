@@ -111,13 +111,33 @@ test("GitHub categories live in the header, default to open and retain options o
     document.querySelector<HTMLButtonElement>('button[aria-label="GitHub 列表选项"]')!.click(),
   );
   expect(document.querySelector('[aria-label="GitHub 远端仓库"]')).not.toBeNull();
-  expect(document.querySelector('[aria-label="GitHub 状态筛选"]')!.textContent).toContain("未关闭");
-  await act(async () => button("刷新").click());
+  const stateGroup = document.querySelector('[aria-label="GitHub 状态筛选"]')!;
+  expect(stateGroup.textContent).toContain("未关闭");
+  const openOption = [...stateGroup.querySelectorAll<HTMLElement>('[role="menuitemradio"]')].find(
+    (item) => item.textContent === "未关闭",
+  )!;
+  expect(openOption.getAttribute("aria-checked")).toBe("true");
+  const refreshItem = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(
+    (item) => item.textContent === "刷新",
+  )!;
+  await act(async () => refreshItem.click());
   expect(refresh).toHaveBeenCalledOnce();
   expect(query).toHaveBeenLastCalledWith({
     projectId: "project",
     kind: "issues",
     state: "open",
     refresh: true,
+  });
+  await act(async () =>
+    document.querySelector<HTMLButtonElement>('button[aria-label="GitHub 列表选项"]')!.click(),
+  );
+  const closedOption = [...document.querySelectorAll<HTMLElement>('[role="menuitemradio"]')].find(
+    (item) => item.textContent === "已关闭 / 已合并",
+  )!;
+  await act(async () => closedOption.click());
+  expect(query).toHaveBeenLastCalledWith({
+    projectId: "project",
+    kind: "issues",
+    state: "closed",
   });
 });

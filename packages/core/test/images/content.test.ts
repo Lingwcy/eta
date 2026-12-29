@@ -1,7 +1,8 @@
 import { expect, test } from "vite-plus/test";
 import { transformMessages } from "@earendil-works/pi-ai/api/transform-messages";
 import { createModels, fauxProvider, type Message } from "@earendil-works/pi-ai";
-import { imageInput, omitImages } from "@eta/core/images/content";
+import { imageInput, omitImages, omitUnsupportedMedia } from "@eta/core/images/content";
+import { hasGifMagic, hasMp4Magic } from "@eta/core/images/types";
 import { processImage } from "@eta/core/node/images";
 import { PhotonImage } from "@cf-wasm/photon/node";
 
@@ -66,6 +67,82 @@ test("real decoder converts GIF and WebP to PNG and rejects invalid files", asyn
     original.free();
   }
   await expect(processImage(new Uint8Array([1, 2]), "bad.png")).rejects.toThrow("无法解码");
+});
+
+test("native media mode preserves raw GIF and MP4 bytes while non-native mode keeps conversion/rejection", async () => {
+  const gif = Buffer.from("R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7", "base64");
+  const mp4 = Buffer.from("000000186674797069736f6d0000020069736f6d6d703431", "hex");
+  const heic = Buffer.from("00000018667479706865696300000000686569636d696631", "hex");
+  const mov = Buffer.from("0000001466747970717420200000020071742020", "hex");
+  const m4a = Buffer.from("00000018667479704d344120000000004d34412069736f6d", "hex");
+
+  expect(hasGifMagic(gif)).toBe(true);
+  expect(hasGifMagic(Buffer.from("GIF89a", "ascii"))).toBe(false);
+  expect(hasMp4Magic(mp4)).toBe(true);
+  expect(hasMp4Magic(heic)).toBe(false);
+  expect(hasMp4Magic(mov)).toBe(false);
+  expect(hasMp4Magic(m4a)).toBe(false);
+
+  const preservedGif = await processImage(gif, "anim.gif", { preserveNativeMedia: true });
+  expect(preservedGif).toEqual({
+    type: "image",
+    name: "anim.gif",
+    mimeType: "image/gif",
+    data: gif.toString("base64"),
+  });
+
+  const preservedMp4 = await processImage(mp4, "clip.mp4", { preserveNativeMedia: true });
+  expect(preservedMp4).toEqual({
+    type: "image",
+    name: "clip.mp4",
+    mimeType: "video/mp4",
+    data: mp4.toString("base64"),
+  });
+
+  await expect(processImage(mp4, "clip.mp4")).rejects.toThrow("不支持原生视频附件");
+
+  expect(() => imageInput("Watch", [preservedMp4])).toThrow("无效");
+  expect(
+    imageInput("Watch", [preservedMp4], undefined, { allowVideo: true, allowNativeMedia: true }),
+  ).toEqual([
+    { type: "text", text: "Watch" },
+    { type: "image", data: mp4.toString("base64"), mimeType: "video/mp4" },
+  ]);
+
+  const history: Message[] = [
+    {
+      role: "user",
+      content: imageInput("Watch", [preservedGif, preservedMp4], undefined, {
+        allowVideo: true,
+        allowNativeMedia: true,
+      }),
+      timestamp: 1,
+    },
+  ];
+  const saved = structuredClone(history);
+  expect(omitUnsupportedMedia(history)).toEqual([
+    {
+      role: "user",
+      content: [
+        { type: "text", text: "Watch" },
+        { type: "image", data: gif.toString("base64"), mimeType: "image/gif" },
+        { type: "text", text: "(video omitted: model does not support video)" },
+      ],
+      timestamp: 1,
+    },
+  ]);
+  expect(omitImages(history)).toEqual([
+    {
+      role: "user",
+      content: [
+        { type: "text", text: "Watch" },
+        { type: "text", text: "Image reading is disabled." },
+        { type: "text", text: "Video reading is disabled." },
+      ],
+      timestamp: 1,
+    },
+  ]);
+  expect(history).toEqual(saved);
 });
 
 test("real resizing obeys model bounds and base64 budget with coordinate hints", async () => {

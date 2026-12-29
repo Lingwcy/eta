@@ -13,4 +13,12 @@ test("explicit image references support relative paths, home paths and quoted sp
     paths: [],
   });
   expect(extractImagePaths("@/tmp/image.gif")).toEqual({ prompt: "", paths: ["/tmp/image.gif"] });
+  expect(extractImagePaths("Check @/tmp/demo.mp4")).toEqual({
+    prompt: "Check @/tmp/demo.mp4",
+    paths: [],
+  });
+  expect(extractImagePaths("Check @/tmp/demo.mp4", { allowVideo: true })).toEqual({
+    prompt: "Check",
+    paths: ["/tmp/demo.mp4"],
+  });
 });

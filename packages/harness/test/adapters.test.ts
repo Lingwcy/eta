@@ -158,6 +158,69 @@ describe("Antigravity adapter", () => {
     ]);
   });
 
+  it("sends native GIF as image block and native MP4 as embedded resource blob over ACP", async () => {
+    const cwd = await makeTempDir();
+    const { bin, trace } = await agyFixture(cwd);
+    const gif = {
+      type: "image" as const,
+      mimeType: "image/gif",
+      data: "R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7",
+    };
+    const mp4 = {
+      type: "image" as const,
+      mimeType: "video/mp4",
+      data: Buffer.from("000000186674797069736f6d0000020069736f6d6d703431", "hex").toString(
+        "base64",
+      ),
+    };
+    await createAntigravityAdapter().runTurn(
+      bin,
+      {
+        cwd,
+        modelId: "neon",
+        prompt: "Analyze motion",
+        sandboxMode: "read-only",
+        images: [gif, mp4],
+      },
+      () => {},
+    );
+    const promptFrame = (await trace()).find((row) => row.method === "session/prompt");
+    expect(promptFrame?.params).toEqual({
+      sessionId: "native",
+      prompt: [
+        { type: "text", text: "Analyze motion" },
+        { type: "image", mimeType: "image/gif", data: gif.data },
+        {
+          type: "resource",
+          resource: {
+            uri: "attachment://video-1.mp4",
+            mimeType: "video/mp4",
+            blob: mp4.data,
+          },
+        },
+      ],
+    });
+  });
+
+  it("fails closed when Antigravity ACP lacks embeddedContext for video attachments", async () => {
+    const cwd = await makeTempDir();
+    const { bin, trace } = await agyFixture(cwd, "no-embedded-context");
+    await expect(
+      createAntigravityAdapter().runTurn(
+        bin,
+        {
+          cwd,
+          modelId: "neon",
+          prompt: "Watch",
+          sandboxMode: "read-only",
+          images: [{ type: "image", mimeType: "video/mp4", data: "AAAA" }],
+        },
+        () => {},
+      ),
+    ).rejects.toThrow(/video attachments/);
+    expect((await trace()).some((row) => row.method === "session/prompt")).toBe(false);
+  });
+
   it("rejects invalid or excess images before starting agy", async () => {
     const cwd = await makeTempDir();
     const image = { type: "image" as const, mimeType: "image/png", data: "YQ==" };
@@ -174,6 +237,19 @@ describe("Antigravity adapter", () => {
         ),
       ).rejects.toThrow(/Antigravity image/);
     }
+    await expect(
+      createAntigravityAdapter().runTurn(
+        "missing-agy",
+        {
+          cwd,
+          modelId: "neon",
+          prompt: "",
+          sandboxMode: "read-only",
+          images: [{ type: "image", mimeType: "video/mp4", data: "not base64" }],
+        },
+        () => {},
+      ),
+    ).rejects.toThrow(/Antigravity video/);
   });
 
   it("retracts an unanswered permission when the caller stops the turn", async () => {
