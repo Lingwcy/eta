@@ -116,7 +116,7 @@ export function ComposerAttachments({
           {images.map((item) => (
             <li
               key={item.id}
-              className="relative size-14 overflow-hidden rounded-[10px] border border-border bg-surface-soft"
+              className="relative size-14 overflow-hidden rounded-[10px] bg-surface-soft"
               title={renderMessage(item.error) ?? item.path ?? item.label}
             >
               {item.image ? (
@@ -224,7 +224,7 @@ export function ComposerAttachments({
                 className={cn(
                   "inline-flex h-7 max-w-52 items-center gap-1 rounded-lg px-2 text-xs transition-colors duration-(--eta-duration-fast) motion-reduce:transition-none",
                   item.status === "error"
-                    ? "border border-danger-border-200 bg-danger-tint-50 text-danger-text-600"
+                    ? "bg-danger-tint-50 text-danger-text-600"
                     : "bg-surface-subtle text-heading hover:bg-surface-hover/80",
                 )}
               >

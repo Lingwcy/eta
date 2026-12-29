@@ -115,7 +115,7 @@ function WebSearchProviderRow({
 
   return (
     <div className="flex flex-wrap items-center gap-x-4 gap-y-2.5 py-3 min-[901px]:flex-nowrap">
-      <div className="grid size-9 shrink-0 place-items-center rounded-xl border border-border/60 bg-surface-subtle">
+      <div className="grid size-9 shrink-0 place-items-center rounded-xl bg-contrast/[0.045]">
         <WebSearchProviderIcon provider={provider.id} size={20} />
       </div>
       <div className="min-w-0 flex-1">

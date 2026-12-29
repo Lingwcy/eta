@@ -9,8 +9,8 @@ interface Props {
 export function PluginIcon({ icon, size }: Props) {
   const box =
     size === "lg"
-      ? "size-16 rounded-xl border border-border-soft bg-surface-subtle text-heading shadow-[inset_0_1px_0_rgba(255,255,255,0.05)]"
-      : "size-7 rounded-md border border-border-soft bg-surface-subtle text-strong";
+      ? "size-16 rounded-2xl bg-contrast/[0.05] text-heading"
+      : "size-7 rounded-lg bg-contrast/[0.05] text-strong";
 
   if (icon === "molecule") {
     const svgSize = size === "lg" ? 30 : 15;

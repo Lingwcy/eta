@@ -241,7 +241,7 @@ export function SshConnectDialog({
               </p>
             )}
 
-            <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border/70 bg-surface-subtle/60 px-2.5 py-1.5 text-xs">
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-contrast/[0.04] px-2.5 py-1.5 text-xs">
               <div className="flex min-w-0 items-center gap-1.5">
                 <span className="shrink-0 text-subtle">{t("chat:sshDialog.sshConfigLabel")}</span>
                 <span
@@ -271,7 +271,7 @@ export function SshConnectDialog({
               ) : hosts.length === 0 ? (
                 <p className="px-1 py-2 text-xs text-muted">{t("chat:sshDialog.noHosts")}</p>
               ) : (
-                <ScrollAreaRoot className="rounded-lg border border-border/60 bg-surface-subtle/35">
+                <ScrollAreaRoot className="rounded-lg bg-contrast/[0.03]">
                   <ScrollAreaViewport className="h-auto max-h-[210px]" overscroll="auto">
                     <ScrollAreaContent gutter="overlay">
                       <div className="flex flex-col gap-0.5 p-1">

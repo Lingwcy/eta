@@ -11,7 +11,7 @@ const buttonVariants = cva(
       variant: {
         default:
           "bg-solid text-on-solid hover:bg-solid-hover hover:shadow-[0_1px_3px_0_rgb(0_0_0/0.16),0_1px_2px_-1px_rgb(0_0_0/0.12)] active:shadow-none",
-        secondary: "bg-surface-subtle text-strong hover:bg-surface-hover",
+        secondary: "bg-contrast/[0.06] text-strong hover:bg-contrast/[0.10]",
         outline:
           "border-border bg-surface text-strong hover:border-border-strong hover:bg-contrast/[0.04]",
         ghost: "text-strong hover:bg-contrast/[0.06]",
