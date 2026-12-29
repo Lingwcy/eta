@@ -44,6 +44,10 @@ jobs:
       - name: Resolve version metadata
         id: version
         shell: bash
+        env:
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+          INPUT_VERSION_CODE: ${{ inputs.version_code }}
         run: |
           set -euo pipefail
           PKG_VERSION=$(node -p "require('./apps/mobile/package.json').version")
@@ -52,16 +56,20 @@ jobs:
             echo "apps/mobile/package.json ($PKG_VERSION) != app.json ($APP_VERSION)" >&2
             exit 1
           fi
-          if [ "${{ github.ref_type }}" = "tag" ]; then
-            TAG="${{ github.ref_name }}"
+          if [ "$REF_TYPE" = "tag" ]; then
+            TAG="$REF_NAME"
             TAG_VERSION="${TAG#mobile-v}"
             if [ "$TAG_VERSION" != "$PKG_VERSION" ]; then
               echo "Tag $TAG does not match mobile package version $PKG_VERSION" >&2
               exit 1
             fi
           fi
-          if [ -n "${{ inputs.version_code }}" ]; then
-            VCODE="${{ inputs.version_code }}"
+          if [ -n "$INPUT_VERSION_CODE" ]; then
+            if ! [[ "$INPUT_VERSION_CODE" =~ ^[1-9][0-9]*$ ]]; then
+              echo "Invalid version_code override: must be a positive integer" >&2
+              exit 1
+            fi
+            VCODE="$INPUT_VERSION_CODE"
           else
             VCODE=$(node -e "const [maj,min,pat]=process.argv[1].split('.').map(Number); console.log(maj*1000000+min*1000+pat)" "$PKG_VERSION")
           fi
@@ -96,16 +104,19 @@ jobs:
         run: ./android/gradlew --no-daemon -p android app:assembleRelease
       - name: Prepare APK & checksum
         shell: bash
+        env:
+          APK_VERSION: ${{ steps.version.outputs.version }}
         run: |
           set -euo pipefail
           mkdir -p .mobile-release
-          APK_NAME="Eta-mobile-${{ steps.version.outputs.version }}-android.apk"
+          APK_NAME="Eta-mobile-${APK_VERSION}-android.apk"
           cp apps/mobile/android/app/build/outputs/apk/release/app-release.apk ".mobile-release/$APK_NAME"
           (cd .mobile-release && sha256sum "$APK_NAME" > "$APK_NAME.sha256")
       - name: Upload build artifact
         uses: actions/upload-artifact@v7
         with:
           name: Eta-mobile-android
+          include-hidden-files: true
           path: |
             .mobile-release/*.apk
             .mobile-release/*.apk.sha256
