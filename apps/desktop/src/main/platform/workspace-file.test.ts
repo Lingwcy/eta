@@ -1,4 +1,6 @@
-import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
+import { execFileSync } from "node:child_process";
+import { constants } from "node:fs";
+import { mkdtemp, mkdir, open, rm, writeFile } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, test } from "vite-plus/test";
@@ -99,3 +101,33 @@ test("bounds large files by bytes and lines and reports binary, directory, and m
     reason: "missing",
   });
 });
+
+test.skipIf(process.platform === "win32")(
+  "rejects non-regular files such as FIFOs without blocking the preview reader",
+  async () => {
+    const root = await makeWorkspace();
+    const fifo = join(root, "named.pipe");
+    execFileSync("mkfifo", [fifo]);
+
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      const outcome = await Promise.race([
+        readWorkspaceFilePreview("named.pipe", root),
+        new Promise<"timed-out">((resolve) => {
+          timer = setTimeout(() => resolve("timed-out"), 500);
+        }),
+      ]);
+      expect(outcome).toMatchObject({
+        status: "unavailable",
+        reason: "unreadable",
+      });
+    } finally {
+      clearTimeout(timer);
+      // Unblock any stalled O_RDONLY reader on failure so the worker can exit cleanly.
+      const unblocker = await open(fifo, constants.O_WRONLY | (constants.O_NONBLOCK ?? 0)).catch(
+        () => undefined,
+      );
+      await unblocker?.close().catch(() => {});
+    }
+  },
+);
