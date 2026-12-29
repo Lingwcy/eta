@@ -7,7 +7,7 @@ import { localizedMessage, type Message } from "@/i18n/messages";
 import { DesktopLayout } from "@/components/desktop-layout";
 import { NavigationRail } from "@/components/sidebar/navigation-rail";
 import { Button } from "@/components/ui/button";
-import { ContextMenuItem, ContextMenuSeparator } from "@/components/ui/context-menu";
+import { MenuItem, MenuSeparator } from "@/components/ui/menu";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { SegmentedControl } from "@/components/ui/segmented-control";
@@ -237,16 +237,16 @@ export function DesktopCompute({
                       {loading ? <Spinner size="sm" /> : <RefreshCw size={14} />}
                     </Button>
                     <ActionMenu label={t("compute:account.actions")}>
-                      <ContextMenuItem
+                      <MenuItem
                         onClick={() => void window.eta.openExternalUrl(capabilities!.billingUrl)}
                       >
                         <CreditCard />
                         {account.provider === "colab"
                           ? t("compute:account.manageCu")
                           : t("compute:account.manageBilling")}
-                      </ContextMenuItem>
-                      <ContextMenuSeparator />
-                      <ContextMenuItem
+                      </MenuItem>
+                      <MenuSeparator />
+                      <MenuItem
                         destructive
                         disabled={busy}
                         onClick={() =>
@@ -255,7 +255,7 @@ export function DesktopCompute({
                       >
                         <Trash2 />
                         {t("compute:account.remove")}
-                      </ContextMenuItem>
+                      </MenuItem>
                     </ActionMenu>
                   </div>
                 </header>

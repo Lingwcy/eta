@@ -1,7 +1,7 @@
 import { fauxAssistantMessage, fauxToolCall } from "@earendil-works/pi-ai";
 import type { SnapshotTool } from "@eta/core/agent/protocol";
 import { expect, test } from "vite-plus/test";
-import { foldActivity } from "./activity-chains";
+import { foldActivity, sameActivityView } from "./activity-chains";
 import type { getChatMessages } from "./chat-messages";
 
 type Entry = ReturnType<typeof getChatMessages>[number];
@@ -126,4 +126,18 @@ test("the summary counts failures and tools, and reopening restores every step",
   expect(reopened.hidden).toEqual([]);
   expect(reopened.ids).toHaveLength(7);
   expect(reopened.view("a1")?.before?.open).toBe(true);
+});
+
+test("folds a long chain linearly and detects structural ActivityView equality", () => {
+  const longEntries = [user("u"), ...rounds(400), round("answer", [], "Done")];
+  const first = fold(longEntries);
+  const second = fold(longEntries);
+  expect(first.ids).toEqual(["u", "a1", "answer"]);
+  expect(first.hidden).toHaveLength(400);
+  expect(first.view("a1")?.before).toMatchObject({ id: "a1:before", steps: 400, open: false });
+
+  expect(sameActivityView(first.view("a1"), second.view("a1"))).toBe(true);
+  const reopened = fold(longEntries, [], { open: ["a1:before"] });
+  expect(reopened.ids).toHaveLength(402);
+  expect(sameActivityView(first.view("a1"), reopened.view("a1"))).toBe(false);
 });

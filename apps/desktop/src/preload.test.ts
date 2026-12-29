@@ -445,6 +445,32 @@ test("subscribe reconstructs snapshot-delta IPC events into full snapshot events
     expect(received[1].value.snapshot.transcript[0]).toBe(entry1);
   }
 
+  // No-op transcript delta (pure streaming tick) preserves the transcript array reference itself.
+  const beforeNoopTranscript =
+    received[1]?.type === "snapshot" ? received[1].value.snapshot.transcript : undefined;
+  emit({
+    type: "snapshot-delta",
+    value: {
+      version: 1,
+      base: 1,
+      revision: 2,
+      contextTokens: 25,
+      snapshot: {
+        ...opened.snapshot,
+        faulted: false,
+      },
+      transcript: {
+        prefix: 2,
+        suffix: 0,
+        insert: [],
+      },
+    },
+  });
+  expect(received).toHaveLength(3);
+  if (received[2]?.type === "snapshot") {
+    expect(received[2].value.snapshot.transcript).toBe(beforeNoopTranscript);
+  }
+
   // Out-of-sequence delta reports an error instead of corrupting transcript state.
   emit({
     type: "snapshot-delta",
@@ -457,7 +483,7 @@ test("subscribe reconstructs snapshot-delta IPC events into full snapshot events
       transcript: { prefix: 0, suffix: 0, insert: [] },
     },
   });
-  expect(received[2]).toEqual({
+  expect(received[3]).toEqual({
     type: "error",
     message: "Snapshot delta sequence is out of sync.",
   });

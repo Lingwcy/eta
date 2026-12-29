@@ -1,5 +1,8 @@
 /** Explicit @ references only; ordinary paths and email addresses stay text. */
-export function extractImagePaths(text: string) {
+export function extractImagePaths(text: string, options?: { readonly allowVideo?: boolean }) {
+  const pattern = options?.allowVideo
+    ? /\.(png|jpe?g|webp|gif|bmp|avif|heic|heif|tiff?|mp4)$/i
+    : /\.(png|jpe?g|webp|gif|bmp|avif|heic|heif|tiff?)$/i;
   const paths: string[] = [];
   const prompt = text
     .replace(
@@ -12,7 +15,7 @@ export function extractImagePaths(text: string) {
         plain: string | undefined,
       ) => {
         const path = double ?? single ?? plain ?? "";
-        if (!/\.(png|jpe?g|webp|gif|bmp|avif|heic|heif|tiff?)$/i.test(path)) return match;
+        if (!pattern.test(path)) return match;
         paths.push(path);
         return prefix;
       },

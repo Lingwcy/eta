@@ -401,8 +401,16 @@ describe("ExternalHarnessRegistry", () => {
       cwd,
       getSandboxMode: async () => "read-only",
     });
-    const first = { type: "image" as const, mimeType: "image/png", data: "iVBORw0KGgo=" };
-    const second = { type: "image" as const, mimeType: "image/jpeg", data: "/9j/4AAQ" };
+    const first = {
+      type: "image" as const,
+      mimeType: "image/gif",
+      data: "R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7",
+    };
+    const second = {
+      type: "image" as const,
+      mimeType: "video/mp4",
+      data: "AAAAGGZ0eXBpc29tAAACAGlzb21tcDQx",
+    };
     const context: Context = { messages: [] };
     for (const content of [
       [first],
@@ -423,7 +431,21 @@ describe("ExternalHarnessRegistry", () => {
       trace.filter((line) => line.method === "session/prompt").map((line) => line.params),
     ).toEqual([
       { sessionId: "native", prompt: [first] },
-      { sessionId: "native", prompt: [{ type: "text", text: "Compare" }, second, first] },
+      {
+        sessionId: "native",
+        prompt: [
+          { type: "text", text: "Compare" },
+          {
+            type: "resource",
+            resource: {
+              uri: "attachment://video-1.mp4",
+              mimeType: "video/mp4",
+              blob: second.data,
+            },
+          },
+          first,
+        ],
+      },
       { sessionId: "native", prompt: [{ type: "text", text: "Continue" }] },
     ]);
   });

@@ -15,7 +15,9 @@ const buttonVariants = cva(
         outline:
           "border-border bg-surface text-strong hover:border-border-strong hover:bg-contrast/[0.04]",
         ghost: "text-strong hover:bg-contrast/[0.06]",
-        menu: "cursor-default text-heading hover:bg-menu-selected hover:text-white",
+        menu: "cursor-default text-heading hover:bg-menu-selected hover:text-white focus-visible:bg-menu-selected focus-visible:text-white",
+        "menu-caution":
+          "cursor-default text-caution-text-600 hover:bg-menu-selected hover:text-white focus-visible:bg-menu-selected focus-visible:text-white",
         "ghost-muted": "text-subtle hover:bg-contrast/[0.06] hover:text-strong",
         "ghost-destructive": "text-danger-text-600 hover:bg-danger-tint-50",
         info: "bg-info-tint-100 text-info-text-600 hover:bg-info-tint-200",
@@ -34,6 +36,8 @@ const buttonVariants = cva(
         "row-compact": "h-7 w-full justify-start px-2 text-left text-[13px] font-normal",
         "menu-item":
           "h-[26px] w-full justify-start gap-1.5 rounded-[5px] px-2 text-left text-xs font-normal [&_svg]:size-3.5 [&_svg]:stroke-[1.7]",
+        "menu-option":
+          "min-h-[26px] w-full items-start justify-start gap-1.5 rounded-[5px] px-2 py-1.5 text-left text-xs font-normal [&_svg]:mt-[1px] [&_svg]:size-3.5 [&_svg]:stroke-[1.7]",
         icon: "size-9 rounded-[10px]",
         "icon-sm": "size-[30px] rounded-lg",
         "icon-xs": "size-7 rounded-md",
@@ -91,10 +95,12 @@ function resolveRippleTone(
   if (variant === "default") return "solid";
   if (
     variant === "menu" ||
+    variant === "menu-caution" ||
     size === "row" ||
     size === "row-sm" ||
     size === "row-compact" ||
-    size === "menu-item"
+    size === "menu-item" ||
+    size === "menu-option"
   ) {
     return "subtle";
   }

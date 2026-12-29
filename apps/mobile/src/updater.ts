@@ -95,6 +95,22 @@ export interface UpdaterAdapter {
 const tagPattern = /^(mobile-)?v?(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/;
 const shaHexPattern = /\b([a-fA-F0-9]{64})\b/;
 
+/** Accepts only HTTPS URLs without embedded credentials; returns normalized href or undefined. */
+export function parseHttpsUrl(value: string | undefined): string | undefined {
+  if (!value) return undefined;
+  const trimmed = value.trim();
+  if (!trimmed) return undefined;
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== "https:" || parsed.username || parsed.password || !parsed.hostname) {
+      return undefined;
+    }
+    return parsed.href;
+  } catch {
+    return undefined;
+  }
+}
+
 export function parseSemver(input: string): ParsedSemver | null {
   const trimmed = input.trim();
   const match = tagPattern.exec(trimmed);
@@ -193,16 +209,24 @@ export function pickMobileRelease(
 
     const assets = release.assets ?? [];
     const apkAssets = assets
-      .map((asset) => ({ asset, score: scoreApkAsset(asset.name) }))
-      .filter((item) => item.score > 0)
+      .map((asset) => ({
+        asset,
+        downloadUrl: parseHttpsUrl(asset.browser_download_url),
+        score: scoreApkAsset(asset.name),
+      }))
+      .filter(
+        (item): item is { asset: GitHubReleaseAsset; downloadUrl: string; score: number } =>
+          Boolean(item.downloadUrl) && item.score > 0,
+      )
       .toSorted((left, right) => right.score - left.score);
 
-    const primaryApk = apkAssets[0]?.asset;
-    if (platform === "android" && !primaryApk) {
-      // Android self-updates require an installable APK asset on the release.
+    const primaryApkEntry = apkAssets[0];
+    const primaryApk = primaryApkEntry?.asset;
+    if (platform === "android" && !primaryApkEntry) {
+      // Android self-updates require an installable HTTPS APK asset on the release.
       continue;
     }
-    if (platform !== "android" && !parsed.mobileScoped && !primaryApk) {
+    if (platform !== "android" && !parsed.mobileScoped && !primaryApkEntry) {
       // On iOS/web, only surface releases explicitly scoped to mobile unless an APK is also present.
       continue;
     }
@@ -215,12 +239,12 @@ export function pickMobileRelease(
     const candidate: ReleaseCandidate = {
       version: parsed.raw,
       tag: release.tag_name,
-      releaseUrl: release.html_url || DEFAULT_RELEASES_PAGE_URL,
+      releaseUrl: parseHttpsUrl(release.html_url) ?? DEFAULT_RELEASES_PAGE_URL,
       assetName: primaryApk?.name,
-      downloadUrl: primaryApk?.browser_download_url,
+      downloadUrl: primaryApkEntry?.downloadUrl,
       size: primaryApk?.size,
       sha256: parseAssetDigest(primaryApk?.digest),
-      sha256Url: shaAsset?.browser_download_url,
+      sha256Url: parseHttpsUrl(shaAsset?.browser_download_url),
       notes: release.body?.trim() || undefined,
     };
 
@@ -269,6 +293,7 @@ export function createMobileUpdater(options: {
   let versionResolved = false;
   let inFlightCheck: Promise<UpdateState> | undefined;
   let activeDownload: { handle: DownloadHandle; cancelled: boolean; version: string } | undefined;
+  let installing = false;
   let checkAbort: AbortController | undefined;
   let startupTimer: ReturnType<typeof setTimeout> | undefined;
   let started = false;
@@ -470,7 +495,12 @@ export function createMobileUpdater(options: {
       setSnapshot({
         state: { status: "downloaded", release, fileUri },
       });
-      await adapter.installApk(fileUri);
+      installing = true;
+      try {
+        await adapter.installApk(fileUri);
+      } finally {
+        installing = false;
+      }
     } catch (error) {
       if (activeDownload === downloadEntry) activeDownload = undefined;
       if (disposed || downloadEntry?.cancelled) return;
@@ -501,20 +531,26 @@ export function createMobileUpdater(options: {
   };
 
   const install = async () => {
-    if (disposed) return;
+    if (disposed || installing) return;
     if (snapshot.state.status === "permission-required") {
       await requestInstallPermission();
       return;
     }
     if (snapshot.state.status !== "downloaded") return;
     const { release, fileUri } = snapshot.state;
-    const canInstall = await adapter.canRequestPackageInstalls();
-    if (disposed) return;
-    if (!canInstall) {
-      setSnapshot({ state: { status: "permission-required", release, fileUri } });
-      return;
+    installing = true;
+    try {
+      const canInstall = await adapter.canRequestPackageInstalls();
+      if (disposed) return;
+      if (!canInstall) {
+        setSnapshot({ state: { status: "permission-required", release, fileUri } });
+        return;
+      }
+      if (snapshot.state.status !== "downloaded" || snapshot.state.fileUri !== fileUri) return;
+      await adapter.installApk(fileUri);
+    } finally {
+      installing = false;
     }
-    await adapter.installApk(fileUri);
   };
 
   const requestInstallPermission = async () => {
@@ -565,11 +601,22 @@ export function createMobileUpdater(options: {
   const onForeground = async () => {
     if (disposed) return;
     if (snapshot.state.status === "permission-required") {
+      if (installing) return;
       const { release, fileUri } = snapshot.state;
-      const canInstall = await adapter.canRequestPackageInstalls();
-      if (!disposed && canInstall) {
-        setSnapshot({ state: { status: "downloaded", release, fileUri } });
-        await adapter.installApk(fileUri).catch(() => {});
+      installing = true;
+      try {
+        const canInstall = await adapter.canRequestPackageInstalls();
+        if (
+          !disposed &&
+          canInstall &&
+          snapshot.state.status === "permission-required" &&
+          snapshot.state.fileUri === fileUri
+        ) {
+          setSnapshot({ state: { status: "downloaded", release, fileUri } });
+          await adapter.installApk(fileUri).catch(() => {});
+        }
+      } finally {
+        installing = false;
       }
       return;
     }

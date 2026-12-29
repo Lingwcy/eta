@@ -22,7 +22,7 @@ import {
 import { t } from "@/i18n";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
-import { ContextMenuItem, ContextMenuSeparator } from "@/components/ui/context-menu";
+import { MenuItem, MenuSeparator } from "@/components/ui/menu";
 import { Input } from "@/components/ui/input";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Select } from "@/components/ui/select";
@@ -170,29 +170,29 @@ export function RuntimesPanel({
                   label={t("compute:runtimes.actions", { name: session.name })}
                   disabled={pending !== null}
                 >
-                  <ContextMenuItem
+                  <MenuItem
                     onClick={() =>
                       void act(`hw:${session.name}`, () => onInspectHardware(session.name))
                     }
                   >
                     <Activity />
                     {t("compute:runtimes.inspect")}
-                  </ContextMenuItem>
+                  </MenuItem>
                   {capabilities.supportsTunnels && !stopped && (
-                    <ContextMenuItem onClick={() => onForwardPort(session.name)}>
+                    <MenuItem onClick={() => onForwardPort(session.name)}>
                       <Network />
                       {t("compute:runtimes.forward")}
-                    </ContextMenuItem>
+                    </MenuItem>
                   )}
                   {session.sshCommand && (
-                    <ContextMenuItem onClick={() => copySsh(session.name, session.sshCommand!)}>
+                    <MenuItem onClick={() => copySsh(session.name, session.sshCommand!)}>
                       <Copy />
                       {copiedSsh === session.name
                         ? t("compute:runtimes.sshCopied")
                         : t("compute:runtimes.copySsh")}
-                    </ContextMenuItem>
+                    </MenuItem>
                   )}
-                  <ContextMenuItem
+                  <MenuItem
                     onClick={() =>
                       void act(`url:${session.name}`, () => onOpenSessionUrl(session.name))
                     }
@@ -201,18 +201,18 @@ export function RuntimesPanel({
                     {provider === "colab"
                       ? t("compute:runtimes.openColab")
                       : t("compute:runtimes.openConsole")}
-                  </ContextMenuItem>
+                  </MenuItem>
                   {capabilities.supportsRestart && !stopped && (
                     <>
-                      <ContextMenuSeparator />
-                      <ContextMenuItem
+                      <MenuSeparator />
+                      <MenuItem
                         onClick={() =>
                           void act(`restart:${session.name}`, () => onRestartKernel(session.name))
                         }
                       >
                         <RotateCw />
                         {t("compute:runtimes.restart")}
-                      </ContextMenuItem>
+                      </MenuItem>
                     </>
                   )}
                 </ActionMenu>

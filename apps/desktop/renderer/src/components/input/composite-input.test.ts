@@ -765,3 +765,155 @@ test("ChatMessage renders right-aligned context chips above user bubble without 
   await act(async () => fileChip!.click());
   expect(openFile).toHaveBeenCalledWith({ workspaceId: "ws-1", path: "src/app.ts", line: 42 });
 });
+
+test("Antigravity composer previews and submits native GIF/MP4, blocks MP4 after model switch, and ChatMessage renders video", async () => {
+  const gifAttachment: ImageAttachment = {
+    type: "image",
+    name: "anim.gif",
+    mimeType: "image/gif",
+    data: "R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7",
+  };
+  const mp4Attachment: ImageAttachment = {
+    type: "image",
+    name: "demo.mp4",
+    mimeType: "video/mp4",
+    data: "AAAAGGZ0eXBpc29tAAACAGlzb21tcDQx",
+  };
+  const prepareAttachment = vi.fn(
+    async (input: {
+      source: { path?: string; name?: string };
+    }): Promise<PreparedAttachmentResult> => {
+      const target = input.source.path ?? input.source.name ?? "";
+      if (target.endsWith(".mp4")) {
+        return {
+          status: "ready",
+          kind: "video",
+          name: "demo.mp4",
+          size: 24,
+          attachment: mp4Attachment,
+        };
+      }
+      return {
+        status: "ready",
+        kind: "image",
+        name: "anim.gif",
+        size: 42,
+        attachment: gifAttachment,
+      };
+    },
+  );
+  prepare.mockImplementation(async (source, _cwd, provider) => {
+    const name = "path" in source ? source.path : source.name;
+    if (name.endsWith(".mp4")) {
+      if (provider !== "antigravity") throw new Error("unsupported video");
+      return mp4Attachment;
+    }
+    return provider === "antigravity" ? gifAttachment : { ...gifAttachment, mimeType: "image/png" };
+  });
+  vi.stubGlobal("eta", {
+    prepareImage: prepare,
+    prepareAttachment,
+    getPathForFile: (f: File) => `/tmp/${f.name}`,
+  });
+
+  const antigravityModel = {
+    provider: "antigravity",
+    id: "gemini-4-neon",
+    name: "Gemini Neon",
+    thinkingLevels: ["low", "high"] as const,
+  };
+  const directModel = {
+    provider: "anthropic",
+    id: "claude-sonnet",
+    name: "Claude Sonnet",
+    thinkingLevels: [] as const,
+  };
+
+  await act(async () =>
+    root.render(
+      createElement(
+        ToastProvider,
+        null,
+        createElement(CompositeInput, {
+          defaultValue: "Describe",
+          model: antigravityModel,
+          onSubmit: submit,
+        }),
+      ),
+    ),
+  );
+  await typeDraft("Watch this");
+
+  await add([
+    new File(["gif"], "anim.gif", { type: "image/gif" }),
+    new File(["mp4"], "demo.mp4", { type: "video/mp4" }),
+  ]);
+
+  expect(document.querySelector('img[alt="anim.gif"]')?.getAttribute("src")).toContain(
+    "data:image/gif;base64,",
+  );
+  expect(document.querySelector('video[aria-label="demo.mp4"]')?.getAttribute("src")).toContain(
+    "data:video/mp4;base64,",
+  );
+
+  // Switching to a non-Antigravity model rejects submitting the attached MP4 while preserving it.
+  await act(async () =>
+    root.render(
+      createElement(
+        ToastProvider,
+        null,
+        createElement(CompositeInput, {
+          defaultValue: "Watch this",
+          model: directModel,
+          onSubmit: submit,
+        }),
+      ),
+    ),
+  );
+  await act(async () => button(i18n.t("chat:actionToolbar.sendMessage")).click());
+  expect(submit).not.toHaveBeenCalled();
+  expect(document.body.textContent).toContain(
+    i18n.t("chat:compositeInput.thisModelDoesNotSupportVideoAttachments"),
+  );
+  expect(document.querySelector('video[aria-label="demo.mp4"]')).not.toBeNull();
+
+  // Switching back to Antigravity submits native GIF and MP4 intact.
+  await act(async () =>
+    root.render(
+      createElement(
+        ToastProvider,
+        null,
+        createElement(CompositeInput, {
+          defaultValue: "Watch this",
+          model: antigravityModel,
+          onSubmit: submit,
+        }),
+      ),
+    ),
+  );
+  await act(async () => button(i18n.t("chat:actionToolbar.sendMessage")).click());
+  expect(submit).toHaveBeenCalledWith("Watch this", [gifAttachment, mp4Attachment]);
+
+  // ChatMessage renders GIF as <img> and MP4 as <video controls>.
+  await act(async () =>
+    root.render(
+      createElement(ChatMessage, {
+        message: {
+          role: "user",
+          content: [
+            { type: "text", text: "Watch this" },
+            { type: "image", mimeType: gifAttachment.mimeType, data: gifAttachment.data },
+            { type: "image", mimeType: mp4Attachment.mimeType, data: mp4Attachment.data },
+          ],
+          timestamp: 1,
+        },
+        tools: [],
+        animate: false,
+      }),
+    ),
+  );
+  expect(document.querySelector("img")?.getAttribute("src")).toContain("data:image/gif;base64,");
+  const video = document.querySelector("video");
+  expect(video?.getAttribute("src")).toContain("data:video/mp4;base64,");
+  expect(video?.controls).toBe(true);
+});

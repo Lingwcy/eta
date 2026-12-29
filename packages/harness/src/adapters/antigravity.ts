@@ -249,6 +249,7 @@ export function createAntigravityAdapter(options: AntigravityAdapterOptions = {}
     id: "antigravity",
     name: "Antigravity",
     supportsImages: true,
+    supportsVideo: true,
 
     async detect() {
       return options.binaryPath ?? findLocalBinary("agy");
