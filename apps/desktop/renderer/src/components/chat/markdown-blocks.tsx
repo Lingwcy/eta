@@ -34,10 +34,10 @@ import {
 export const InsideMarkdownLinkContext = createContext(false);
 
 const fileChipClass =
-  "inline-flex max-w-full cursor-pointer items-center gap-1 rounded-[5px] border border-border-soft bg-surface-subtle/80 px-1.5 py-px align-baseline text-[0.88em] leading-[1.35] text-heading transition-colors hover:border-border hover:bg-surface-hover/70 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus";
+  "inline-flex max-w-full cursor-pointer items-center gap-1 rounded-[5px] bg-contrast/[0.055] px-1.5 py-px align-baseline text-[0.88em] leading-[1.35] text-heading transition-colors hover:bg-contrast/[0.095] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus";
 
 const githubChipClass =
-  "inline-flex max-w-full items-center gap-1 rounded-[5px] border border-border-soft bg-surface-subtle/80 px-1.5 py-px align-baseline text-[0.88em] leading-[1.35] font-medium text-heading no-underline transition-colors hover:border-border hover:bg-surface-hover/70 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus";
+  "inline-flex max-w-full items-center gap-1 rounded-[5px] bg-contrast/[0.055] px-1.5 py-px align-baseline text-[0.88em] leading-[1.35] font-medium text-heading no-underline transition-colors hover:bg-contrast/[0.095] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus";
 
 const webLinkClass =
   "text-info-text-600 underline decoration-info-text-600/40 underline-offset-2 hover:decoration-info-text-600 focus-visible:rounded-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-info-text-600";
