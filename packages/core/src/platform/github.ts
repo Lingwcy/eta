@@ -19,8 +19,73 @@ export interface GitHubAdapter {
   session(): Promise<GitHubSession>;
 }
 
+const GITHUB_API_ORIGIN = "https://api.github.com";
+const HTTP_STATUS_LINE = /^HTTP\/[\d.]+\s+(\d{3})\b/;
 const Login = Schema.Struct({ login: Schema.NonEmptyString });
 const exec = promisify(execFile);
+
+/** Resolve a GitHub API path strictly against https://api.github.com. */
+export function buildGitHubApiUrl(path: string): URL {
+  if (!path || path.startsWith("//") || /^[a-z][a-z0-9+.-]*:/i.test(path)) {
+    throw new Error("Invalid GitHub API path");
+  }
+  const url = new URL(path, `${GITHUB_API_ORIGIN}/`);
+  if (url.origin !== GITHUB_API_ORIGIN || url.username || url.password) {
+    throw new Error("Invalid GitHub API path");
+  }
+  return url;
+}
+
+/**
+ * Parse `gh api --include` stdout, skipping any proxy CONNECT or interim 1xx header blocks
+ * and preserving HTTP status codes when error responses return HTML or empty bodies.
+ */
+export function parseGhApiResponse(stdout: string): GitHubResponse {
+  let remaining = stdout;
+  let status = NaN;
+  let headers: Record<string, string> = {};
+
+  while (HTTP_STATUS_LINE.test(remaining)) {
+    const separator = remaining.match(/\r?\n\r?\n/);
+    if (!separator || separator.index === undefined) {
+      throw new Error("Invalid GitHub CLI response");
+    }
+    const headerLines = remaining.slice(0, separator.index).split(/\r?\n/);
+    const statusLine = headerLines.shift() ?? "";
+    const parsedStatus = Number(statusLine.match(HTTP_STATUS_LINE)?.[1]);
+    if (!Number.isInteger(parsedStatus)) {
+      throw new Error("Invalid GitHub CLI response");
+    }
+    const parsedHeaders: Record<string, string> = {};
+    for (const line of headerLines) {
+      const split = line.indexOf(":");
+      if (split > 0) {
+        parsedHeaders[line.slice(0, split).toLowerCase()] = line.slice(split + 1).trim();
+      }
+    }
+    status = parsedStatus;
+    headers = parsedHeaders;
+    remaining = remaining.slice(separator.index + separator[0].length);
+  }
+
+  if (!Number.isInteger(status)) {
+    throw new Error("Invalid GitHub CLI response");
+  }
+
+  const trimmedBody = remaining.trim();
+  if (!trimmedBody) {
+    return { status, headers, body: null };
+  }
+  try {
+    return { status, headers, body: JSON.parse(trimmedBody) };
+  } catch {
+    if (status >= 400) {
+      return { status, headers, body: null };
+    }
+    throw new Error("Invalid GitHub CLI JSON response");
+  }
+}
+
 /** Uses the host's gh login when available, otherwise anonymous HTTPS for public repositories. */
 export const defaultGitHubAdapter: GitHubAdapter = {
   async session() {
@@ -34,12 +99,16 @@ export const defaultGitHubAdapter: GitHubAdapter = {
     );
     const request = async (path: string): Promise<GitHubResponse> => {
       if (token) {
-        const stdout = await exec("gh", ["api", "--hostname", "github.com", "--include", path], {
-          timeout: 15000,
-          maxBuffer: 8 * 1024 * 1024,
-          windowsHide: true,
-          env: { ...process.env, GH_TOKEN: token, GH_HOST: "github.com" },
-        }).then(
+        const stdout = await exec(
+          "gh",
+          ["api", "--hostname", "github.com", "--include", "--", path],
+          {
+            timeout: 15000,
+            maxBuffer: 8 * 1024 * 1024,
+            windowsHide: true,
+            env: { ...process.env, GH_TOKEN: token, GH_HOST: "github.com" },
+          },
+        ).then(
           (result) => result.stdout,
           (error: unknown) => {
             if (
@@ -52,35 +121,29 @@ export const defaultGitHubAdapter: GitHubAdapter = {
             throw new Error("GitHub CLI request failed");
           },
         );
-        const separator = stdout.match(/\r?\n\r?\n/);
-        if (!separator || separator.index === undefined)
-          throw new Error("Invalid GitHub CLI response");
-        const header = stdout.slice(0, separator.index).split(/\r?\n/);
-        const status = Number(header.shift()?.match(/^HTTP\/[\d.]+ (\d+)/)?.[1]);
-        const headers: Record<string, string> = {};
-        for (const line of header) {
-          const split = line.indexOf(":");
-          if (split > 0) headers[line.slice(0, split).toLowerCase()] = line.slice(split + 1).trim();
-        }
-        return {
-          status,
-          headers,
-          body: JSON.parse(stdout.slice(separator.index + separator[0].length)),
-        };
+        return parseGhApiResponse(stdout);
       }
-      const response = await fetch(new URL(path, "https://api.github.com/"), {
+      const response = await fetch(buildGitHubApiUrl(path), {
         signal: AbortSignal.timeout(15000),
         headers: {
           Accept: "application/vnd.github+json",
           "User-Agent": "Eta",
           "X-GitHub-Api-Version": "2022-11-28",
-          ...(token ? { Authorization: `Bearer ${token}` } : {}),
         },
       });
+      const text = await response.text();
+      let body: unknown = null;
+      if (text.trim()) {
+        try {
+          body = JSON.parse(text);
+        } catch {
+          if (response.status < 400) throw new Error("Invalid GitHub API JSON response");
+        }
+      }
       return {
         status: response.status,
         headers: Object.fromEntries(response.headers),
-        body: await response.json(),
+        body,
       };
     };
     let login: string | undefined;
