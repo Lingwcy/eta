@@ -164,4 +164,42 @@ describe("TunnelManager teardown callback isolation", () => {
     expect(onChange).not.toHaveBeenCalled();
     expect(manager.list()).toEqual([]);
   });
+
+  it("does not allow a subsequent exit event to overwrite an error state or emit duplicate onChange", () => {
+    const onChange = vi.fn();
+    let emitError: ((error: Error) => void) | undefined;
+    let emitExit: ((code: number | null, signal: NodeJS.Signals | null) => void) | undefined;
+
+    const spawner = (): SpawnedTunnelProcess => ({
+      kill: () => {},
+      onStdout: () => {},
+      onStderr: () => {},
+      onError: (fn) => {
+        emitError = fn;
+      },
+      onExit: (fn) => {
+        emitExit = fn;
+      },
+    });
+
+    const manager = new TunnelManager({ spawner, onChange });
+    manager.start({
+      account,
+      adapter,
+      sessionName: "demo",
+      localPort: 19003,
+      remotePort: 8080,
+    });
+    onChange.mockClear();
+
+    emitError?.(new Error("spawn ssh ENOENT"));
+    expect(onChange).toHaveBeenCalledTimes(1);
+
+    emitExit?.(0, null);
+    expect(onChange).toHaveBeenCalledTimes(1);
+    expect(manager.list()[0]).toMatchObject({
+      status: "error",
+      lastError: "spawn ssh ENOENT",
+    });
+  });
 });
