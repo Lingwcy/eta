@@ -46,7 +46,7 @@ export function desktopChannel(
       if (!connection.desktop || signal.aborted) return reject(new Error(desktop.offline));
       const nonce = crypto.uuid();
       const { id, addresses } = connection.desktop;
-      const urls = addresses
+      const urls = addresses?.length
         ? [...new Set(addresses.map((ip) => `ws://${ip}:${new URL(url).port || "80"}`))]
         : [url];
       const candidates = new Set<WebSocket>();

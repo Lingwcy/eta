@@ -309,6 +309,26 @@ describe("Antigravity adapter", () => {
     });
   });
 
+  it("preserves a completed ACP turn when teardown must terminate a lingering process", async () => {
+    const cwd = await makeTempDir();
+    const { bin } = await agyFixture(cwd, "stay-alive");
+    const turn = await createAntigravityAdapter().runTurn(
+      bin,
+      {
+        cwd,
+        modelId: "neon",
+        prompt: "finish",
+        sandboxMode: "workspace-write",
+      },
+      () => {},
+    );
+    expect(turn).toEqual({
+      nativeSessionId: "native",
+      finalText: "completed before teardown",
+      usage: undefined,
+    });
+  }, 10_000);
+
   it("parses `agy usage --json` grouped quota buckets and TSV fallback", () => {
     const json = JSON.stringify({
       status: "SUCCESS",
