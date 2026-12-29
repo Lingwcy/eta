@@ -7,6 +7,7 @@ import {
   parseAntigravityModels,
   parseAntigravityUsage,
 } from "../src/adapters/antigravity.ts";
+import { withAcpProcess } from "../src/acp.ts";
 import {
   buildCodexArgs,
   createCodexAdapter,
@@ -404,6 +405,52 @@ describe("Antigravity adapter", () => {
       usage: undefined,
     });
   }, 10_000);
+
+  it("preserves a completed ACP turn when a lingering child traps SIGTERM and exits non-zero", async () => {
+    const cwd = await makeTempDir();
+    const { bin } = await agyFixture(cwd, "trap-sigterm");
+    const turn = await createAntigravityAdapter().runTurn(
+      bin,
+      {
+        cwd,
+        modelId: "neon",
+        prompt: "finish",
+        sandboxMode: "workspace-write",
+      },
+      () => {},
+    );
+    expect(turn).toEqual({
+      nativeSessionId: "native",
+      finalText: "completed before trapped sigterm",
+      usage: undefined,
+    });
+  }, 10_000);
+
+  it("clears pending state when ACP send throws synchronously so subsequent calls and teardown succeed", async () => {
+    const cwd = await makeTempDir();
+    const { bin } = await agyFixture(cwd);
+    const circular: Record<string, unknown> = {};
+    circular.self = circular;
+    const result = await withAcpProcess(
+      bin,
+      ["acp", "--stdio"],
+      {
+        cwd,
+        update: () => {},
+        permission: async () => ({ outcome: { outcome: "cancelled" } }),
+      },
+      async (call) => {
+        await expect(call("initialize", circular)).rejects.toThrow();
+        const init = await call("initialize", {
+          protocolVersion: 1,
+          clientCapabilities: {},
+          clientInfo: { name: "eta", version: "1" },
+        });
+        return init.protocolVersion;
+      },
+    );
+    expect(result).toBe(1);
+  });
 
   it("parses `agy usage --json` grouped quota buckets and TSV fallback", () => {
     const json = JSON.stringify({

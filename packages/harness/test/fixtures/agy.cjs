@@ -75,6 +75,13 @@ createInterface({ input: process.stdin }).on("line", (line) => {
         setInterval(() => {}, 10_000);
         return;
       }
+      if (scenario === "trap-sigterm") {
+        text("completed before trapped sigterm");
+        send({ id, result: { stopReason: "end_turn" } });
+        process.on("SIGTERM", () => process.exit(143));
+        setInterval(() => {}, 10_000);
+        return;
+      }
       if (scenario === "cancel") {
         text("ready");
         return;

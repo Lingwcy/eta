@@ -174,7 +174,16 @@ export function createWebFetchEngine(
         throw new Error(`Web fetch failed with HTTP ${response.status} for ${finalUrl}`);
       }
 
-      const bytes = await readBoundedBytes(response, MAX_FETCH_RESPONSE_BYTES, "Web fetch");
+      let bytes: Uint8Array;
+      try {
+        bytes = await readBoundedBytes(response, MAX_FETCH_RESPONSE_BYTES, "Web fetch");
+      } catch (error) {
+        if (execOptions.signal?.aborted) throw new Error("Web fetch cancelled");
+        if (isAbortError(error)) {
+          throw new Error(`Web fetch timed out after ${Math.round(timeoutMs / 1000)}s`);
+        }
+        throw error;
+      }
       const rawContentType = response.headers.get("content-type") ?? "";
       const mime = rawContentType.split(";")[0]?.trim().toLowerCase() ?? "";
 

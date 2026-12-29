@@ -145,6 +145,56 @@ test("native media mode preserves raw GIF and MP4 bytes while non-native mode ke
   expect(history).toEqual(saved);
 });
 
+test("hasMp4Magic enforces 64-bit extended ftyp box bounds and omitUnsupportedMedia omits oversized native GIFs", () => {
+  // 64-bit extended ftyp box (boxSize = 1) with largesize = 24 and unknown major brand,
+  // followed by an mdat payload containing "isom" after byte 24 — must NOT match MP4.
+  const spoofedExtendedFtyp = Buffer.concat([
+    Buffer.from("000000016674797000000000000000187878787800000000", "hex"),
+    Buffer.from("000000106d64617469736f6d6d703431", "hex"),
+  ]);
+  expect(hasMp4Magic(spoofedExtendedFtyp)).toBe(false);
+
+  // Valid 64-bit extended ftyp box (largesize = 28) with compatible brand "isom" inside the box.
+  const validExtendedFtyp = Buffer.from(
+    "0000000166747970000000000000001c787878780000000069736f6d",
+    "hex",
+  );
+  expect(hasMp4Magic(validExtendedFtyp)).toBe(true);
+
+  // Invalid 64-bit largesize (< 24) must be rejected even if major brand is "isom".
+  const invalidSmallExtended = Buffer.from(
+    "0000000166747970000000000000001069736f6d00000000",
+    "hex",
+  );
+  expect(hasMp4Magic(invalidSmallExtended)).toBe(false);
+
+  // Oversized native GIF preserved for Antigravity must be omitted for non-native providers.
+  const oversizedGifData = "R0lG".repeat(32);
+  const smallGifData = "R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7";
+  const history: Message[] = [
+    {
+      role: "user",
+      content: [
+        { type: "text", text: "Compare" },
+        { type: "image", data: smallGifData, mimeType: "image/gif" },
+        { type: "image", data: oversizedGifData, mimeType: "image/gif" },
+      ],
+      timestamp: 1,
+    },
+  ];
+  expect(omitUnsupportedMedia(history, 100)).toEqual([
+    {
+      role: "user",
+      content: [
+        { type: "text", text: "Compare" },
+        { type: "image", data: smallGifData, mimeType: "image/gif" },
+        { type: "text", text: "(animated GIF omitted: exceeds model image size limit)" },
+      ],
+      timestamp: 1,
+    },
+  ]);
+});
+
 test("real resizing obeys model bounds and base64 budget with coordinate hints", async () => {
   const original = new PhotonImage(new Uint8Array(3000 * 4 * 4).fill(255), 3000, 4);
   try {

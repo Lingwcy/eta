@@ -4,7 +4,11 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
 import { ColabAdapter } from "../src/colab/adapter.ts";
 import { ComputeManager } from "../src/service.ts";
-import { ComputeError, DEFAULT_COST_GUARD_POLICY } from "../src/types.ts";
+import {
+  COMPUTE_PROVIDER_CAPABILITIES,
+  ComputeError,
+  DEFAULT_COST_GUARD_POLICY,
+} from "../src/types.ts";
 
 describe("ColabAdapter", () => {
   it("preserves stderr diagnostics when command exits non-zero", async () => {
@@ -213,5 +217,127 @@ describe("ComputeManager", () => {
     expect(refreshed.usage["__proto__"]?.balance).toBe(42);
     expect(Object.prototype.hasOwnProperty.call(refreshed.usage, "toString")).toBe(false);
     manager.dispose();
+  });
+
+  it("does not partially mutate account state when updateAccount fails validation", async () => {
+    const manager = new ComputeManager({
+      dataRoot,
+      defaultConfigPath: join(dataRoot, "absent.json"),
+      disableGuardTimer: true,
+      adapters: [
+        {
+          provider: "runpod",
+          capabilities: COMPUTE_PROVIDER_CAPABILITIES.runpod,
+          binaryPath: "",
+          probe: async () => ({ available: true, version: "test" }),
+          getUsage: async () => ({
+            balance: 10,
+            burnRatePerHour: null,
+            estimatedHoursRemaining: null,
+            baselineBalance: 10,
+            spentSinceBaseline: null,
+            currencyLabel: "USD",
+            checkedAt: Date.now(),
+          }),
+          listSessions: async () => [],
+          createSession: async () => {
+            throw new Error("unused");
+          },
+          stopSession: async () => {},
+          restartKernel: async () => {},
+          getSessionUrl: async () => "",
+          execCode: async () => ({ exitCode: 0, stdout: "", stderr: "", durationMs: 0 }),
+          uploadFile: async () => {},
+          downloadFile: async () => {},
+          inspectHardware: async () => ({ inspectedAt: Date.now() }),
+        },
+      ],
+    });
+
+    const added = await manager.addAccount({
+      provider: "runpod",
+      label: "Original Label",
+      apiKey: "original-key",
+    });
+    const accountId = added.activeAccountId!;
+
+    await expect(
+      manager.updateAccount({
+        accountId,
+        label: "Mutated Label",
+        apiKey: "mutated-key",
+        apiBaseUrl: "https://user:pass@invalid.example/v1",
+      }),
+    ).rejects.toMatchObject({ code: "InvalidInput" });
+
+    const snap = await manager.snapshot();
+    expect(snap.accounts[0]?.label).toBe("Original Label");
+    manager.dispose();
+  });
+
+  it("ignores stale refresh results for removed accounts and suppresses post-dispose emits", async () => {
+    const gate = Promise.withResolvers<void>();
+    let blockNextUsage = false;
+
+    const manager = new ComputeManager({
+      dataRoot,
+      defaultConfigPath: join(dataRoot, "absent.json"),
+      disableGuardTimer: true,
+      colabAdapter: new ColabAdapter({
+        binaryPath: "colab",
+        runner: async (_cmd, args) => {
+          const sub = args.find((a) => ["version", "usage", "sessions"].includes(a));
+          if (sub === "version") return { exitCode: 0, stdout: "Version: 0.8.0", stderr: "" };
+          if (sub === "usage") {
+            if (blockNextUsage) await gate.promise;
+            return { exitCode: 0, stdout: "Balance: 88 CU", stderr: "" };
+          }
+          return { exitCode: 0, stdout: "No active sessions.", stderr: "" };
+        },
+      }),
+    });
+
+    const added = await manager.addAccount({
+      provider: "colab",
+      label: "Ephemeral",
+      configPath: join(dataRoot, "ephemeral.json"),
+    });
+    const accountId = added.activeAccountId!;
+
+    blockNextUsage = true;
+    const inFlightRefresh = manager.refresh(accountId);
+    await new Promise((resolve) => setTimeout(resolve, 25));
+
+    await manager.removeAccount(accountId);
+    gate.resolve();
+    const afterRefresh = await inFlightRefresh;
+
+    expect(afterRefresh.accounts).toEqual([]);
+    expect(afterRefresh.usage[accountId]).toBeUndefined();
+    expect(afterRefresh.sessions[accountId]).toBeUndefined();
+    expect(afterRefresh.errors[accountId]).toBeUndefined();
+
+    // Also verify post-dispose refresh does not emit notifications.
+    let listenerCalls = 0;
+    manager.subscribe(() => {
+      listenerCalls++;
+    });
+    const added2 = await manager.addAccount({
+      provider: "colab",
+      label: "Disposed",
+      configPath: join(dataRoot, "disposed.json"),
+    });
+    const gate2 = Promise.withResolvers<void>();
+    blockNextUsage = false;
+    const id2 = added2.activeAccountId!;
+    const pending2 = (async () => {
+      await gate2.promise;
+      return manager.refresh(id2);
+    })();
+    manager.dispose();
+    listenerCalls = 0;
+    gate2.resolve();
+    await pending2;
+    expect(listenerCalls).toBe(0);
   });
 });

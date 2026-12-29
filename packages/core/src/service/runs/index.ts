@@ -2,6 +2,7 @@ import { AgentResourcesService } from "../resources/index.ts";
 import { imageInput } from "../../images/content.ts";
 import {
   DEFAULT_IMAGE_LIMITS,
+  NATIVE_MEDIA_MAX_BASE64_BYTES,
   hasMp4Magic,
   isVideoMimeType,
   supportsNativeMedia,
@@ -347,10 +348,13 @@ export class RunSupervisorService extends Context.Service<
                 code: "InvalidInput",
                 message: `当前模型每条消息最多支持 ${maximum} 张图片`,
               });
+            const mp4ProbeBase64Chars = Math.ceil(4096 / 3) * 4;
             if (
               images?.some(
                 (item) =>
-                  isVideoMimeType(item.mimeType) && !hasMp4Magic(Buffer.from(item.data, "base64")),
+                  isVideoMimeType(item.mimeType) &&
+                  (item.data.length > NATIVE_MEDIA_MAX_BASE64_BYTES ||
+                    !hasMp4Magic(Buffer.from(item.data.slice(0, mp4ProbeBase64Chars), "base64"))),
               )
             )
               return yield* new CoreError({

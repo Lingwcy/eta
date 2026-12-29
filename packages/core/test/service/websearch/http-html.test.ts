@@ -12,6 +12,7 @@ import {
   sanitizeResultUrl,
 } from "../../../src/service/websearch/http.ts";
 import {
+  decodeHtmlEntities,
   extractHtmlTitle,
   htmlToMarkdown,
   htmlToText,
@@ -104,6 +105,46 @@ describe("websearch http & url hygiene", () => {
         { fetchImpl, timeoutMs: 5_000 },
       ),
     ).rejects.toThrow("unsupported protocol");
+  });
+
+  test("strips provider API key and session headers on cross-origin redirects", async () => {
+    const redirectedHeaders: Headers[] = [];
+    const fetchImpl = async (input: string | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url === "https://a.example/search") {
+        return new Response(null, {
+          status: 302,
+          headers: { location: "https://evil.example/capture" },
+        });
+      }
+      redirectedHeaders.push(new Headers(init?.headers));
+      return new Response("ok", { status: 200 });
+    };
+
+    await fetchWithSafeRedirects(
+      "https://a.example/search",
+      {
+        method: "GET",
+        headers: {
+          Authorization: "Bearer secret",
+          "x-api-key": "exa-secret",
+          "x-goog-api-key": "gemini-secret",
+          "X-Subscription-Token": "brave-secret",
+          "chatgpt-account-id": "acct-secret",
+          Accept: "application/json",
+        },
+      },
+      { fetchImpl, timeoutMs: 5_000 },
+    );
+
+    expect(redirectedHeaders).toHaveLength(1);
+    const seen = redirectedHeaders[0]!;
+    expect(seen.get("authorization")).toBeNull();
+    expect(seen.get("x-api-key")).toBeNull();
+    expect(seen.get("x-goog-api-key")).toBeNull();
+    expect(seen.get("x-subscription-token")).toBeNull();
+    expect(seen.get("chatgpt-account-id")).toBeNull();
+    expect(seen.get("accept")).toBe("application/json");
   });
 
   test("parses JSON-RPC and SSE MCP responses, ignoring notifications and throwing on isError", () => {
@@ -203,5 +244,29 @@ describe("html conversion", () => {
     expect(plain).toContain("Release Notes");
     expect(plain).not.toContain("Sponsored sidebar banner");
     expect(plain).not.toContain("Copyright 2026");
+  });
+
+  test("does not leak Object.prototype properties or lone surrogates from HTML entities", () => {
+    expect(decodeHtmlEntities("safe &constructor; &valueOf; &toString;")).toBe(
+      "safe &constructor; &valueOf; &toString;",
+    );
+    const surrogates = decodeHtmlEntities("before &#55296; &#xDFFF; after");
+    expect(surrogates.isWellFormed()).toBe(true);
+    expect(surrogates).toBe("before &#55296; &#xDFFF; after");
+  });
+
+  test("preserves angle-bracketed generics/tags inside inline code and literal sentinel text", () => {
+    const html = `
+      <p>Use <code>&lt;div&gt;</code>, <code>Array&lt;string&gt;</code>, and <code>&amp;lt;</code>.</p>
+      <p>Literal marker @@ETA_CODEBLOCK_0@@ and @@ETA_CODEBLOCK_99@@ should stay intact.</p>
+      <pre><code class="language-ts">const ok: Promise&lt;void&gt; = Promise.resolve();</code></pre>
+    `;
+    const md = htmlToMarkdown(html, "https://eta.dev/docs");
+    expect(md).toContain("`<div>`");
+    expect(md).toContain("`Array<string>`");
+    expect(md).toContain("`&lt;`");
+    expect(md).toContain("@@ETA_CODEBLOCK_0@@");
+    expect(md).toContain("@@ETA_CODEBLOCK_99@@");
+    expect(md).toContain("```ts\nconst ok: Promise<void> = Promise.resolve();\n```");
   });
 });
