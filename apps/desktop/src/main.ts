@@ -19,6 +19,7 @@ import { mainI18n, t, errorMessage } from "./main/i18n.ts";
 import { defaultLocale } from "./shared/i18n/locales.ts";
 import { startComputerOverlayHost } from "./main/computer/overlay-host.ts";
 import { createElectronComputer } from "./main/computer/electron.ts";
+import { createElectronBrowser } from "./main/browser/control.ts";
 
 let agentService: DesktopApplication | undefined;
 let updater: Updater | undefined;
@@ -193,6 +194,7 @@ if (process.argv.includes("--eta-computer-overlay")) {
           if (error) throw new Error(error);
         },
         createElectronComputer(),
+        createElectronBrowser(windows.browserHost, windows.browserManagers),
       );
 
       // 5. 监听项目与会话库变动，当会话/项目发生增删改时广播通知所有窗口刷新

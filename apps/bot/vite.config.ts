@@ -5,7 +5,7 @@ import { defineConfig } from "vite-plus";
 
 const repository = fileURLToPath(new URL("../../", import.meta.url));
 const workspaceAliases = Object.fromEntries(
-  ["core", "agent", "compute", "computer-use", "harness", "ssh"].flatMap((name) =>
+  ["core", "agent", "browser-use", "compute", "computer-use", "harness", "ssh"].flatMap((name) =>
     globSync(`packages/${name}/src/**/*.ts`, { cwd: repository })
       .map((path) => path.replaceAll("\\", "/"))
       .filter((path) => !path.endsWith(".test.ts"))
@@ -23,6 +23,7 @@ export default defineConfig({
     noExternal: [
       "@eta/core",
       "@eta/agent",
+      "@eta/browser-use",
       "@eta/compute",
       "@eta/harness",
       "@eta/ssh",
@@ -100,6 +101,8 @@ export default defineConfig({
               "@eta/agent/**",
               "@eta/compute",
               "@eta/compute/**",
+              "@eta/browser-use",
+              "@eta/browser-use/**",
               "@eta/computer-use",
               "@eta/computer-use/**",
               "@eta/harness",

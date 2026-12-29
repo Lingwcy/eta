@@ -93,6 +93,7 @@ import {
 import { makeAppPaths } from "@eta/core/platform/app-paths";
 import type { StorageTarget } from "../shared/storage.ts";
 import type { DesktopComputer } from "./computer/capability.ts";
+import type { CoreEnvironment } from "@eta/core/service/environment";
 import type { ComputerPermission, ComputerStatus } from "../shared/computer.ts";
 import type { WorkspaceFilePreviewInput } from "../shared/workspace-files.ts";
 import type {
@@ -120,6 +121,7 @@ async function createLocalDesktopApplication(
     throw new LocalizedError("errors:bootstrap.theFileManagerIsUnavailable");
   },
   computer?: DesktopComputer,
+  browser?: CoreEnvironment["browser"],
 ) {
   registerBundledOAuthFlows();
   await loadProjectEnvironment(root);
@@ -145,6 +147,7 @@ async function createLocalDesktopApplication(
         extensions: () => plugins.activeExtensions(),
         subscribe: (listener) => plugins.subscribe(listener),
       },
+      browser,
     ),
   );
   try {

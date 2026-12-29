@@ -9,6 +9,10 @@ export interface BrowserState {
   canGoForward: boolean;
   error?: string;
   preview?: string;
+  /** An agent controls this tab; `interrupt` ends that. */
+  agent?: boolean;
+  /** Where the page is within its panel while it is shown as a device instead of filling it. */
+  screen?: BrowserBounds & { radius: number };
 }
 
 export interface BrowserBounds {
@@ -20,7 +24,10 @@ export interface BrowserBounds {
 export type BrowserCommand =
   | { type: "create" | "navigate"; id: string; url: string }
   | { type: "show"; id: string; bounds: BrowserBounds }
-  | { type: "back" | "forward" | "reload" | "stop" | "close" | "capture" | "hide"; id: string };
+  | {
+      type: "back" | "forward" | "reload" | "stop" | "close" | "capture" | "hide" | "interrupt";
+      id: string;
+    };
 
 export type DesktopShortcut =
   | "new-chat"
@@ -39,7 +46,9 @@ export type DesktopShortcut =
 
 export type BrowserEvent =
   | { type: "state"; state: BrowserState }
-  | { type: "open"; url: string }
+  /** `background` tabs were opened by an agent; the page already exists under `id`. */
+  | { type: "open"; url: string; background?: { id: string } }
+  | { type: "close" | "focus"; id: string }
   | { type: "shortcut"; action: DesktopShortcut };
 
 function parsed(url: string) {

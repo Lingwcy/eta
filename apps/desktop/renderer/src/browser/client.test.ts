@@ -33,6 +33,13 @@ function setup() {
         bounds() {},
         visible() {},
         close() {},
+        debug: () => Promise.reject(new Error("not debugged")),
+        captureFrame: () => Promise.reject(new Error("not debugged")),
+        placement: () => ({ bounds: { x: 0, y: 0, width: 1, height: 1 }, focused: false }),
+        interceptPopups: () => () => {},
+        processId: () => 1,
+        present: () => 1,
+        interceptDownloads: () => () => {},
         capture: async () => `preview:${url}`,
       };
       pages.set(id, page);

@@ -37,11 +37,13 @@ function fixture() {
     return child;
   });
   const stopped: string[] = [],
-    host = createComputerOverlayProcess("/runtime", async (id) => {
+    reasons: string[] = [],
+    host = createComputerOverlayProcess("/runtime", async (id, reason) => {
       stopped.push(id);
+      reasons.push(reason);
     });
   hosts.push(host);
-  return { stopped, host };
+  return { stopped, reasons, host };
 }
 afterEach(() => {
   for (const host of hosts.splice(0)) host.dispose();
@@ -51,7 +53,7 @@ afterEach(() => {
   vi.clearAllMocks();
 });
 test("late messages and exit from a retired presentation process cannot stop its replacement", () => {
-  const { host, stopped } = fixture();
+  const { host, stopped, reasons } = fixture();
   host.update({ type: "start", id: "old" });
   const old = fake.children[0]!;
   host.update({ type: "end", id: "old" });
@@ -68,6 +70,10 @@ test("late messages and exit from a retired presentation process cannot stop its
   current.emit("message", "stop");
   expect(stopped).toEqual(["new"]);
   expect(current.connected).toBe(false);
+  // A crashed preview is reported apart from the user's stop.
+  host.update({ type: "start", id: "crashed" });
+  fake.children[2]!.emit("exit");
+  expect(reasons).toEqual(["user", "failed"]);
 });
 test("startup discards a previous target's pixels and a stuck presentation process stops its own admission", () => {
   const { host, stopped } = fixture();

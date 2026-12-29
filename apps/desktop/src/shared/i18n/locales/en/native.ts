@@ -4,6 +4,11 @@ export default {
   "computerOverlay.waiting": "Waiting for the target window…",
   "computerOverlay.stop": "Stop computer use",
 
+  "browserOverlay.unavailable": "Preview unavailable",
+  "browserOverlay.active": "Browser use",
+  "browserOverlay.waiting": "Waiting for the page…",
+  "browserOverlay.stop": "Stop browser use",
+
   "background.tooltip": "Eta · Running in background",
   "background.open": "Open Eta",
   "background.quit": "Quit Eta",

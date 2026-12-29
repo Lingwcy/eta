@@ -53,6 +53,12 @@ export function boundComputerImages(messages: readonly Message[], maximum = 4): 
 const ELIDED =
   "[Earlier accessibility tree omitted; its frame is no longer valid. Observe for the current state.]";
 
+/** Results that carry a page or window tree: the tool, its text field and its `details` marker. */
+const TREES = {
+  computer: { field: "accessibility", marker: "computerTree" },
+  browser: { field: "snapshot", marker: "browserTree" },
+} as const;
+
 /**
  * Drop superseded trees once they dominate the context. Updates only make sense after the full
  * tree they follow, so the cut is always the latest full tree. It moves only when a new one
@@ -62,14 +68,26 @@ export function boundComputerTrees(
   messages: readonly Message[],
   maximum = 96_000,
 ): readonly Message[] {
+  return (["computer", "browser"] as const).reduce(
+    (current, tool) => boundTrees(current, tool, maximum),
+    messages,
+  );
+}
+
+function boundTrees(
+  messages: readonly Message[],
+  tool: keyof typeof TREES,
+  maximum: number,
+): readonly Message[] {
+  const { field, marker } = TREES[tool];
   let total = 0;
   let latest = -1;
   const trees = messages.map((message, index) => {
-    if (message.role !== "toolResult" || message.toolName !== "computer") return false;
+    if (message.role !== "toolResult" || message.toolName !== tool) return false;
     const details: unknown = message.details;
-    if (!details || typeof details !== "object" || !("computerTree" in details)) return false;
+    if (!details || typeof details !== "object" || !(marker in details)) return false;
     for (const part of message.content) if (part.type === "text") total += part.text.length;
-    if (details.computerTree === "full") latest = index;
+    if ((details as Record<string, unknown>)[marker] === "full") latest = index;
     return true;
   });
   if (total <= maximum) return messages;
@@ -81,8 +99,8 @@ export function boundComputerTrees(
         if (part.type !== "text") return part;
         try {
           const value: unknown = JSON.parse(part.text);
-          if (!value || typeof value !== "object" || !("accessibility" in value)) return part;
-          return { ...part, text: JSON.stringify({ ...value, accessibility: ELIDED }) };
+          if (!value || typeof value !== "object" || !(field in value)) return part;
+          return { ...part, text: JSON.stringify({ ...value, [field]: ELIDED }) };
         } catch {
           return part;
         }

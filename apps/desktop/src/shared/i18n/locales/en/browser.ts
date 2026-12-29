@@ -1,4 +1,6 @@
 export default {
+  "browserPanel.agentActive": "Eta is using this page",
+  "browserPanel.stopAgent": "Stop",
   "browserPanel.goBack": "Go back",
   "browserPanel.goForward": "Go forward",
   "browserPanel.stopLoading": "Stop loading",

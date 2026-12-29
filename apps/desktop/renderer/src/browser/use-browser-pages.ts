@@ -15,7 +15,14 @@ export function useBrowserPages(
       client.connect((event) => {
         switch (event.type) {
           case "open":
-            tabs.newBrowser(event.url);
+            if (event.background) tabs.addBackgroundBrowser(event.background.id, event.url);
+            else tabs.newBrowser(event.url);
+            break;
+          case "close":
+            tabs.close(event.id);
+            break;
+          case "focus":
+            tabs.select(event.id);
             break;
           case "shortcut":
             onShortcut(event.action);

@@ -1,4 +1,6 @@
 export default {
+  "browserPanel.agentActive": "Eta 正在操作",
+  "browserPanel.stopAgent": "停止",
   "browserPanel.goBack": "网页后退",
   "browserPanel.goForward": "网页前进",
   "browserPanel.stopLoading": "停止加载",

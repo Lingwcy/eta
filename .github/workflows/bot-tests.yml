@@ -29,6 +29,11 @@ jobs:
         run: vp test run scripts/update-source.test.ts
       - name: Build agent
         run: vp run --no-cache @eta/agent#build
+      - name: Verify browser-use package
+        run: |
+          vp run --no-cache @eta/browser-use#build
+          vp run @eta/browser-use#typecheck
+          vp run @eta/browser-use#test
       - name: Verify computer-use package
         run: |
           vp run --no-cache @eta/computer-use#build

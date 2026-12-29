@@ -9,7 +9,7 @@ const short = (value: unknown, limit: number) =>
     : undefined;
 
 /** Durable failures remain visible even if a script prints only success-shaped fields. */
-export function computerFailureReport() {
+export function computerFailureReport(tool: "computer" | "browser" = "computer") {
   const entries: string[] = [];
   let remaining = 8000;
   let count = 0;
@@ -34,12 +34,15 @@ export function computerFailureReport() {
       const text = JSON.stringify({
         callId: id,
         error: {
-          code: short(error?.code ?? diagnostic?.code, 80) ?? "computer_failed",
+          code: short(error?.code ?? diagnostic?.code, 80) ?? `${tool}_failed`,
           message:
             short(error?.message ?? diagnostic?.message, 400) ??
-            "Computer call failed without a diagnostic",
+            `The ${tool} call failed without a diagnostic`,
         },
-        applied: short(value?.applied, 16) ?? "unknown",
+        // Browser parameters are validated before the tool runs, so nothing can have been sent.
+        applied:
+          short(value?.applied, 16) ??
+          (tool === "browser" && diagnostic?.code === "invalid_arguments" ? "no" : "unknown"),
         verification: verification
           ? {
               status: short(verification.status, 32),
@@ -57,13 +60,13 @@ export function computerFailureReport() {
       if (!count) return undefined;
       const omitted = count - entries.length;
       return [
-        "Nested computer call failures (script completion is not action success; later calls may have recovered):",
+        `Nested ${tool} call failures (script completion is not action success; later calls may have recovered):`,
         ...entries,
         ...(omitted
           ? [String(omitted) + " more failures omitted; inspect the nested call records."]
           : []),
         stopped
-          ? "The user explicitly stopped desktop control. Stop computer-use for this task and wait for a new user instruction; do not retry, re-observe or reacquire control."
+          ? `The user explicitly stopped ${tool === "computer" ? "desktop" : "browser"} control. Stop ${tool}-use for this task and wait for a new user instruction; do not retry, re-observe or reacquire control.`
           : "Check applied/verification, recovery and later results before continuing. Never blindly replay earlier successful or uncertain actions.",
       ].join("\n");
     },

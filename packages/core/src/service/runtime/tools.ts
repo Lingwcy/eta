@@ -194,6 +194,7 @@ export function createRuntimeTools({
                   subagents.tool,
                   schedule,
                   ...(registry.snapshot().extension("computer")?.tools ?? []),
+                  ...(registry.snapshot().extension("browser")?.tools ?? []),
                   ...(registry.snapshot().extension("compute")?.tools ?? []),
                   ...pluginTools,
                 ]

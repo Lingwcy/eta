@@ -8,6 +8,7 @@ import type { CredentialStore, Models } from "@earendil-works/pi-ai";
 import type { EtaSessionMetadata } from "../shared/sessions.ts";
 import type { GitHubAdapter } from "../platform/github.ts";
 import type { ComputerService } from "@eta/computer-use/service";
+import type { BrowserService } from "@eta/browser-use/service";
 import type { ComputeManager } from "@eta/compute";
 import type { ExternalHarnessRegistry } from "@eta/harness";
 import { SshExecutionEnv, type SshBinding } from "@eta/ssh";
@@ -17,6 +18,8 @@ export interface CoreEnvironment {
     service: ComputerService;
     enabled: () => boolean;
   };
+  /** Controls the host's own browser tabs; absent where there is no window to show them. */
+  readonly browser?: BrowserService;
   readonly compute?: {
     manager: ComputeManager;
   };
@@ -69,6 +72,7 @@ export class CoreEnvironmentService extends Context.Service<
       authorizeScheduleWorkspace: options.authorizeScheduleWorkspace ?? (async () => {}),
       github: options.github,
       computer: options.computer,
+      browser: options.browser,
       compute: options.compute,
       plugins: options.plugins,
       harnesses: options.harnesses,

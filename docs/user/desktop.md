@@ -127,6 +127,25 @@ Eta offers the agent skill names and descriptions first. The agent loads full in
 
 Choose the tool calling mode in **Settings → App → Permissions → Agent mode**. Code mode is the default: the agent combines enabled tools in JavaScript. Standard mode lets the model call tools directly. Both share tool permissions, approvals and the system sandbox. Changes apply to the next new task in any chat; running and recoverable tasks keep their original mode, including their subagents. If Code mode cannot run, switch to Standard mode and start a new task.
 
+## Let the agent use the built-in browser
+
+Ask the main agent to open a page, for example "open localhost:3000 and check that the sign-in form works". It can read the page, click, drag, fill in forms, upload workspace files, take screenshots of the whole page, and check console errors and network requests, which makes it useful for testing web work it has just done. Pages open as background tabs without leaving what you are looking at. Open or close them whenever you like. The agent can open an HTML file from the workspace without starting a server. If your project needs its own development server, start it in Eta's terminal first and tell the agent the address.
+
+You can also ask it to:
+
+- check a page at phone size, in dark mode, or on a slow or offline connection
+- see how the page handles an error or empty response, without changing your server
+- look for accessibility, mobile and search problems
+- find out why a page is slow or keeps using more memory
+
+These settings end with the task. Files the page downloads while the agent works are saved for the agent, not to your Downloads folder, and are removed when Eta closes the chat's session.
+
+While the agent works, macOS shows a movable preview of the page and where the agent clicks. The tab shows "Eta is using this page" next to its address. Select × in the preview or **Stop** in the tab to end browser control for the current task; the page stays open. The agent can use the browser again after you send a new message.
+
+Addresses on your computer and local network open directly. Other sites follow the chat's permission settings: one approval covers that site for the current task, and full access does not ask. The built-in browser keeps you signed in, so remember that the agent may see your account before you approve a site. Content embedded from another site is read only after that site is approved. In read-only mode, clicking, typing, uploading and running scripts also need approval.
+
+The agent can upload files from the workspace, except hidden ones; with full access it can upload any file. It does not use your clipboard. When a site needs a sign-in, complete it in the tab yourself and then ask the agent to continue. This works in local chats only, not in SSH chats or subagents.
+
 ## Experimental desktop control
 
 On macOS 14 or later, enable desktop control in **Settings → Permissions → Computer use** to let the main agent read app controls and operate apps in local chats, without restarting Eta. Enabling it also allows image access. For first use, follow the permission links to allow screen recording and accessibility in macOS System Settings, then select a model that accepts images. macOS may require restarting Eta to apply system permissions. Ask the main agent to operate the desktop; both Standard mode and Code mode are supported. The agent reads the selected app’s available controls first and uses screenshots when visual context is needed. No separate target-location model is required. Screenshots show the selected window, including when another app covers it. Input is directed to that window without moving the system cursor; a purple cursor in screenshots marks the agent’s position. A draggable preview appears during computer use and updates with observations and action results; click its × to stop desktop control for this task. A purple pointer and brief click feedback also appear where the target is visible, without moving your system cursor. Stopping the task or revoking permission removes the preview and screen indicators. When the target is on another Space, screenshots may omit menus and child windows; the agent receives a scope notice and uses their accessibility controls. Keep macOS logged in and unlocked while using desktop control. Background input support varies by app, so check the result of important actions. Apps that expose few controls may need more screenshot-based interaction. Stop the task to cancel desktop operations and release its held keys and mouse buttons.

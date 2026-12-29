@@ -23,7 +23,10 @@ export function useBrowserPage(
     client.mount(tab.id);
     return () => {
       client.unmount(tab.id);
-      void client.command({ type: "close", id: tab.id });
+      // StrictMode remounts at once; closing then would destroy a page an agent already uses.
+      queueMicrotask(() => {
+        if (!client.isMounted(tab.id)) void client.command({ type: "close", id: tab.id });
+      });
     };
   }, [client, tab.id]);
   useEffect(() => {
@@ -93,7 +96,7 @@ export function useBrowserPage(
     navigation.current = task.catch(() => {});
     await task;
   };
-  const command = async (type: "back" | "forward" | "reload" | "stop") => {
+  const command = async (type: "back" | "forward" | "reload" | "stop" | "interrupt") => {
     if (type === "reload" && !ready) await navigate();
     else await client.command({ type, id: tab.id });
   };

@@ -44,6 +44,11 @@ export const BUILT_IN_CODEMODE_NAMESPACES: readonly CodemodeNamespace[] = [
     description: "Desktop GUI accessibility observation, screenshots, and input control.",
   },
   {
+    name: "browser",
+    prefix: "browser",
+    description: "Built-in browser: open, read and operate web pages, console and network errors.",
+  },
+  {
     name: "compute",
     prefix: "compute",
     description: "Cloud GPU/TPU compute accounts, sessions, execution, and tunnels.",
@@ -194,17 +199,23 @@ export function runtimeCodemode(
         const computerImages: string[] = [];
         let computerFailure = false;
         let computeFailure = false;
+        let browserFailure = false;
         const failures = computerFailureReport();
+        const browserFailures = computerFailureReport("browser");
         let remainingPreview = 32_000;
         for (const call of calls) {
           if (!Predicate.isObject(call) || typeof call.id !== "number") continue;
           const nested = await api.snapshot(NestedCallDoc, api.taskId, `c${call.id}`, context);
           const value = nested?.result?.structuredOutput;
-          if (call.name === "computer")
-            computerImages.push(...computerImageDigests(nested?.result?.details));
+          const interactive = call.name === "computer" || call.name === "browser";
+          if (interactive) computerImages.push(...computerImageDigests(nested?.result?.details));
           if (call.name === "computer" && nested?.result?.isError) {
             computerFailure = true;
             failures.add(call.id, nested.result);
+          }
+          if (call.name === "browser" && nested?.result?.isError) {
+            browserFailure = true;
+            browserFailures.add(call.id, nested.result);
           }
           if (call.name === "compute" && nested?.result?.isError) {
             computeFailure = true;
@@ -213,9 +224,7 @@ export function runtimeCodemode(
           const structured = typeof call.name === "string" && structuredTools.has(call.name);
           const source = structured
             ? (JSON.stringify(
-                call.name === "computer" &&
-                  Predicate.isObject(value) &&
-                  Predicate.isObject(value.image)
+                interactive && Predicate.isObject(value) && Predicate.isObject(value.image)
                   ? { ...value, image: { type: value.image.type, mimeType: value.image.mimeType } }
                   : value,
               ) ?? "")
@@ -293,7 +302,7 @@ export function runtimeCodemode(
         );
         const omittedImages =
           Math.max(0, imageCount - maximumImages) + Math.max(0, deliveredImages - maximumImages);
-        const failureText = failures.text();
+        const failureText = [failures.text(), browserFailures.text()].filter(Boolean).join("\n\n");
         return {
           ...result,
           ...(Predicate.isObject(result.details)
@@ -322,9 +331,11 @@ export function runtimeCodemode(
                     type: "text" as const,
                     text: computerFailure
                       ? "computer 调用失败，请根据工具错误修正参数或重新观察。此前成功的动作不会撤销；不要盲目重放输入或发送。"
-                      : computeFailure
-                        ? "compute 调用失败，请根据工具返回的 error、availableSessions 和 hint 修正参数后重试。"
-                        : "Code mode 执行失败。可重试，或在设置 → 应用 → 权限切换普通模式后发起新任务。",
+                      : browserFailure
+                        ? "browser 调用失败，请根据工具错误修正参数或重新观察。此前成功的动作不会撤销；不要盲目重放。"
+                        : computeFailure
+                          ? "compute 调用失败，请根据工具返回的 error、availableSessions 和 hint 修正参数后重试。"
+                          : "Code mode 执行失败。可重试，或在设置 → 应用 → 权限切换普通模式后发起新任务。",
                   },
                 ]
               : []),

@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, createElement, useSyncExternalStore } from "react";
+import { act, createElement, StrictMode, useSyncExternalStore } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vite-plus/test";
 import { BrowserClient } from "./client";
@@ -34,6 +34,13 @@ class Page implements BrowserPage {
   visible(value: boolean) {
     this.shown = value;
   }
+  debug = () => Promise.reject(new Error("not debugged"));
+  captureFrame = () => Promise.reject(new Error("not debugged"));
+  placement = () => ({ bounds: { x: 0, y: 0, width: 1, height: 1 }, focused: false });
+  interceptPopups = () => () => {};
+  processId = () => 1;
+  present = () => 1;
+  interceptDownloads = () => () => {};
   capture = async () => undefined;
   close() {
     this.closed = true;
@@ -122,4 +129,14 @@ test("a page created after its tab was reopened stays usable", async () => {
   await act(async () => release.resolve());
   await expect.poll(() => pages.has("web")).toBe(true);
   expect(pages.get("web")?.closed).toBe(false);
+});
+
+test("StrictMode's remount keeps a page an agent is already using", async () => {
+  await manager.command({ type: "create", id: "web", url: "https://agent.test/" });
+  const page = pages.get("web");
+  await act(async () => root.render(createElement(StrictMode, null, createElement(Host))));
+  expect(pages.get("web")).toBe(page);
+  expect(page?.closed).toBe(false);
+  await act(async () => root.render(createElement("div")));
+  await expect.poll(() => page?.closed).toBe(true);
 });

@@ -4,6 +4,11 @@ export default {
   "computerOverlay.waiting": "正在获取目标窗口…",
   "computerOverlay.stop": "停止桌面控制",
 
+  "browserOverlay.unavailable": "预览暂不可用",
+  "browserOverlay.active": "正在操作浏览器",
+  "browserOverlay.waiting": "正在获取网页画面…",
+  "browserOverlay.stop": "停止操作浏览器",
+
   "background.tooltip": "Eta · 后台运行",
   "background.open": "打开 Eta",
   "background.quit": "退出 Eta",
