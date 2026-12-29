@@ -163,12 +163,7 @@ export async function withAcpProcess<T>(
   });
   const closed = new Promise<void>((resolve) => {
     child.once("close", (code, reason) => {
-      const expectedTeardown =
-        terminatedByClose &&
-        !pending &&
-        (reason === "SIGTERM" ||
-          reason === "SIGKILL" ||
-          (process.platform === "win32" && code !== 0));
+      const expectedTeardown = terminatedByClose && !pending;
       if (!expectedTeardown && (code !== 0 || pending)) {
         fail(
           new Error(
@@ -182,6 +177,7 @@ export async function withAcpProcess<T>(
   const call: AcpCall = async (method, params) => {
     if (failure) throw failure;
     signal?.throwIfAborted();
+    if (pending) throw new Error("Concurrent ACP request is not supported");
     if (!child.stdin.writable || child.stdout.readableEnded)
       throw new Error("Antigravity ACP stream closed");
     const id = ++sequence;
@@ -199,7 +195,12 @@ export async function withAcpProcess<T>(
           resolve,
           reject,
         };
-        send({ id, method, params });
+        try {
+          send({ id, method, params });
+        } catch (error) {
+          pending = undefined;
+          reject(error);
+        }
       });
     } finally {
       clearTimeout(deadline);
