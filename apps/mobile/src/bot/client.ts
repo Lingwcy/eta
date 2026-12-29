@@ -264,12 +264,19 @@ export class BotClient {
       try {
         let lastSnapshot: z.infer<typeof SnapshotResponseSchema> | undefined;
         let revision = 0;
+        const parseFrameJson = (raw: string): unknown => {
+          try {
+            return JSON.parse(raw);
+          } catch {
+            throw new Error(getMessages().errors.streamLostReconnecting);
+          }
+        };
         const receive = ({ event, data }: ServerEvent) => {
           if (alive.signal.aborted) return;
           // Any frame, including a heartbeat, proves the transport is still delivering.
           arm();
           if (event === "snapshot") {
-            const parsed = SnapshotResponseSchema.safeParse(JSON.parse(data));
+            const parsed = SnapshotResponseSchema.safeParse(parseFrameJson(data));
             if (!parsed.success)
               throw new BotError(
                 this.connection.desktop
@@ -284,7 +291,11 @@ export class BotClient {
             status();
           }
           if (event === "snapshot-delta") {
-            const raw = JSON.parse(data) as {
+            const decoded = parseFrameJson(data);
+            if (typeof decoded !== "object" || decoded === null || Array.isArray(decoded)) {
+              throw new Error(getMessages().errors.streamLostReconnecting);
+            }
+            const raw = decoded as {
               version?: unknown;
               base?: unknown;
               revision?: unknown;
@@ -293,7 +304,12 @@ export class BotClient {
               transcript?: { prefix?: unknown; suffix?: unknown; insert?: unknown };
             };
             const previous = lastSnapshot?.snapshot.transcript;
-            const change = raw?.transcript;
+            const change =
+              typeof raw.transcript === "object" &&
+              raw.transcript !== null &&
+              !Array.isArray(raw.transcript)
+                ? raw.transcript
+                : undefined;
             if (
               !previous ||
               raw.version !== 1 ||
@@ -340,8 +356,10 @@ export class BotClient {
             status();
           }
           if (event === "error") {
-            const parsed = z.object({ message: z.string() }).parse(JSON.parse(data));
-            throw new Error(parsed.message);
+            const parsed = z.object({ message: z.string() }).safeParse(parseFrameJson(data));
+            throw new Error(
+              parsed.success ? parsed.data.message : getMessages().errors.streamLostReconnecting,
+            );
           }
         };
         const path = this.route(id) + "/events";
