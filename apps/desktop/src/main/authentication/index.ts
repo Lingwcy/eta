@@ -57,8 +57,23 @@ export class DesktopAuthentication {
       controller: new AbortController(),
     };
     this.flow = flow;
-    flow.task = this.loginModels
-      .login(
+    const failFlow = () => {
+      flow.answer = undefined;
+      flow.state = {
+        ...flow.state,
+        status: flow.controller.signal.aborted ? "cancelled" : "failed",
+        message: flow.controller.signal.aborted
+          ? "已取消登录"
+          : "登录未完成，请检查授权或配置后重试。",
+        messageKey: flow.controller.signal.aborted
+          ? "settings:login.cancelled"
+          : "settings:login.failed",
+        prompt: undefined,
+      };
+    };
+    let loginPromise: Promise<unknown>;
+    try {
+      loginPromise = this.loginModels.login(
         provider,
         method,
         {
@@ -67,31 +82,22 @@ export class DesktopAuthentication {
           notify: (event) => this.notify(flow, event),
         },
         { getDeviceId: () => this.deviceId },
-      )
-      .then(
-        () => {
-          flow.state = {
-            ...flow.state,
-            status: "completed",
-            message: "已连接",
-            messageKey: "settings:login.connected",
-            prompt: undefined,
-          };
-        },
-        () => {
-          flow.state = {
-            ...flow.state,
-            status: flow.controller.signal.aborted ? "cancelled" : "failed",
-            message: flow.controller.signal.aborted
-              ? "已取消登录"
-              : "登录未完成，请检查授权或配置后重试。",
-            messageKey: flow.controller.signal.aborted
-              ? "settings:login.cancelled"
-              : "settings:login.failed",
-            prompt: undefined,
-          };
-        },
       );
+    } catch {
+      failFlow();
+      flow.task = Promise.resolve();
+      return structuredClone(flow.state);
+    }
+    flow.task = Promise.resolve(loginPromise).then(() => {
+      flow.answer = undefined;
+      flow.state = {
+        ...flow.state,
+        status: "completed",
+        message: "已连接",
+        messageKey: "settings:login.connected",
+        prompt: undefined,
+      };
+    }, failFlow);
     return structuredClone(flow.state);
   }
 
@@ -152,7 +158,12 @@ export class DesktopAuthentication {
   }
 
   private webUrl(url: string) {
-    const parsed = new URL(url);
+    let parsed: URL;
+    try {
+      parsed = new URL(url);
+    } catch {
+      throw new CoreError({ code: "InvalidInput", message: "授权链接无效" });
+    }
     if (parsed.protocol !== "https:" && parsed.protocol !== "http:")
       throw new CoreError({ code: "InvalidInput", message: "授权链接无效" });
     return parsed.href;
