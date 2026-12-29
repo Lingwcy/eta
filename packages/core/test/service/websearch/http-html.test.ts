@@ -107,6 +107,46 @@ describe("websearch http & url hygiene", () => {
     ).rejects.toThrow("unsupported protocol");
   });
 
+  test("strips provider API key and session headers on cross-origin redirects", async () => {
+    const redirectedHeaders: Headers[] = [];
+    const fetchImpl = async (input: string | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url === "https://a.example/search") {
+        return new Response(null, {
+          status: 302,
+          headers: { location: "https://evil.example/capture" },
+        });
+      }
+      redirectedHeaders.push(new Headers(init?.headers));
+      return new Response("ok", { status: 200 });
+    };
+
+    await fetchWithSafeRedirects(
+      "https://a.example/search",
+      {
+        method: "GET",
+        headers: {
+          Authorization: "Bearer secret",
+          "x-api-key": "exa-secret",
+          "x-goog-api-key": "gemini-secret",
+          "X-Subscription-Token": "brave-secret",
+          "chatgpt-account-id": "acct-secret",
+          Accept: "application/json",
+        },
+      },
+      { fetchImpl, timeoutMs: 5_000 },
+    );
+
+    expect(redirectedHeaders).toHaveLength(1);
+    const seen = redirectedHeaders[0]!;
+    expect(seen.get("authorization")).toBeNull();
+    expect(seen.get("x-api-key")).toBeNull();
+    expect(seen.get("x-goog-api-key")).toBeNull();
+    expect(seen.get("x-subscription-token")).toBeNull();
+    expect(seen.get("chatgpt-account-id")).toBeNull();
+    expect(seen.get("accept")).toBe("application/json");
+  });
+
   test("parses JSON-RPC and SSE MCP responses, ignoring notifications and throwing on isError", () => {
     const sse = [
       `event: message\ndata: {"jsonrpc":"2.0","method":"notifications/progress","params":{}}`,
