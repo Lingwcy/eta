@@ -4,6 +4,7 @@ import { t, currentFormatLocale } from "@/i18n";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ArrowUpRight, Folder, ListTree, RefreshCw, SlidersHorizontal } from "lucide-react";
 import type { StorageReport, StorageTarget } from "../../../../src/shared/storage.ts";
+import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Select } from "@/components/ui/select";
 import { ToastNotice } from "@/components/ui/toast";
@@ -122,7 +123,7 @@ export function StorageSettings({ active }: { active: boolean }) {
             title={t("settings:storageSettings.refresh")}
             onClick={() => setRevision((value) => value + 1)}
           >
-            <RefreshCw size={14} />
+            <RefreshCw size={14} className={cn(busy && "motion-safe:animate-spin")} />
           </Button>
         </div>
         {report && (
@@ -154,7 +155,7 @@ export function StorageSettings({ active }: { active: boolean }) {
                 onClick={() => void reveal(target)}
                 className="group flex w-full cursor-pointer items-center gap-3 px-3 py-2 text-left text-xs outline-none transition-colors hover:bg-surface-soft focus-visible:bg-surface-subtle"
               >
-                <span className="grid size-6 shrink-0 place-items-center rounded-md border border-border/60 bg-surface-subtle text-muted">
+                <span className="grid size-6 shrink-0 place-items-center rounded-md bg-contrast/[0.045] text-muted">
                   <Icon size={13} aria-hidden="true" />
                 </span>
                 <span className="min-w-20 shrink-0 font-medium text-heading">{label}</span>

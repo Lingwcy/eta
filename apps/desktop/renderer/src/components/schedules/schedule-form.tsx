@@ -303,7 +303,7 @@ export function ScheduleForm({
               disabled={busy}
             />
           </label>
-          <section className="flex flex-col gap-2.5 rounded-[10px] border border-border-soft bg-panel/60 p-3">
+          <section className="flex flex-col gap-2.5 rounded-xl bg-contrast/[0.035] p-3">
             <div className="grid grid-cols-2 items-start gap-2.5">
               <label className="flex min-w-0 flex-col gap-1.5">
                 <span className="text-xs font-medium text-subtle">
@@ -402,7 +402,7 @@ export function ScheduleForm({
             </CollapsibleTrigger>
             <CollapsibleContent>
               <div className="pt-2">
-                <section className="flex flex-col gap-2.5 rounded-[10px] border border-border-soft bg-panel/60 p-3">
+                <section className="flex flex-col gap-2.5 rounded-xl bg-contrast/[0.035] p-3">
                   <div className="flex items-center justify-between gap-3">
                     <div className="min-w-0 flex-1">
                       {threadId ? (
