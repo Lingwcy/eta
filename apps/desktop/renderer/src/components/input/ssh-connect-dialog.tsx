@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Check, KeyRound, Terminal, X } from "lucide-react";
+import { Check, KeyRound, Terminal } from "lucide-react";
 import { bindingFromSshTarget, parseSshTargetInput } from "@eta/ssh/parse";
 import type {
   SshAuthPrompt,
@@ -9,10 +9,15 @@ import type {
   SshTarget,
 } from "@eta/core/shared/ssh";
 import { t } from "@/i18n";
-import { Dialog, DialogClose, DialogContent, DialogTitle } from "@/components/ui/dialog";
+import { Dialog, DialogContent, DialogFooter, DialogHeader } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { ScrollArea, ScrollAreaViewport } from "@/components/ui/scroll-area";
+import {
+  ScrollAreaContent,
+  ScrollAreaRoot,
+  ScrollAreaScrollbar,
+  ScrollAreaViewport,
+} from "@/components/ui/scroll-area";
 
 function formatConfigDisplay(snapshot?: SshDiscoverySnapshot, configPath?: string): string {
   if (!snapshot) {
@@ -24,10 +29,14 @@ function formatConfigDisplay(snapshot?: SshDiscoverySnapshot, configPath?: strin
   return snapshot.configPath;
 }
 
-function formatHostTooltip(host: SshTarget): string {
-  const endpoint = `${host.user ? `${host.user}@` : ""}${host.host}${
+function formatHostEndpoint(host: SshTarget): string {
+  return `${host.user ? `${host.user}@` : ""}${host.host}${
     host.port && host.port !== 22 ? `:${host.port}` : ""
   }`;
+}
+
+function formatHostTooltip(host: SshTarget): string {
+  const endpoint = formatHostEndpoint(host);
   return endpoint === host.alias ? host.alias : `${host.alias} (${endpoint})`;
 }
 
@@ -145,37 +154,22 @@ export function SshConnectDialog({
         }
       >
         {authPrompt ? (
-          <>
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex min-w-0 items-center gap-2">
-                <KeyRound size={16} className="shrink-0 text-subtle" aria-hidden="true" />
-                <DialogTitle className="truncate text-[16px] font-semibold tracking-tight text-heading">
-                  {t("chat:sshAuth.title", {
-                    host: authHostLabel ?? selected?.label ?? selected?.target ?? "",
-                  })}
-                </DialogTitle>
-              </div>
-              <DialogClose
-                render={
-                  <Button
-                    variant="ghost-muted"
-                    size="icon-xs"
-                    aria-label={t("chat:sshDialog.close")}
-                  />
-                }
-              >
-                <X size={15} aria-hidden="true" />
-              </DialogClose>
-            </div>
+          <div className="flex flex-col gap-3">
+            <DialogHeader
+              icon={<KeyRound size={15} className="shrink-0 text-subtle" aria-hidden="true" />}
+              title={t("chat:sshAuth.title", {
+                host: authHostLabel ?? selected?.label ?? selected?.target ?? "",
+              })}
+              closeLabel={t("chat:sshDialog.close")}
+            />
 
-            <p className="mt-2 break-words text-[13px] leading-snug text-heading">
-              {authPrompt.message}
-            </p>
+            <p className="break-words text-xs/5 text-heading">{authPrompt.message}</p>
 
             {authPrompt.secret ? (
-              <form onSubmit={handleSubmitAuth} className="mt-3 flex items-center gap-2">
+              <form onSubmit={handleSubmitAuth} className="flex items-center gap-2">
                 <div className="min-w-0 flex-1">
                   <Input
+                    variant="compact"
                     autoFocus
                     type="password"
                     autoComplete="off"
@@ -186,15 +180,15 @@ export function SshConnectDialog({
                     aria-label={t("chat:sshAuth.placeholder")}
                   />
                 </div>
-                <Button type="submit" variant="default" size="default" disabled={authSubmitting}>
+                <Button type="submit" variant="default" size="compact" disabled={authSubmitting}>
                   {authSubmitting ? t("chat:sshAuth.submitting") : t("chat:sshAuth.continue")}
                 </Button>
               </form>
             ) : (
-              <div className="mt-3.5 flex items-center justify-end gap-2">
+              <DialogFooter>
                 <Button
-                  variant="outline"
-                  size="default"
+                  variant="ghost-muted"
+                  size="compact"
                   disabled={authSubmitting}
                   onClick={() => handleOpenChange(false)}
                 >
@@ -202,43 +196,30 @@ export function SshConnectDialog({
                 </Button>
                 <Button
                   variant="default"
-                  size="default"
+                  size="compact"
                   disabled={authSubmitting}
                   onClick={() => onAnswerAuth?.("yes")}
                 >
                   {authSubmitting ? t("chat:sshAuth.submitting") : t("chat:sshAuth.continue")}
                 </Button>
-              </div>
+              </DialogFooter>
             )}
 
-            <p className="mt-2.5 text-xs leading-relaxed text-subtle">{t("chat:sshAuth.hint")}</p>
-          </>
+            <p className="text-[11px]/4 text-subtle">{t("chat:sshAuth.hint")}</p>
+          </div>
         ) : (
-          <>
-            <div className="flex items-center justify-between gap-2">
-              <DialogTitle className="text-[16px] font-semibold tracking-tight text-heading">
-                {t("chat:sshDialog.title")}
-              </DialogTitle>
-              <DialogClose
-                render={
-                  <Button
-                    variant="ghost-muted"
-                    size="icon-xs"
-                    aria-label={t("chat:sshDialog.close")}
-                  />
-                }
-              >
-                <X size={15} aria-hidden="true" />
-              </DialogClose>
-            </div>
+          <div className="flex flex-col gap-3">
+            <DialogHeader
+              title={t("chat:sshDialog.title")}
+              closeLabel={t("chat:sshDialog.close")}
+            />
 
-            <p className="mt-1.5 text-[13px] leading-snug text-subtle">
-              {t("chat:sshDialog.description")}
-            </p>
+            <p className="-mt-1 text-xs/4 text-subtle">{t("chat:sshDialog.description")}</p>
 
-            <form onSubmit={handleSubmitHost} className="mt-3.5 flex items-center gap-2">
+            <form onSubmit={handleSubmitHost} className="flex items-center gap-1.5">
               <div className="min-w-0 flex-1">
                 <Input
+                  variant="compact"
                   autoFocus
                   value={input}
                   onChange={(event) => {
@@ -249,74 +230,86 @@ export function SshConnectDialog({
                   aria-label={t("chat:sshDialog.inputPlaceholder")}
                 />
               </div>
-              <Button type="submit" variant="default" size="default" disabled={!input.trim()}>
+              <Button type="submit" variant="default" size="compact" disabled={!input.trim()}>
                 {t("chat:sshDialog.connect")}
               </Button>
             </form>
 
             {(error || snapshot?.error) && (
-              <p role="alert" className="mt-1.5 text-xs text-danger-text-600">
+              <p role="alert" className="-mt-1 text-xs text-danger-text-600">
                 {error ?? snapshot?.error}
               </p>
             )}
 
-            <div className="mt-3 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-subtle">
-              <span>{t("chat:sshDialog.sshConfigLabel")}</span>
-              <span
-                className="max-w-[200px] truncate font-medium text-heading"
-                title={snapshot?.configPath ?? configPath}
-              >
-                {formatConfigDisplay(snapshot, configPath)}
-              </span>
-              <Button variant="link" size="toolbar" onClick={onChooseConfigFile}>
-                {t("chat:sshDialog.chooseFile")}
-              </Button>
-              {isCustomConfig && (
-                <Button variant="link" size="toolbar" onClick={onResetConfigFile}>
-                  {t("chat:sshDialog.useDefault")}
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border/70 bg-surface-subtle/60 px-2.5 py-1.5 text-xs">
+              <div className="flex min-w-0 items-center gap-1.5">
+                <span className="shrink-0 text-subtle">{t("chat:sshDialog.sshConfigLabel")}</span>
+                <span
+                  className="truncate font-mono text-[11px] font-medium text-heading"
+                  title={snapshot?.configPath ?? configPath}
+                >
+                  {formatConfigDisplay(snapshot, configPath)}
+                </span>
+              </div>
+              <div className="flex shrink-0 items-center gap-1">
+                <Button variant="link" size="toolbar" onClick={onChooseConfigFile}>
+                  {t("chat:sshDialog.chooseFile")}
                 </Button>
-              )}
+                {isCustomConfig && (
+                  <Button variant="link" size="toolbar" onClick={onResetConfigFile}>
+                    {t("chat:sshDialog.useDefault")}
+                  </Button>
+                )}
+              </div>
             </div>
 
-            <div className="mt-4">
-              <p className="mb-1.5 text-xs font-medium text-subtle">
-                {t("chat:sshPicker.sshConfig")}
-              </p>
+            <div className="flex flex-col gap-1">
               {loading && !snapshot ? (
-                <p className="py-2 text-xs text-muted">{t("chat:sshPicker.scanning")}</p>
+                <p className="px-1 py-2 text-xs text-muted">{t("chat:sshPicker.scanning")}</p>
               ) : snapshot && !snapshot.sshAvailable ? (
-                <p className="py-2 text-xs text-muted">{t("chat:sshPicker.sshUnavailable")}</p>
+                <p className="px-1 py-2 text-xs text-muted">{t("chat:sshPicker.sshUnavailable")}</p>
               ) : hosts.length === 0 ? (
-                <p className="py-2 text-xs text-muted">{t("chat:sshDialog.noHosts")}</p>
+                <p className="px-1 py-2 text-xs text-muted">{t("chat:sshDialog.noHosts")}</p>
               ) : (
-                <ScrollArea>
-                  <ScrollAreaViewport className="h-auto max-h-[220px]" overscroll="auto">
-                    <div className="flex flex-col gap-0.5">
-                      {hosts.map((host) => {
-                        const active = isSelectedHost(host);
-                        return (
-                          <Button
-                            key={host.id}
-                            variant="ghost"
-                            size="row-sm"
-                            selected={active}
-                            title={formatHostTooltip(host)}
-                            onClick={() => handlePickHost(host)}
-                          >
-                            <Terminal size={15} aria-hidden="true" />
-                            <span className="min-w-0 flex-1 truncate font-medium text-heading">
-                              {host.label}
-                            </span>
-                            {active && <Check size={15} aria-hidden="true" />}
-                          </Button>
-                        );
-                      })}
-                    </div>
+                <ScrollAreaRoot className="rounded-lg border border-border/60 bg-surface-subtle/35">
+                  <ScrollAreaViewport className="h-auto max-h-[210px]" overscroll="auto">
+                    <ScrollAreaContent gutter="overlay">
+                      <div className="flex flex-col gap-0.5 p-1">
+                        {hosts.map((host) => {
+                          const active = isSelectedHost(host);
+                          const endpoint = formatHostEndpoint(host);
+                          return (
+                            <Button
+                              key={host.id}
+                              variant="menu"
+                              size="menu-item"
+                              selected={active}
+                              title={formatHostTooltip(host)}
+                              onClick={() => handlePickHost(host)}
+                            >
+                              <Terminal aria-hidden="true" />
+                              <span className="min-w-0 flex-1 truncate font-medium">
+                                {host.label}
+                              </span>
+                              {endpoint !== host.label && (
+                                <span className="max-w-36 shrink-0 truncate font-mono text-[11px] opacity-55">
+                                  {endpoint}
+                                </span>
+                              )}
+                              <span className="flex w-3.5 shrink-0 items-center justify-center">
+                                {active && <Check aria-hidden="true" />}
+                              </span>
+                            </Button>
+                          );
+                        })}
+                      </div>
+                    </ScrollAreaContent>
                   </ScrollAreaViewport>
-                </ScrollArea>
+                  <ScrollAreaScrollbar />
+                </ScrollAreaRoot>
               )}
             </div>
-          </>
+          </div>
         )}
       </DialogContent>
     </Dialog>

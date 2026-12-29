@@ -4,7 +4,7 @@ import { useTranslation } from "react-i18next";
 import { t } from "@/i18n";
 import { useEffect, useState } from "react";
 import { Check, ChevronRight, GitBranch, Plus, Settings, Split } from "lucide-react";
-import { Popover, PopoverTrigger, PopoverContent } from "@/components/ui/popover";
+import { Popover, PopoverContent, PopoverSeparator, PopoverTrigger } from "@/components/ui/popover";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 import { Input } from "@/components/ui/input";
@@ -311,7 +311,7 @@ export function WorktreePicker({
                       )}
                     </CommandList>
                   </Command>
-                  <div className="mx-1.5 my-1 h-px shrink-0 bg-contrast/10" />
+                  <PopoverSeparator />
                   <Button variant="menu" size="menu-item" onClick={newBranch} disabled={!ready}>
                     <Plus size={16} aria-hidden="true" />
                     {t("chat:worktreePicker.createAndCheckOutANewBranch")}
