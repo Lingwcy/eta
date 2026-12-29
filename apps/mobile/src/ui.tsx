@@ -108,38 +108,75 @@ export function Button({
   );
 }
 
+/** Tactile iOS-style binary switch aligned with Desktop's compact monochrome Switch. */
+export function ToggleSwitch({
+  checked,
+  label,
+  disabled = false,
+  onChange,
+}: {
+  checked: boolean;
+  label: string;
+  disabled?: boolean;
+  onChange: (checked: boolean) => void;
+}) {
+  return (
+    <Pressable
+      accessibilityRole="switch"
+      accessibilityState={{ checked, disabled }}
+      accessibilityLabel={label}
+      disabled={disabled}
+      hitSlop={6}
+      onPress={() => onChange(!checked)}
+      style={({ pressed }) => [
+        styles.switchTrack,
+        checked && styles.switchTrackChecked,
+        pressed && !disabled && styles.buttonPressed,
+        disabled && styles.dim,
+      ]}
+    >
+      <View style={[styles.switchThumb, checked && styles.switchThumbChecked]} />
+    </Pressable>
+  );
+}
+
 /** Balanced Apple-style navigation header with centered title and 44px-target close/back control. */
 export function ScreenHeader({
   title,
   onClose,
   closeLabel,
   disabled = false,
+  left,
   right,
 }: {
   title: string;
-  onClose: () => void;
-  closeLabel: string;
+  onClose?: () => void;
+  closeLabel?: string;
   disabled?: boolean;
+  left?: ReactNode;
   right?: ReactNode;
 }) {
   return (
     <View style={styles.screenHeader}>
       <View style={styles.screenHeaderSide}>
-        <SpringPressable
-          scaleTo={0.92}
-          accessibilityRole="button"
-          accessibilityLabel={closeLabel}
-          disabled={disabled}
-          hitSlop={8}
-          onPress={onClose}
-          style={({ pressed }) => [
-            styles.screenHeaderBtn,
-            pressed && !disabled && styles.pressedSoft,
-            disabled && styles.dim,
-          ]}
-        >
-          <X size={16} strokeWidth={2} color={colors.ink} />
-        </SpringPressable>
+        {left ??
+          (onClose ? (
+            <SpringPressable
+              scaleTo={0.92}
+              accessibilityRole="button"
+              accessibilityLabel={closeLabel}
+              disabled={disabled}
+              hitSlop={8}
+              onPress={onClose}
+              style={({ pressed }) => [
+                styles.screenHeaderBtn,
+                pressed && !disabled && styles.pressedSoft,
+                disabled && styles.dim,
+              ]}
+            >
+              <X size={16} strokeWidth={2} color={colors.ink} />
+            </SpringPressable>
+          ) : null)}
       </View>
       <Text numberOfLines={1} style={styles.screenHeaderTitle}>
         {title}
@@ -426,16 +463,40 @@ const styles = StyleSheet.create({
     borderColor: colors.border,
     overflow: "hidden",
   },
+  switchTrack: {
+    width: 40,
+    height: 24,
+    borderRadius: 12,
+    padding: 2,
+    backgroundColor: colors.dimmed,
+    justifyContent: "center",
+    alignItems: "flex-start",
+  },
+  switchTrackChecked: {
+    backgroundColor: colors.ink,
+    alignItems: "flex-end",
+  },
+  switchThumb: {
+    width: 20,
+    height: 20,
+    borderRadius: 10,
+    backgroundColor: colors.ink,
+  },
+  switchThumbChecked: {
+    backgroundColor: colors.background,
+  },
   screenHeader: {
     height: 52,
     flexDirection: "row",
     alignItems: "center",
     paddingHorizontal: 16,
+    gap: 8,
     borderBottomWidth: StyleSheet.hairlineWidth,
     borderBottomColor: colors.borderHairline,
   },
   screenHeaderSide: {
-    width: 44,
+    flex: 1,
+    minWidth: 44,
     alignItems: "flex-start",
     justifyContent: "center",
   },
@@ -453,7 +514,7 @@ const styles = StyleSheet.create({
     borderColor: colors.border,
   },
   screenHeaderTitle: {
-    flex: 1,
+    flexShrink: 1,
     textAlign: "center",
     fontSize: 16,
     fontWeight: "600",
