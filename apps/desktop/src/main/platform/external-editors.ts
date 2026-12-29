@@ -1,8 +1,8 @@
 import { execFile, spawn } from "node:child_process";
 import { constants } from "node:fs";
-import { access } from "node:fs/promises";
+import { access, stat } from "node:fs/promises";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { posix, win32 } from "node:path";
 import { promisify } from "node:util";
 import { LocalizedError } from "../../shared/i18n/messages.ts";
 import type { FileEditorOption } from "../../shared/workspace-files.ts";
@@ -105,8 +105,53 @@ export interface EditorLaunchOptions extends EditorDetectionOptions {
   readonly spawnDetached?: (command: string, args: readonly string[]) => Promise<void>;
 }
 
+export interface WindowsCmdLaunch {
+  readonly command: string;
+  readonly args: readonly string[];
+  readonly windowsVerbatimArguments: true;
+}
+
+const CMD_FORBIDDEN_CHARS = /[\0\r\n"]/;
+const CMD_META_CHARS = /([()%!^"<>&|])/g;
+const CMD_COMMAND_META_CHARS = /([()%!^"<>&| \t])/g;
+
+/**
+ * Builds a `cmd.exe /d /s /c` invocation for `.cmd`/`.bat` editor launchers on Windows.
+ * Node.js >= 20.12.2 / Electron 32+ rejects direct `spawn()` of `.cmd`/`.bat` with `EINVAL`.
+ */
+export function buildWindowsCmdLaunch(
+  command: string,
+  args: readonly string[],
+  env: NodeJS.ProcessEnv = process.env,
+): WindowsCmdLaunch {
+  if (CMD_FORBIDDEN_CHARS.test(command)) {
+    throw new LocalizedError("errors:handlers.editorUnavailable");
+  }
+  for (const arg of args) {
+    if (CMD_FORBIDDEN_CHARS.test(arg)) {
+      throw new LocalizedError("errors:handlers.editorUnavailable");
+    }
+  }
+  const escapedCommand = command.replace(CMD_COMMAND_META_CHARS, "^$1");
+  const escapedArgs = args.map((arg) => `^"${arg.replace(CMD_META_CHARS, "^$1")}^"`);
+  const commandLine =
+    escapedArgs.length > 0 ? `"${escapedCommand} ${escapedArgs.join(" ")}"` : `"${escapedCommand}"`;
+  const comspec = env.ComSpec || env.COMSPEC || "cmd.exe";
+  return {
+    command: comspec,
+    args: ["/d", "/s", "/c", commandLine],
+    windowsVerbatimArguments: true,
+  };
+}
+
 async function defaultExists(targetPath: string, kind: "app" | "cli", platform: NodeJS.Platform) {
   try {
+    const info = await stat(targetPath);
+    if (kind === "cli") {
+      if (!info.isFile()) return false;
+    } else if (!info.isDirectory()) {
+      return false;
+    }
     const mode = kind === "cli" && platform !== "win32" ? constants.X_OK : constants.F_OK;
     await access(targetPath, mode);
     return true;
@@ -115,12 +160,22 @@ async function defaultExists(targetPath: string, kind: "app" | "cli", platform: 
   }
 }
 
-async function defaultSpawnDetached(command: string, args: readonly string[]) {
+async function defaultSpawnDetached(
+  command: string,
+  args: readonly string[],
+  platform: NodeJS.Platform = process.platform,
+  env: NodeJS.ProcessEnv = process.env,
+) {
+  const launch =
+    platform === "win32" && /\.(cmd|bat)$/i.test(command)
+      ? buildWindowsCmdLaunch(command, args, env)
+      : { command, args: [...args], windowsVerbatimArguments: false };
   await new Promise<void>((resolve, reject) => {
-    const child = spawn(command, args, {
+    const child = spawn(launch.command, launch.args, {
       detached: true,
       stdio: "ignore",
       windowsHide: true,
+      ...(launch.windowsVerbatimArguments ? { windowsVerbatimArguments: true } : {}),
     });
     child.once("error", reject);
     child.once("spawn", () => {
@@ -148,12 +203,23 @@ function cliCandidates(editor: EditorDefinition, options: Required<EditorDetecti
   }
   const pathValue = options.env.PATH ?? "";
   const separator = options.platform === "win32" ? ";" : ":";
+  const pathModule = options.platform === "win32" ? win32 : posix;
   const pathDirs = pathValue.split(separator).filter(Boolean);
   for (const command of editor.pathCommands) {
     for (const dir of pathDirs) {
-      candidates.push(join(dir, command));
-      if (options.platform === "win32" && !/\.(exe|cmd|bat)$/i.test(command)) {
-        candidates.push(join(dir, `${command}.cmd`), join(dir, `${command}.exe`));
+      if (options.platform === "win32") {
+        if (/\.(exe|cmd|bat)$/i.test(command)) {
+          candidates.push(pathModule.join(dir, command));
+        } else {
+          // Windows CreateProcess cannot execute extensionless POSIX shell scripts (e.g. VS Code's bin/code).
+          candidates.push(
+            pathModule.join(dir, `${command}.exe`),
+            pathModule.join(dir, `${command}.cmd`),
+            pathModule.join(dir, `${command}.bat`),
+          );
+        }
+      } else {
+        candidates.push(pathModule.join(dir, command));
       }
     }
   }
@@ -224,8 +290,12 @@ export async function openFileWithEditor(
   const resolved = resolveOptions(options);
   const cli = await firstExisting(cliCandidates(editor, resolved), "cli", resolved.exists);
   if (cli) {
-    const launch = options?.spawnDetached ?? defaultSpawnDetached;
-    await launch(cli, buildEditorArgs(editor, file, line, column));
+    const args = buildEditorArgs(editor, file, line, column);
+    if (options?.spawnDetached) {
+      await options.spawnDetached(cli, args);
+    } else {
+      await defaultSpawnDetached(cli, args, resolved.platform, resolved.env);
+    }
     return;
   }
   if (resolved.platform === "darwin") {

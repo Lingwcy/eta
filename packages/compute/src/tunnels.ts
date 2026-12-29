@@ -133,7 +133,11 @@ export class TunnelManager {
       logs,
     };
 
+    const managed: ManagedTunnel = { info, process: proc };
+    const isActiveEntry = () => this.tunnels.get(id) === managed && info.status !== "stopped";
+
     const appendLog = (chunk: string) => {
+      if (!isActiveEntry()) return;
       const lines = chunk
         .split(/\r?\n/)
         .map((line) => line.trim())
@@ -146,10 +150,9 @@ export class TunnelManager {
       this.onChange();
     };
 
-    const managed: ManagedTunnel = { info, process: proc };
     // If ssh stays alive past the initial handshake window without exiting, mark active.
     managed.readyTimer = setTimeout(() => {
-      if (this.tunnels.get(id)?.info.status === "starting") {
+      if (this.tunnels.get(id) === managed && info.status === "starting") {
         info.status = "active";
         this.onChange();
       }
@@ -160,6 +163,7 @@ export class TunnelManager {
     proc.onStderr(appendLog);
     proc.onError((error) => {
       clearTimeout(managed.readyTimer);
+      if (!isActiveEntry()) return;
       info.status = "error";
       info.lastError = error.message;
       appendLog(error.message);
@@ -167,7 +171,7 @@ export class TunnelManager {
     });
     proc.onExit((code, signal) => {
       clearTimeout(managed.readyTimer);
-      if (info.status === "stopped") return;
+      if (!isActiveEntry()) return;
       if (code === 0 || signal === "SIGTERM") {
         info.status = "stopped";
       } else {

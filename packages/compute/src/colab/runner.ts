@@ -1,5 +1,5 @@
 import { spawn, type ChildProcess } from "node:child_process";
-import { accessSync, constants } from "node:fs";
+import { accessSync, constants, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 
@@ -33,17 +33,26 @@ export interface SpawnedTunnelProcess {
 export type TunnelSpawner = (command: string, args: readonly string[]) => SpawnedTunnelProcess;
 
 const DEFAULT_TIMEOUT_MS = 30_000;
+export const MAX_COMMAND_STDOUT_BYTES = 4 * 1024 * 1024;
+export const MAX_COMMAND_STDERR_BYTES = 512 * 1024;
 
-export function resolveColabBinary(explicitPath?: string): string {
+function appendBounded(current: string, chunk: string, maxChars: number): string {
+  if (current.length >= maxChars) return current;
+  const remaining = maxChars - current.length;
+  return chunk.length <= remaining ? current + chunk : current + chunk.slice(0, remaining);
+}
+
+export function resolveColabBinary(explicitPath?: string, candidates?: readonly string[]): string {
   if (explicitPath) return explicitPath;
-  const candidates = [
+  const searchPaths = candidates ?? [
     join(homedir(), ".local", "bin", "colab"),
     "/opt/homebrew/bin/colab",
     "/usr/local/bin/colab",
   ];
-  for (const candidate of candidates) {
+  for (const candidate of searchPaths) {
     try {
-      accessSync(candidate, constants.X_OK);
+      if (!statSync(candidate).isFile()) continue;
+      accessSync(candidate, process.platform === "win32" ? constants.F_OK : constants.X_OK);
       return candidate;
     } catch {
       // Keep searching.
@@ -54,6 +63,11 @@ export function resolveColabBinary(explicitPath?: string): string {
 
 export const nodeCommandRunner: CommandRunner = (command, args, options = {}) =>
   new Promise((resolve, reject) => {
+    if (options.signal?.aborted) {
+      reject(new Error(`Command aborted: ${command}`));
+      return;
+    }
+
     const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
     const child = spawn(command, [...args], {
       env: { ...process.env, ...options.env, NO_COLOR: "1", TERM: "dumb" },
@@ -63,17 +77,37 @@ export const nodeCommandRunner: CommandRunner = (command, args, options = {}) =>
     let stdout = "";
     let stderr = "";
     let settled = false;
+    let forceKillTimer: ReturnType<typeof setTimeout> | undefined;
 
     const cleanup = () => {
       clearTimeout(timer);
       options.signal?.removeEventListener("abort", onAbort);
     };
 
+    const clearForceKill = () => {
+      if (forceKillTimer) {
+        clearTimeout(forceKillTimer);
+        forceKillTimer = undefined;
+      }
+    };
+
     const fail = (error: Error) => {
       if (settled) return;
       settled = true;
       cleanup();
-      child.kill("SIGTERM");
+      if (child.exitCode === null && !child.killed) {
+        child.kill("SIGTERM");
+        forceKillTimer = setTimeout(() => {
+          if (child.exitCode === null) {
+            try {
+              child.kill("SIGKILL");
+            } catch {
+              // Child already exited.
+            }
+          }
+        }, 2000);
+        forceKillTimer.unref?.();
+      }
       reject(error);
     };
 
@@ -84,12 +118,24 @@ export const nodeCommandRunner: CommandRunner = (command, args, options = {}) =>
     const timer = setTimeout(() => {
       fail(new Error(`Command timed out after ${timeoutMs}ms: ${command}`));
     }, timeoutMs);
+    timer.unref?.();
+
+    child.on("error", (error) => {
+      clearForceKill();
+      if (settled) return;
+      settled = true;
+      cleanup();
+      reject(error);
+    });
+    child.on("close", (code) => {
+      clearForceKill();
+      if (settled) return;
+      settled = true;
+      cleanup();
+      resolve({ exitCode: code ?? 1, stdout, stderr });
+    });
 
     if (options.signal) {
-      if (options.signal.aborted) {
-        onAbort();
-        return;
-      }
       options.signal.addEventListener("abort", onAbort, { once: true });
     }
 
@@ -103,22 +149,10 @@ export const nodeCommandRunner: CommandRunner = (command, args, options = {}) =>
     child.stdout?.setEncoding("utf8");
     child.stderr?.setEncoding("utf8");
     child.stdout?.on("data", (chunk: string) => {
-      stdout += chunk;
+      stdout = appendBounded(stdout, chunk, MAX_COMMAND_STDOUT_BYTES);
     });
     child.stderr?.on("data", (chunk: string) => {
-      stderr += chunk;
-    });
-    child.on("error", (error) => {
-      if (settled) return;
-      settled = true;
-      cleanup();
-      reject(error);
-    });
-    child.on("close", (code) => {
-      if (settled) return;
-      settled = true;
-      cleanup();
-      resolve({ exitCode: code ?? 1, stdout, stderr });
+      stderr = appendBounded(stderr, chunk, MAX_COMMAND_STDERR_BYTES);
     });
   });
 
@@ -127,11 +161,33 @@ export const nodeTunnelSpawner: TunnelSpawner = (command, args) => {
     env: { ...process.env, NO_COLOR: "1", TERM: "dumb" },
     stdio: ["ignore", "pipe", "pipe"],
   });
+  let forceKillTimer: ReturnType<typeof setTimeout> | undefined;
+  const clearForceKill = () => {
+    if (forceKillTimer) {
+      clearTimeout(forceKillTimer);
+      forceKillTimer = undefined;
+    }
+  };
+  child.once("close", clearForceKill);
+  child.once("error", clearForceKill);
   child.stdout?.setEncoding("utf8");
   child.stderr?.setEncoding("utf8");
   return {
     kill: () => {
-      if (!child.killed) child.kill("SIGTERM");
+      if (child.exitCode !== null || child.killed) return;
+      child.kill("SIGTERM");
+      if (!forceKillTimer) {
+        forceKillTimer = setTimeout(() => {
+          if (child.exitCode === null) {
+            try {
+              child.kill("SIGKILL");
+            } catch {
+              // Child already exited.
+            }
+          }
+        }, 2000);
+        forceKillTimer.unref?.();
+      }
     },
     onStdout: (listener) => {
       child.stdout?.on("data", (chunk: string) => listener(chunk));
