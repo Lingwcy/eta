@@ -108,6 +108,47 @@ export function Button({
   );
 }
 
+/** Balanced Apple-style navigation header with centered title and 44px-target close/back control. */
+export function ScreenHeader({
+  title,
+  onClose,
+  closeLabel,
+  disabled = false,
+  right,
+}: {
+  title: string;
+  onClose: () => void;
+  closeLabel: string;
+  disabled?: boolean;
+  right?: ReactNode;
+}) {
+  return (
+    <View style={styles.screenHeader}>
+      <View style={styles.screenHeaderSide}>
+        <SpringPressable
+          scaleTo={0.92}
+          accessibilityRole="button"
+          accessibilityLabel={closeLabel}
+          disabled={disabled}
+          hitSlop={8}
+          onPress={onClose}
+          style={({ pressed }) => [
+            styles.screenHeaderBtn,
+            pressed && !disabled && styles.pressedSoft,
+            disabled && styles.dim,
+          ]}
+        >
+          <X size={16} strokeWidth={2} color={colors.ink} />
+        </SpringPressable>
+      </View>
+      <Text numberOfLines={1} style={styles.screenHeaderTitle}>
+        {title}
+      </Text>
+      <View style={[styles.screenHeaderSide, styles.screenHeaderRight]}>{right}</View>
+    </View>
+  );
+}
+
 /** Apple-style inset-grouped list container with automatic hairline separators between rows. */
 export function ListGroup({
   children,
@@ -384,6 +425,40 @@ const styles = StyleSheet.create({
     borderWidth: StyleSheet.hairlineWidth,
     borderColor: colors.border,
     overflow: "hidden",
+  },
+  screenHeader: {
+    height: 52,
+    flexDirection: "row",
+    alignItems: "center",
+    paddingHorizontal: 16,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: colors.borderHairline,
+  },
+  screenHeaderSide: {
+    width: 44,
+    alignItems: "flex-start",
+    justifyContent: "center",
+  },
+  screenHeaderRight: {
+    alignItems: "flex-end",
+  },
+  screenHeaderBtn: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: colors.surfaceGrouped,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.border,
+  },
+  screenHeaderTitle: {
+    flex: 1,
+    textAlign: "center",
+    fontSize: 16,
+    fontWeight: "600",
+    color: colors.ink,
+    letterSpacing: -0.25,
   },
   listDivider: {
     height: StyleSheet.hairlineWidth,

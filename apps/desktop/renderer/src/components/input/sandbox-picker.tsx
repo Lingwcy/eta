@@ -1,11 +1,10 @@
 import { useTranslation } from "react-i18next";
 import { t } from "@/i18n";
 import { useState } from "react";
-import { Button as BaseButton } from "@base-ui/react/button";
 import { Check, Eye, ShieldCheck, ShieldAlert } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
-import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { Popover, PopoverContent, PopoverSeparator, PopoverTrigger } from "@/components/ui/popover";
 import { sandboxModes } from "@eta/core/shared/sandbox";
 import type { SandboxMode } from "@eta/core/shared/sandbox";
 
@@ -73,7 +72,7 @@ export function SandboxPicker({
             "truncate",
             responsive
               ? "hidden max-w-28 @min-[640px]/composer:inline"
-              : "max-w-14 min-[701px]:max-w-none",
+              : "max-w-28 min-[701px]:max-w-none",
           )}
         >
           {label}
@@ -81,51 +80,51 @@ export function SandboxPicker({
       </PopoverTrigger>
       <PopoverContent
         variant="menu"
-        size="wide"
+        size="medium"
         side={side}
+        align={side === "bottom" ? "end" : "start"}
+        sideOffset={4}
         aria-label={t("chat:sandboxPicker.sandboxPolicy2")}
       >
-        <p className="px-2 py-1.5 text-[11px] text-subtle">
-          {t("chat:sandboxPicker.whatCanTheAgentAccess")}
-        </p>
         {disabled && (
-          <p role="status" className="px-2 pb-1.5 text-[11px] leading-4 text-subtle">
-            {disabledReason ?? t("chat:sandboxPicker.thePolicyCannotBeChangedRightNow")}
-          </p>
+          <>
+            <p role="status" className="px-2 py-1 text-[11px]/4 text-subtle">
+              {disabledReason ?? t("chat:sandboxPicker.thePolicyCannotBeChangedRightNow")}
+            </p>
+            <PopoverSeparator />
+          </>
         )}
-        <div className="mx-1.5 mb-1 h-px shrink-0 bg-contrast/10" />
         {sandboxModes.map((value) => {
           const ItemIcon = options()[value].icon;
           const allowed = allowedModes.includes(value);
           return (
-            <BaseButton
+            <Button
               key={value}
+              variant={value === "danger-full-access" ? "menu-caution" : "menu"}
+              size="menu-option"
               disabled={disabled || !allowed}
               aria-pressed={mode === value}
               onClick={() => {
                 onChange?.(value);
                 setOpen(false);
               }}
-              className={`group flex w-full cursor-default items-center gap-1.5 rounded-[5px] px-2 py-1.5 text-left outline-none select-none enabled:hover:bg-menu-selected enabled:hover:text-white enabled:focus-visible:bg-menu-selected enabled:focus-visible:text-white disabled:opacity-35 ${value === "danger-full-access" ? "text-caution-text-600" : "text-heading"}`}
             >
-              <ItemIcon size={14} strokeWidth={1.7} className="shrink-0" aria-hidden="true" />
+              <ItemIcon aria-hidden="true" />
               <span className="min-w-0 flex-1">
-                <span className="block text-xs leading-4">
+                <span className="block truncate leading-4">
                   {t(`chat:sandbox.${value}`)}
                   {value === defaultMode ? t("chat:sandboxPicker.default") : ""}
                 </span>
-                <span className="mt-0.5 block text-[11px] leading-4 opacity-65 group-hover:opacity-90 group-focus-visible:opacity-90">
+                <span className="mt-0.5 block text-[11px]/3.5 opacity-65">
                   {allowed
                     ? options()[value].description
                     : t("chat:sandboxPicker.thisEnvironmentDoesNotOfferThisPolicy")}
                 </span>
               </span>
               <span className="flex w-3.5 shrink-0 items-center justify-center">
-                {allowed && mode === value && (
-                  <Check size={14} strokeWidth={1.7} aria-hidden="true" />
-                )}
+                {allowed && mode === value && <Check aria-hidden="true" />}
               </span>
-            </BaseButton>
+            </Button>
           );
         })}
       </PopoverContent>

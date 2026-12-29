@@ -10,6 +10,7 @@ const popoverWidthStyles = {
   auto: "w-max max-w-[calc(100vw-32px)]",
   compact: "w-44",
   default: "w-[300px]",
+  medium: "w-64",
   wide: "w-80",
 } as const;
 
@@ -17,6 +18,7 @@ const menuPopoverWidthStyles = {
   auto: "min-w-40 w-max max-w-[calc(100vw-32px)]",
   compact: "w-44",
   default: "w-56",
+  medium: "w-64",
   wide: "w-80",
 } as const;
 

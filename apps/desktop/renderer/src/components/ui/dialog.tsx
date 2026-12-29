@@ -1,11 +1,65 @@
 import { Dialog as BaseDialog } from "@base-ui/react/dialog";
-import type { ComponentProps } from "react";
+import { X } from "lucide-react";
+import type { ComponentProps, ReactNode } from "react";
 import { cn } from "@/lib/utils";
+import { Button } from "./button";
 
 export const Dialog = BaseDialog.Root;
 export const DialogTrigger = BaseDialog.Trigger;
 export const DialogClose = BaseDialog.Close;
 export const DialogTitle = BaseDialog.Title;
+
+export function DialogHeader({
+  title,
+  closeLabel,
+  disabled,
+  onClose,
+}: {
+  title: ReactNode;
+  closeLabel: string;
+  disabled?: boolean;
+  onClose?: () => void;
+}) {
+  return (
+    <div className="flex items-center justify-between gap-2">
+      <BaseDialog.Title className="min-w-0 truncate text-sm font-semibold text-heading">
+        {title}
+      </BaseDialog.Title>
+      {onClose ? (
+        <Button
+          variant="ghost-muted"
+          size="icon-xs"
+          aria-label={closeLabel}
+          disabled={disabled}
+          onClick={onClose}
+        >
+          <X size={15} aria-hidden="true" />
+        </Button>
+      ) : (
+        <BaseDialog.Close
+          render={
+            <Button
+              variant="ghost-muted"
+              size="icon-xs"
+              aria-label={closeLabel}
+              disabled={disabled}
+            />
+          }
+        >
+          <X size={15} aria-hidden="true" />
+        </BaseDialog.Close>
+      )}
+    </div>
+  );
+}
+
+export function DialogFooter({ children }: { children: ReactNode }) {
+  return (
+    <div className="flex items-center justify-end gap-1.5 border-t border-border-soft pt-3">
+      {children}
+    </div>
+  );
+}
 
 export function DialogContent({
   className,

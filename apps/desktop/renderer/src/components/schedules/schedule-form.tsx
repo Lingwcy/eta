@@ -14,8 +14,8 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Select } from "@/components/ui/select";
 import { Button } from "@/components/ui/button";
-import { X, ChevronDown, ChevronUp, Monitor, Cloud } from "lucide-react";
-import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
+import { ChevronDown, ChevronUp, Monitor, Cloud } from "lucide-react";
+import { Dialog, DialogContent, DialogFooter, DialogHeader } from "@/components/ui/dialog";
 import { SandboxPicker } from "@/components/input/sandbox-picker";
 import { sandboxModes, type SandboxMode } from "@eta/core/shared/sandbox";
 import { ModelPicker } from "@/components/input/model-picker";
@@ -271,22 +271,16 @@ export function ScheduleForm({
           }}
           className="flex min-h-0 flex-col gap-3 overflow-y-auto text-xs"
         >
-          <div className="flex items-center justify-between gap-2">
-            <DialogTitle className="text-sm font-semibold text-heading">
-              {schedule
+          <DialogHeader
+            title={
+              schedule
                 ? t("schedules:scheduleForm.editScheduledTask")
-                : t("schedules:scheduleForm.setUpScheduledTask")}
-            </DialogTitle>
-            <Button
-              variant="ghost-muted"
-              size="icon-xs"
-              aria-label={t("schedules:scheduleForm.closeScheduledTask")}
-              disabled={busy}
-              onClick={onCancel}
-            >
-              <X size={15} />
-            </Button>
-          </div>
+                : t("schedules:scheduleForm.setUpScheduledTask")
+            }
+            closeLabel={t("schedules:scheduleForm.closeScheduledTask")}
+            disabled={busy}
+            onClose={onCancel}
+          />
           <label className="flex flex-col gap-1.5">
             <span className="text-xs font-medium text-subtle">
               {t("schedules:scheduleForm.taskTitle")}
@@ -478,7 +472,7 @@ export function ScheduleForm({
             </p>
           )}
           {(error || controller.error) && <Alert>{renderMessage(error ?? controller.error)}</Alert>}
-          <div className="flex justify-end gap-1.5 border-t border-border-soft pt-3">
+          <DialogFooter>
             <Button
               variant="ghost-muted"
               size="compact"
@@ -499,7 +493,7 @@ export function ScheduleForm({
                   ? t("schedules:scheduleForm.save")
                   : t("schedules:scheduleForm.create")}
             </Button>
-          </div>
+          </DialogFooter>
         </form>
       </DialogContent>
     </Dialog>
