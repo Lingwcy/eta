@@ -1,8 +1,69 @@
+import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { t } from "@/i18n";
-import { Bot, ChevronRight, ShieldQuestion } from "lucide-react";
+import { Bot, Check, ChevronRight, Copy, ShieldQuestion } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
 import type { SandboxApproval, SandboxReviewSkip } from "@eta/core/shared/sandbox";
+
+function CommandCopyButton({ command }: { command: string }) {
+  const [copied, setCopied] = useState(false);
+  const [statusMessage, setStatusMessage] = useState("");
+  const timerRef = useRef<number | undefined>(undefined);
+
+  useEffect(
+    () => () => {
+      if (timerRef.current !== undefined) window.clearTimeout(timerRef.current);
+    },
+    [],
+  );
+
+  const handleCopy = () => {
+    void navigator.clipboard
+      ?.writeText(command)
+      .then(() => {
+        if (timerRef.current !== undefined) window.clearTimeout(timerRef.current);
+        setCopied(true);
+        setStatusMessage(t("chat:codeBlock.copied"));
+        timerRef.current = window.setTimeout(() => {
+          setCopied(false);
+          setStatusMessage("");
+          timerRef.current = undefined;
+        }, 1500);
+      })
+      .catch(() => {
+        setCopied(false);
+      });
+  };
+
+  return (
+    <span
+      className={cn(
+        "absolute top-1 right-1 transition-opacity duration-150",
+        copied
+          ? "opacity-100"
+          : "opacity-0 group-hover/cmd:opacity-100 group-focus-within/cmd:opacity-100 [@media(hover:none)]:opacity-100",
+      )}
+    >
+      <Button
+        variant="ghost-muted"
+        size="icon-tiny"
+        aria-label={t(copied ? "chat:codeBlock.copied" : "chat:codeBlock.copy")}
+        title={t(copied ? "chat:codeBlock.copied" : "chat:codeBlock.copy")}
+        onClick={handleCopy}
+      >
+        {copied ? (
+          <Check size={12} strokeWidth={2} aria-hidden="true" />
+        ) : (
+          <Copy size={12} strokeWidth={1.85} aria-hidden="true" />
+        )}
+      </Button>
+      <span className="sr-only" role="status">
+        {statusMessage}
+      </span>
+    </span>
+  );
+}
 
 type Reuse = "call" | "run";
 
@@ -76,7 +137,7 @@ function Scope({ request }: { request: SandboxApproval }) {
           {request.review.toolCalls.map((call) => call.summary).join("、")}
         </p>
       ) : null}
-      <pre className="max-h-36 overflow-auto whitespace-pre-wrap break-all rounded-md border border-contrast/8 bg-surface/80 p-2 font-mono text-[11px]/4 text-heading">
+      <pre className="max-h-36 overflow-auto whitespace-pre-wrap break-all rounded-md bg-surface/80 p-2 font-mono text-[11px]/4 text-heading">
         {JSON.stringify(request.args, null, 2)}
       </pre>
     </div>
@@ -110,7 +171,7 @@ export function ApprovalNotice({
               className="px-1.5 py-2 not-first:border-t not-first:border-contrast/10"
             >
               <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5 px-1.5">
-                <span className="grid size-5 shrink-0 place-items-center rounded-md border border-warning-border-200/80 bg-warning-tint-50 text-warning-text-600">
+                <span className="grid size-5 shrink-0 place-items-center rounded-md bg-warning-tint-50 text-warning-text-600">
                   <ShieldQuestion size={12.5} strokeWidth={1.85} aria-hidden="true" />
                 </span>
                 <div className="flex min-w-0 flex-1 items-center gap-1.5">
@@ -119,7 +180,7 @@ export function ApprovalNotice({
                     {request.gitMetadata ? t("chat:approvalNotice.gitWrites") : request.tool}
                   </span>
                   {request.networkAccess && (
-                    <span className="shrink-0 rounded-full border border-contrast/10 bg-surface px-1.5 py-px text-[10px]/3.5 font-medium text-subtle">
+                    <span className="shrink-0 rounded-full bg-contrast/[0.05] px-1.5 py-px text-[10px]/3.5 font-medium text-subtle">
                       {t("chat:approvalNotice.network")}
                     </span>
                   )}
@@ -136,7 +197,7 @@ export function ApprovalNotice({
                   </Button>
                   {request.reusable && (
                     <Button
-                      variant="outline"
+                      variant="secondary"
                       size="compact"
                       disabled={busy}
                       title={t("chat:approvalNotice.doNotAskAgainForTheSame")}
@@ -156,18 +217,21 @@ export function ApprovalNotice({
                 </div>
               </div>
               {typeof request.args.command === "string" && (
-                <pre
-                  title={request.args.command}
-                  className="mx-1.5 my-1.5 line-clamp-3 rounded-lg border border-contrast/8 bg-surface/80 px-2.5 py-1.5 font-mono text-xs/5 break-all whitespace-pre-wrap text-heading"
-                >
-                  {request.args.command}
-                </pre>
+                <div className="group/cmd relative mx-1.5 my-1.5">
+                  <pre
+                    title={request.args.command}
+                    className="line-clamp-3 rounded-lg bg-surface/90 py-1.5 pr-8 pl-2.5 font-mono text-xs/5 break-all whitespace-pre-wrap text-heading"
+                  >
+                    {request.args.command}
+                  </pre>
+                  <CommandCopyButton command={request.args.command} />
+                </div>
               )}
               {note && (
                 <p
                   className={
                     highRisk
-                      ? "mx-1.5 mt-1 rounded-lg border border-warning-border-200/80 bg-warning-tint-50/80 px-2 py-1 text-[11px]/4 break-all text-warning-text-900"
+                      ? "mx-1.5 mt-1 rounded-lg bg-warning-tint-50/90 px-2.5 py-1.5 text-[11px]/4 break-all text-warning-text-900"
                       : "mt-1 px-1.5 text-[11px]/4 break-all text-secondary"
                   }
                 >
