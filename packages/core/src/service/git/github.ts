@@ -30,7 +30,59 @@ const Row = Schema.Struct({
 });
 const decode = Schema.decodeUnknownSync(Schema.Array(Row));
 const FRESH_MS = 60_000;
+const MAX_RATE_LIMIT_WAIT_MS = 24 * 60 * 60 * 1000;
+const MAX_EPOCH_MS = 8.64e15;
 const identityChangedMessage = "GitHub 访问身份已变更，请重新刷新。";
+
+function clampRetryAt(candidate: number, now: number): number {
+  const maxAllowed = Math.min(now + MAX_RATE_LIMIT_WAIT_MS, MAX_EPOCH_MS);
+  return Math.min(candidate, maxAllowed);
+}
+
+/** Parse RFC 9110 Retry-After (seconds or HTTP-date) or x-ratelimit-reset with finite bounds. */
+export function parseGitHubRetryAt(
+  headers: Readonly<Record<string, string>>,
+  now = Date.now(),
+): number {
+  const retryAfter = headers["retry-after"]?.trim();
+  if (retryAfter) {
+    const seconds = Number(retryAfter);
+    if (Number.isFinite(seconds) && seconds >= 0) {
+      return clampRetryAt(now + seconds * 1000, now);
+    }
+    const parsedDate = Date.parse(retryAfter);
+    if (Number.isFinite(parsedDate) && parsedDate >= 0) {
+      return clampRetryAt(parsedDate, now);
+    }
+  }
+  const reset = headers["x-ratelimit-reset"]?.trim();
+  if (reset) {
+    const resetSeconds = Number(reset);
+    if (Number.isFinite(resetSeconds) && resetSeconds > 0) {
+      const resetMs = resetSeconds * 1000;
+      if (resetMs > now) return clampRetryAt(resetMs, now);
+    }
+  }
+  return now + FRESH_MS;
+}
+
+/** Parse the next page number from a GitHub Link header without crashing on relative or malformed URLs. */
+export function parseGitHubNextPage(
+  linkHeader: string | undefined,
+  currentPage: number,
+): number | undefined {
+  if (!linkHeader) return undefined;
+  const link = linkHeader.split(",").find((part) => /;\s*rel="next"(?:\s*;|\s*$)/.test(part));
+  const target = link?.match(/<([^>]+)>/)?.[1]?.trim();
+  if (!target) return undefined;
+  try {
+    const parsed = new URL(target, "https://api.github.com");
+    const candidate = Number(parsed.searchParams.get("page"));
+    return Number.isSafeInteger(candidate) && candidate > currentPage ? candidate : undefined;
+  } catch {
+    return undefined;
+  }
+}
 
 /** Repository selection and pagination stay on the host; network queries never hold a Git write lock. */
 export class GitHubRepositoryService extends Context.Service<
@@ -100,9 +152,7 @@ export class GitHubRepositoryService extends Context.Service<
                   (response.headers["x-ratelimit-remaining"] === "0" ||
                     response.headers["retry-after"]))
               ) {
-                const retryAt = response.headers["retry-after"]
-                  ? Date.now() + Number(response.headers["retry-after"]) * 1000
-                  : Number(response.headers["x-ratelimit-reset"]) * 1000 || Date.now() + 60_000;
+                const retryAt = parseGitHubRetryAt(response.headers);
                 const error = failure(
                   "rate-limit",
                   "GitHub 请求达到限额，请在重试时间后刷新。",
@@ -145,13 +195,7 @@ export class GitHubRepositoryService extends Context.Service<
                 ...(row.base ? { base: row.base.ref } : {}),
               });
             }
-            const link = response.headers.link?.split(",").find((part) => /rel="next"/.test(part));
-            const target = link?.match(/<([^>]+)>/)?.[1];
-            const candidate = target ? Number(new URL(target).searchParams.get("page")) : undefined;
-            next =
-              candidate && Number.isSafeInteger(candidate) && candidate > next
-                ? candidate
-                : undefined;
+            next = parseGitHubNextPage(response.headers.link, next);
           }
           // Discard results if this project changed identity while the HTTP request was running.
           if (!currentIdentity()) return failure("unauthenticated", identityChangedMessage);

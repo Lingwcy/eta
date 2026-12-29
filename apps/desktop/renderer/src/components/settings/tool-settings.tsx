@@ -21,6 +21,7 @@ import { describeError, localizedMessage, type Message } from "@/i18n/messages";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
+import { Switch } from "@/components/ui/switch";
 import { ToastNotice } from "@/components/ui/toast";
 import type { InputModel } from "@/components/input/types";
 import { WebSearchProviderIcon } from "@/components/task-list/web-search-provider-icon";
@@ -362,26 +363,22 @@ export function ToolSettings({
           return (
             <SettingsRow
               key={tool.id}
+              icon={<Icon size={15} aria-hidden="true" />}
               title={`${tool.name} · ${tool.id}`}
               description={tool.description}
             >
-              <Icon size={18} className="text-muted" aria-hidden="true" />
-              <Button
-                variant={enabled ? "secondary" : "outline"}
-                size="sm"
+              <Switch
+                checked={enabled}
                 disabled={busy}
                 aria-label={t("settings:toolSettings.toolLabel", { name: tool.name, id: tool.id })}
-                aria-pressed={enabled}
-                onClick={() =>
+                onCheckedChange={(checked) =>
                   onChange(
-                    enabled
-                      ? [...disabledTools, tool.id]
-                      : disabledTools.filter((item) => item !== tool.id),
+                    checked
+                      ? disabledTools.filter((item) => item !== tool.id)
+                      : [...disabledTools, tool.id],
                   )
                 }
-              >
-                {enabled ? t("settings:toolSettings.enabled") : t("settings:toolSettings.disabled")}
-              </Button>
+              />
             </SettingsRow>
           );
         })}

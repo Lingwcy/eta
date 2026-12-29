@@ -7,6 +7,7 @@ import { useUpdateState } from "@/agent/use-update-state";
 import { ToastNotice } from "@/components/ui/toast";
 import { Avatar } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
+import { Switch } from "@/components/ui/switch";
 import { SettingsRow, SettingsSection } from "./settings-section";
 
 function describe(state: UpdateState | undefined) {
@@ -87,17 +88,12 @@ export function AboutSettings({
             title={t("settings:aboutSettings.keepRunningAfterClosingTheWindow")}
             description={t("settings:aboutSettings.keepTheTrayIconAndScheduledTasks")}
           >
-            <Button
-              size="sm"
-              variant={backgroundOnClose ? "secondary" : "outline"}
+            <Switch
+              checked={backgroundOnClose}
               disabled={busy}
-              aria-pressed={backgroundOnClose}
-              onClick={() => onBackgroundChange(!backgroundOnClose)}
-            >
-              {backgroundOnClose
-                ? t("settings:aboutSettings.enabled")
-                : t("settings:aboutSettings.disabled")}
-            </Button>
+              aria-label={t("settings:aboutSettings.keepRunningAfterClosingTheWindow")}
+              onCheckedChange={onBackgroundChange}
+            />
           </SettingsRow>
         </SettingsSection>
       )}
@@ -141,15 +137,12 @@ export function AboutSettings({
           </SettingsRow>
         )}
         <SettingsRow title={t("settings:aboutSettings.checkForUpdatesAutomatically")}>
-          <Button
-            size="sm"
-            variant={autoCheck ? "secondary" : "outline"}
+          <Switch
+            checked={autoCheck}
             disabled={busy || unsupported}
-            aria-pressed={autoCheck}
-            onClick={() => onAutoCheckChange(!autoCheck)}
-          >
-            {autoCheck ? t("settings:aboutSettings.enabled") : t("settings:aboutSettings.disabled")}
-          </Button>
+            aria-label={t("settings:aboutSettings.checkForUpdatesAutomatically")}
+            onCheckedChange={onAutoCheckChange}
+          />
         </SettingsRow>
       </SettingsSection>
     </>
