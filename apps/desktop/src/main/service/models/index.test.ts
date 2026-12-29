@@ -15,11 +15,11 @@ import { DesktopSettingsService } from "../settings/index.ts";
 import { DesktopAuthentication } from "../../authentication/index.ts";
 import { ExternalHarnessRegistry, type HarnessAdapter, type HarnessRunRequest } from "@eta/harness";
 
-// Keep unrelated built-in providers offline, but exercise the real Magpie provider and catalog.
-vi.mock("@earendil-works/pi-ai/providers/all", async () => {
+// Core and Desktop can resolve different peer instances of Pi. Stub only the built-in catalog factory.
+vi.mock("@eta/core/service/models/builtin", async () => {
   const { createModels, fauxProvider } = await import("@earendil-works/pi-ai");
   return {
-    builtinModels: () => {
+    createBuiltinModels: () => {
       const models = createModels();
       models.setProvider(
         fauxProvider({ provider: "direct", models: [{ id: "existing" }] }).provider,
