@@ -65,6 +65,13 @@ createInterface({ input: process.stdin }).on("line", (line) => {
         process.exitCode = 7;
         return;
       }
+      if (scenario === "stay-alive") {
+        text("completed before teardown");
+        send({ id, result: { stopReason: "end_turn" } });
+        // Keep the event loop alive past stdin EOF until parent teardown sends SIGTERM.
+        setInterval(() => {}, 10_000);
+        return;
+      }
       if (scenario === "cancel") {
         text("ready");
         return;
