@@ -66,26 +66,43 @@ export function parsePiModelsList(stdout: string): HarnessModelSpec[] {
   return models;
 }
 
+const VALID_PI_THINKING_LEVELS = new Set<HarnessThinkingLevel>(PI_THINKING_LEVELS);
+
+function validatePiCliToken(value: string, label: string): string {
+  const trimmed = value.trim();
+  if (!trimmed || trimmed.startsWith("-") || /[\s\0\r\n]/.test(trimmed)) {
+    throw new Error(`Invalid Pi ${label}: ${JSON.stringify(value)}`);
+  }
+  return trimmed;
+}
+
 export function buildPiArgs(
   request: HarnessRunRequest,
   sessionId: string | undefined,
   extensionPaths: readonly string[] = [],
 ): string[] {
-  const args = ["--mode", "json", "-p", "--model", request.modelId];
+  const args = ["--mode", "json", "-p", "--model", validatePiCliToken(request.modelId, "model ID")];
   if (request.thinkingLevel) {
+    if (!VALID_PI_THINKING_LEVELS.has(request.thinkingLevel)) {
+      throw new Error(`Invalid Pi thinking level: ${JSON.stringify(request.thinkingLevel)}`);
+    }
     args.push("--thinking", request.thinkingLevel);
   }
   if (request.ephemeral) {
     args.push("--no-session", "--no-tools");
   } else {
     if (sessionId) {
-      args.push("--session-id", sessionId);
+      args.push("--session-id", validatePiCliToken(sessionId, "session ID"));
     }
     if (request.sandboxMode === "read-only") {
       args.push("--tools", "read");
     } else {
       for (const extPath of extensionPaths) {
-        if (extPath) args.push("-e", extPath);
+        if (!extPath) continue;
+        if (extPath.startsWith("-") || extPath.includes("\0")) {
+          throw new Error(`Invalid Pi extension path: ${JSON.stringify(extPath)}`);
+        }
+        args.push("-e", extPath);
       }
     }
   }
