@@ -292,7 +292,9 @@ export function createMobileUpdater(options: {
   let disposed = false;
   let versionResolved = false;
   let inFlightCheck: Promise<UpdateState> | undefined;
-  let activeDownload: { handle: DownloadHandle; cancelled: boolean; version: string } | undefined;
+  let activeDownload:
+    | { handle: DownloadHandle; cancelled: boolean; version: string; abort?: AbortController }
+    | undefined;
   let installing = false;
   let checkAbort: AbortController | undefined;
   let startupTimer: ReturnType<typeof setTimeout> | undefined;
@@ -428,9 +430,14 @@ export function createMobileUpdater(options: {
         ) {
           return;
         }
-        const total = reportedTotal > 0 ? reportedTotal : totalHint;
+        const safeBytes =
+          Number.isFinite(bytesWritten) && bytesWritten > 0 ? Math.floor(bytesWritten) : 0;
+        const safeReported =
+          Number.isFinite(reportedTotal) && reportedTotal > 0 ? Math.floor(reportedTotal) : 0;
+        const safeHint = Number.isFinite(totalHint) && totalHint > 0 ? Math.floor(totalHint) : 0;
+        const total = safeReported > 0 ? safeReported : safeHint;
         const percent =
-          total > 0 ? Math.max(0, Math.min(100, Math.floor((bytesWritten / total) * 100))) : 0;
+          total > 0 ? Math.max(0, Math.min(100, Math.floor((safeBytes / total) * 100))) : 0;
         const current = snapshot.state;
         if (
           current.status === "downloading" &&
@@ -445,13 +452,20 @@ export function createMobileUpdater(options: {
             status: "downloading",
             release,
             percent,
-            bytesWritten,
+            bytesWritten: safeBytes,
             totalBytes: total,
           },
         });
       });
 
-      downloadEntry = { handle, cancelled: false, version: release.version };
+      const checksumAbort =
+        typeof AbortController !== "undefined" ? new AbortController() : undefined;
+      downloadEntry = {
+        handle,
+        cancelled: false,
+        version: release.version,
+        abort: checksumAbort,
+      };
       activeDownload = downloadEntry;
 
       const { fileUri } = await handle.promise;
@@ -463,14 +477,30 @@ export function createMobileUpdater(options: {
       let expectedSha = release.sha256;
       if (!expectedSha && release.sha256Url) {
         try {
-          const text = await adapter.fetchText(release.sha256Url);
+          const text = await adapter.fetchText(release.sha256Url, checksumAbort?.signal);
           expectedSha = parseSha256Text(text, release.assetName);
-        } catch {
-          // Proceed if sidecar file cannot be fetched, unless release digest already failed.
+        } catch (error) {
+          await adapter.deleteFile(fileUri).catch(() => {});
+          if (disposed || downloadEntry.cancelled) return;
+          throw new Error("APK checksum verification failed", { cause: error });
+        }
+        if (disposed || downloadEntry.cancelled) {
+          await adapter.deleteFile(fileUri).catch(() => {});
+          return;
+        }
+        if (!expectedSha) {
+          await adapter.deleteFile(fileUri).catch(() => {});
+          throw new Error("APK checksum verification failed");
         }
       }
       if (expectedSha) {
-        const actualSha = (await adapter.sha256File(fileUri)).trim().toLowerCase();
+        let actualSha: string;
+        try {
+          actualSha = (await adapter.sha256File(fileUri)).trim().toLowerCase();
+        } catch (error) {
+          await adapter.deleteFile(fileUri).catch(() => {});
+          throw error;
+        }
         if (actualSha !== expectedSha.toLowerCase()) {
           await adapter.deleteFile(fileUri).catch(() => {});
           throw new Error("APK checksum mismatch");
@@ -520,6 +550,7 @@ export function createMobileUpdater(options: {
     activeDownload.cancelled = true;
     const target = activeDownload;
     activeDownload = undefined;
+    target.abort?.abort();
     try {
       target.handle.cancel();
     } catch {
@@ -648,6 +679,7 @@ export function createMobileUpdater(options: {
       startupTimer = undefined;
     }
     checkAbort?.abort();
+    activeDownload?.abort?.abort();
     activeDownload?.handle.cancel();
     activeDownload = undefined;
     listeners.clear();
