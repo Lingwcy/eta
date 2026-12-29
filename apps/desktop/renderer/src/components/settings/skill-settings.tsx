@@ -7,6 +7,7 @@ import type { SkillCatalog } from "@eta/core/skills/types";
 import type { DesktopSettings } from "../../../../src/shared/settings.ts";
 import { Button } from "@/components/ui/button";
 import { Select } from "@/components/ui/select";
+import { Switch } from "@/components/ui/switch";
 import { ToastNotice } from "@/components/ui/toast";
 import { SettingsRow, SettingsSection } from "./settings-section";
 
@@ -85,17 +86,12 @@ export function SkillSettings({
           title={t("settings:skillSettings.loadSkillsOnDemand")}
           description={t("settings:skillSettings.provideTheAgentWithNamesAndDescriptions")}
         >
-          <Button
-            size="sm"
-            variant={settings.skillsEnabled !== false ? "secondary" : "outline"}
+          <Switch
+            checked={settings.skillsEnabled !== false}
             disabled={busy}
-            aria-pressed={settings.skillsEnabled !== false}
-            onClick={() => void onChange({ skillsEnabled: settings.skillsEnabled === false })}
-          >
-            {settings.skillsEnabled !== false
-              ? t("settings:skillSettings.enabled")
-              : t("settings:skillSettings.disabled")}
-          </Button>
+            aria-label={t("settings:skillSettings.loadSkillsOnDemand")}
+            onCheckedChange={(checked) => void onChange({ skillsEnabled: checked })}
+          />
         </SettingsRow>
         <SettingsRow
           title={t("settings:skillSettings.scope")}
@@ -213,47 +209,47 @@ export function SkillSettings({
             key={skill.id}
             title={skill.name}
             description={
-              <>
-                {skill.description}
-                <br />
-                {skill.path}
-                {skill.shadowedBy && (
-                  <>
-                    <br />
-                    {t("settings:skillSettings.overriddenBy", { path: skill.shadowedBy })}
-                  </>
+              <div className="space-y-1">
+                {skill.description && <p className="text-xs/4 text-subtle">{skill.description}</p>}
+                <p className="truncate font-mono text-[11px]/4 text-subtle/75" title={skill.path}>
+                  {skill.path}
+                </p>
+                {(skill.shadowedBy || skill.compatibility) && (
+                  <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                    {skill.shadowedBy && (
+                      <span className="inline-flex items-center rounded-full bg-contrast/[0.06] px-1.5 py-px text-[10px]/4 font-medium text-subtle">
+                        {t("settings:skillSettings.overriddenBy", { path: skill.shadowedBy })}
+                      </span>
+                    )}
+                    {skill.compatibility && (
+                      <span className="inline-flex items-center rounded-full bg-contrast/[0.06] px-1.5 py-px text-[10px]/4 text-subtle">
+                        {skill.compatibility}
+                      </span>
+                    )}
+                  </div>
                 )}
-                {skill.compatibility && (
-                  <>
-                    <br />
-                    {skill.compatibility}
-                  </>
-                )}
-              </>
+              </div>
             }
           >
-            <Button
-              variant={skill.enabled ? "secondary" : "outline"}
-              size="sm"
+            {skill.shadowedBy && (
+              <span className="rounded-full bg-contrast/[0.06] px-2 py-0.5 text-[11px] font-medium text-subtle">
+                {t("settings:skillSettings.overridden")}
+              </span>
+            )}
+            <Switch
+              checked={skill.enabled}
               disabled={
                 busy || loading || settings.skillsEnabled === false || Boolean(skill.shadowedBy)
               }
-              aria-pressed={skill.enabled}
               aria-label={`${skill.enabled ? t("settings:skillSettings.disable") : t("settings:skillSettings.enable")} ${skill.name}`}
-              onClick={() =>
+              onCheckedChange={(checked) =>
                 void onChange({
-                  disabledSkills: skill.enabled
-                    ? [...(settings.disabledSkills ?? []), skill.id]
-                    : (settings.disabledSkills ?? []).filter((id) => id !== skill.id),
+                  disabledSkills: checked
+                    ? (settings.disabledSkills ?? []).filter((id) => id !== skill.id)
+                    : [...(settings.disabledSkills ?? []), skill.id],
                 })
               }
-            >
-              {skill.shadowedBy
-                ? t("settings:skillSettings.overridden")
-                : skill.enabled
-                  ? t("settings:skillSettings.enabled")
-                  : t("settings:skillSettings.disabled")}
-            </Button>
+            />
           </SettingsRow>
         ))}
         {!catalog?.skills.length && (

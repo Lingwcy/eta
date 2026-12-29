@@ -126,21 +126,32 @@ function PendingApproval({
   const note = reviewNote(approval);
   const summary = accessSummary(approval);
   const target = approval.gitMetadata ? m.approvals.gitWriteTarget : approval.tool;
+  const highRisk = approval.review?.status === "escalated" && approval.review.risk === "high";
   return (
     <FadeSlideIn offset={6} duration={170} style={styles.card}>
       <View style={styles.headingRow}>
-        <ShieldQuestion size={15} strokeWidth={1.8} color={colors.muted} />
+        <View style={[styles.headingBadge, highRisk && styles.headingBadgeWarn]}>
+          <ShieldQuestion
+            size={14}
+            strokeWidth={1.9}
+            color={highRisk ? colors.warning : colors.secondary}
+          />
+        </View>
         <Text numberOfLines={1} style={styles.title}>
           {m.approvals.approvalHeading(target)}
         </Text>
         {approval.networkAccess && (
-          <Text style={styles.networkBadge}>{m.approvals.networkBadge}</Text>
+          <View style={styles.networkBadge}>
+            <Text style={styles.networkBadgeText}>{m.approvals.networkBadge}</Text>
+          </View>
         )}
       </View>
       {note && (
-        <Text numberOfLines={2} style={styles.note}>
-          {note}
-        </Text>
+        <View style={[styles.noteBox, highRisk && styles.noteBoxWarn]}>
+          <Text numberOfLines={2} style={[styles.note, highRisk && styles.noteWarn]}>
+            {note}
+          </Text>
+        </View>
       )}
       <Text selectable style={styles.reason}>
         {approval.reason}
@@ -153,11 +164,12 @@ function PendingApproval({
       <Pressable
         accessibilityRole="button"
         accessibilityState={{ expanded: detailsOpen }}
+        hitSlop={6}
         onPress={() => setDetailsOpen((open) => !open)}
-        style={styles.disclosure}
+        style={({ pressed }) => [styles.disclosure, pressed && styles.disclosurePressed]}
       >
         <ChevronRight
-          size={14}
+          size={13}
           color={colors.muted}
           style={[styles.disclosureIcon, detailsOpen && styles.disclosureIconOpen]}
         />
@@ -170,34 +182,42 @@ function PendingApproval({
           <ApprovalDetails approval={approval} includeArguments />
         </FadeSlideIn>
       )}
-      <View style={common.row}>
-        <View style={styles.action}>
-          <Button
-            secondary
-            disabled={busy || !connected}
-            onPress={() => onDecision(approval.id, false)}
-          >
-            {m.approvals.deny}
-          </Button>
+      <View style={styles.actionsWrap}>
+        <View style={common.row}>
+          <View style={styles.action}>
+            <Button
+              compact
+              secondary
+              disabled={busy || !connected}
+              onPress={() => onDecision(approval.id, false)}
+            >
+              {m.approvals.deny}
+            </Button>
+          </View>
+          <View style={styles.action}>
+            <Button
+              compact
+              disabled={busy || !connected}
+              onPress={() => onDecision(approval.id, true)}
+            >
+              {m.approvals.approveOnce}
+            </Button>
+          </View>
         </View>
-        <View style={styles.action}>
-          <Button disabled={busy || !connected} onPress={() => onDecision(approval.id, true)}>
-            {m.approvals.approveOnce}
-          </Button>
-        </View>
+        {approval.reusable && (
+          <>
+            <Button
+              compact
+              secondary
+              disabled={busy || !connected}
+              onPress={() => onDecision(approval.id, true, "run")}
+            >
+              {m.approvals.allowForRun}
+            </Button>
+            <Text style={styles.reuseHint}>{m.approvals.reuseHint}</Text>
+          </>
+        )}
       </View>
-      {approval.reusable && (
-        <>
-          <Button
-            secondary
-            disabled={busy || !connected}
-            onPress={() => onDecision(approval.id, true, "run")}
-          >
-            {m.approvals.allowForRun}
-          </Button>
-          <Text style={styles.reuseHint}>{m.approvals.reuseHint}</Text>
-        </>
-      )}
     </FadeSlideIn>
   );
 }
@@ -286,51 +306,96 @@ export function Approvals({ snapshot }: { snapshot: BotSnapshot }) {
 
 const styles = StyleSheet.create({
   card: {
-    backgroundColor: colors.surface,
-    borderWidth: 1,
+    backgroundColor: colors.surfaceElevated,
+    borderWidth: StyleSheet.hairlineWidth,
     borderColor: colors.border,
-    borderRadius: 16,
-    padding: 14,
+    borderRadius: 14,
+    padding: 13,
     gap: 8,
     marginBottom: 10,
   },
-  headingRow: { flexDirection: "row", alignItems: "center", gap: 6 },
-  title: { flex: 1, minWidth: 0, fontSize: 15, fontWeight: "600", color: colors.text },
-  networkBadge: {
-    overflow: "hidden",
-    paddingHorizontal: 6,
-    paddingVertical: 2,
-    borderRadius: 5,
-    backgroundColor: colors.soft,
-    color: colors.muted,
-    fontSize: 11,
+  headingRow: { flexDirection: "row", alignItems: "center", gap: 8 },
+  headingBadge: {
+    width: 24,
+    height: 24,
+    borderRadius: 7,
+    backgroundColor: colors.surfaceGrouped,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.border,
+    alignItems: "center",
+    justifyContent: "center",
   },
-  note: { color: colors.muted, fontSize: 13, lineHeight: 18 },
-  reason: { color: colors.text, fontSize: 14, lineHeight: 20 },
-  scopeSummary: { color: colors.muted, fontSize: 12, lineHeight: 17 },
+  headingBadgeWarn: {
+    backgroundColor: colors.warningSoft,
+    borderColor: colors.warningBorder,
+  },
+  title: { flex: 1, minWidth: 0, fontSize: 14, fontWeight: "600", color: colors.ink },
+  networkBadge: {
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+    borderRadius: 999,
+    backgroundColor: colors.surfaceGrouped,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.border,
+  },
+  networkBadgeText: {
+    color: colors.secondary,
+    fontSize: 10.5,
+    fontWeight: "600",
+  },
+  noteBox: {
+    borderRadius: 9,
+    paddingHorizontal: 9,
+    paddingVertical: 6,
+    backgroundColor: colors.surfaceGrouped,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.borderHairline,
+  },
+  noteBoxWarn: {
+    backgroundColor: colors.warningSoft,
+    borderColor: colors.warningBorder,
+  },
+  note: { color: colors.secondary, fontSize: 12, lineHeight: 17 },
+  noteWarn: { color: colors.warning },
+  reason: { color: colors.text, fontSize: 13.5, lineHeight: 19 },
+  scopeSummary: {
+    color: colors.muted,
+    fontSize: 11.5,
+    lineHeight: 16,
+    fontFamily: Platform.OS === "ios" ? "Menlo" : "monospace",
+  },
   disclosure: {
-    minHeight: 44,
+    alignSelf: "flex-start",
+    minHeight: 28,
     flexDirection: "row",
     alignItems: "center",
     gap: 5,
-    paddingHorizontal: 2,
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 8,
+    backgroundColor: colors.surfaceGrouped,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.borderHairline,
   },
+  disclosurePressed: { opacity: 0.72 },
   disclosureIcon: { transform: [{ rotate: "0deg" }] },
   disclosureIconOpen: { transform: [{ rotate: "90deg" }] },
-  disclosureText: { color: colors.muted, fontSize: 13 },
+  disclosureText: { color: colors.secondary, fontSize: 12, fontWeight: "500" },
   details: {
     gap: 6,
     padding: 9,
-    borderRadius: 9,
-    backgroundColor: colors.soft,
+    borderRadius: 10,
+    backgroundColor: colors.surfaceGrouped,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.borderHairline,
   },
   detailText: { color: colors.muted, fontSize: 12, lineHeight: 17 },
   codeScroll: {
     maxHeight: 140,
-    backgroundColor: colors.surface,
-    borderRadius: 7,
-    borderWidth: 1,
-    borderColor: colors.borderSubtle,
+    backgroundColor: colors.codeBg,
+    borderRadius: 8,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.borderHairline,
     padding: 8,
   },
   code: {
@@ -339,21 +404,30 @@ const styles = StyleSheet.create({
     fontFamily: Platform.OS === "ios" ? "Menlo" : "monospace",
     color: colors.text,
   },
+  actionsWrap: {
+    gap: 7,
+    paddingTop: 4,
+  },
   action: { flex: 1 },
-  reuseHint: { color: colors.muted, fontSize: 11, lineHeight: 16 },
-  historyCard: { paddingVertical: 4, gap: 0 },
+  reuseHint: { color: colors.muted, fontSize: 11, lineHeight: 15.5 },
+  historyCard: {
+    backgroundColor: colors.surfaceGrouped,
+    paddingHorizontal: 12,
+    paddingVertical: 2,
+    gap: 0,
+  },
   historyHeader: {
-    minHeight: 44,
+    minHeight: 38,
     flexDirection: "row",
     alignItems: "center",
     gap: 7,
   },
-  historyTitle: { flex: 1, color: colors.muted, fontSize: 13 },
-  historyList: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.borderSubtle },
+  historyTitle: { flex: 1, color: colors.secondary, fontSize: 12.5, fontWeight: "500" },
+  historyList: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.borderHairline },
   historyItem: {
     borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: colors.borderSubtle,
+    borderBottomColor: colors.borderHairline,
   },
-  historyRow: { minHeight: 44, flexDirection: "row", alignItems: "center", gap: 5 },
+  historyRow: { minHeight: 38, flexDirection: "row", alignItems: "center", gap: 5 },
   historyRowText: { flex: 1, minWidth: 0, color: colors.muted, fontSize: 12 },
 });
