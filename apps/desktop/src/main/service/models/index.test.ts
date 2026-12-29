@@ -308,6 +308,83 @@ test("a Magpie route completes a real thread tool loop and retains its session a
   ).toBe(true);
 });
 
+test("a local external harness gets its prompt once when it fails, and stops while silent", async () => {
+  const root = await mkdtemp(join(tmpdir(), "eta-external-harness-"));
+  cleanup.push(() => rm(root, { recursive: true, force: true }));
+  vi.stubEnv("HOME", root);
+  vi.stubEnv("USERPROFILE", root);
+  vi.stubEnv("XDG_CONFIG_HOME", join(root, "xdg"));
+
+  const prompts: string[] = [];
+  const silent = Promise.withResolvers<void>();
+  const adapter: HarnessAdapter = {
+    id: "antigravity",
+    name: "Antigravity",
+    detect: async () => "/usr/local/bin/agy",
+    listModels: async () => [
+      {
+        id: "gemini-4-neon",
+        name: "Gemini Neon",
+        contextWindow: 1_000_000,
+        maxTokens: 65_536,
+        input: ["text"],
+        reasoning: false,
+        thinkingLevels: [],
+      },
+    ],
+    runTurn: async (_bin, request, emit) => {
+      if (request.ephemeral) return { finalText: "title" };
+      emit({ type: "session", sessionId: "agy-native-1" });
+      prompts.push(request.prompt);
+      // Text the retry policy treats as transient for a direct model request.
+      if (request.prompt === "fail") throw new Error("connection closed");
+      const aborted = new Promise<never>((_, reject) => {
+        request.signal!.addEventListener("abort", () => reject(new Error("Aborted")), {
+          once: true,
+        });
+      });
+      silent.resolve();
+      return aborted;
+    },
+  };
+  const app = ManagedRuntime.make(
+    desktopServices(
+      join(root, "data"),
+      undefined,
+      undefined,
+      SkillsService.layerWith(root),
+      undefined,
+      undefined,
+      new ExternalHarnessRegistry({ dataRoot: join(root, "data"), adapters: [adapter] }),
+    ),
+  );
+  cleanup.push(() => app.dispose());
+
+  const projects = await app.runPromise(ProjectService);
+  const project = await app.runPromise(projects.register({ rootPath: root }));
+  const workspaces = await app.runPromise(WorkspaceService);
+  const workspace = (await app.runPromise(workspaces.list(project.id)))[0]!;
+  const threads = await app.runPromise(ThreadService);
+  const thread = await app.runPromise(threads.create(workspace.id));
+  await app.runPromise(threads.configure(thread.id, "antigravity", "gemini-4-neon", "off"));
+  const operation = async (id: string) => app.runPromise(threads.operation(thread.id, id));
+
+  const failed = await app.runPromise(threads.submit(thread.id, "fail"));
+  await expect
+    .poll(async () => (await operation(failed.operationId)).status, { timeout: 15000 })
+    .toBe("failed");
+  expect((await operation(failed.operationId)).error).toContain("connection closed");
+  expect(prompts).toEqual(["fail"]);
+
+  const waiting = await app.runPromise(threads.submit(thread.id, "stay silent"));
+  await silent.promise;
+  await app.runPromise(threads.stop(thread.id));
+  await expect
+    .poll(async () => (await operation(waiting.operationId)).status, { timeout: 15000 })
+    .toBe("aborted");
+  expect(prompts).toEqual(["fail", "stay silent"]);
+}, 30_000);
+
 test("detected local external harnesses run full native turns and persist native sessions across restarts", async () => {
   const root = await mkdtemp(join(tmpdir(), "eta-external-harness-"));
   cleanup.push(() => rm(root, { recursive: true, force: true }));
