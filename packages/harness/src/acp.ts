@@ -46,6 +46,7 @@ export async function withAcpProcess<T>(
   let failure: Error | undefined;
   let stderr = "";
   let closing = false;
+  let terminatedByClose = false;
   const fail = (error: Error) => {
     failure ??= error;
     permissions.abort();
@@ -64,7 +65,11 @@ export async function withAcpProcess<T>(
       child.stdin.writable &&
       child.stdin.writableLength <= MAX_ACP_BYTES
     ) {
-      send({ method: "session/cancel", params: { sessionId: pending.sessionId } });
+      try {
+        send({ method: "session/cancel", params: { sessionId: pending.sessionId } });
+      } catch {
+        // Best-effort cancellation before failing the aborted turn.
+      }
     }
     fail(new Error("Aborted"));
   };
@@ -142,7 +147,9 @@ export async function withAcpProcess<T>(
     if (stderr.length < 4096) stderr += chunk.slice(0, 4096 - stderr.length);
   });
   child.on("error", fail);
-  child.stdin.on("error", fail);
+  child.stdin.on("error", (error) => {
+    if (!closing) fail(error);
+  });
   child.stdout.on("error", fail);
   child.stderr.on("error", fail);
   child.once("exit", () => {
@@ -156,7 +163,13 @@ export async function withAcpProcess<T>(
   });
   const closed = new Promise<void>((resolve) => {
     child.once("close", (code, reason) => {
-      if (code !== 0 || pending) {
+      const expectedTeardown =
+        terminatedByClose &&
+        !pending &&
+        (reason === "SIGTERM" ||
+          reason === "SIGKILL" ||
+          (process.platform === "win32" && code !== 0));
+      if (!expectedTeardown && (code !== 0 || pending)) {
         fail(
           new Error(
             `Antigravity ACP exited (${reason ?? code})${pending ? ` during ${pending.method}` : ""}: ${stderr.trim()}`,
@@ -201,9 +214,14 @@ export async function withAcpProcess<T>(
     permissions.abort();
     signal?.removeEventListener("abort", abort);
     child.stdin.end();
-    const terminate = setTimeout(() => child.kill("SIGTERM"), 1500);
+    const terminate = setTimeout(() => {
+      terminatedByClose = true;
+      child.kill("SIGTERM");
+    }, 1500);
     const kill = setTimeout(() => {
+      terminatedByClose = true;
       child.kill("SIGKILL");
+      child.stdin.destroy();
       child.stdout.destroy();
       child.stderr.destroy();
     }, 4000);
