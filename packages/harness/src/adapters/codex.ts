@@ -133,15 +133,66 @@ export function parseCodexModelsCache(rawJson: string): HarnessModelSpec[] {
   return models;
 }
 
+const MAX_QUOTA_RESPONSE_BYTES = 1024 * 1024;
+
+function validateCliToken(value: string, label: string): string {
+  const trimmed = value.trim();
+  if (!trimmed || trimmed.startsWith("-") || /[\s\0\r\n]/.test(trimmed)) {
+    throw new Error(`Invalid Codex ${label}: ${JSON.stringify(value)}`);
+  }
+  return trimmed;
+}
+
+async function readBoundedJson(response: Response, maxBytes: number): Promise<unknown> {
+  const declared = Number(response.headers.get("content-length") ?? "0");
+  if (Number.isFinite(declared) && declared > maxBytes) {
+    void response.body?.cancel().catch(() => {});
+    throw new Error("Codex usage response exceeds maximum allowed size");
+  }
+  if (!response.body) {
+    const text = await response.text();
+    if (Buffer.byteLength(text, "utf8") > maxBytes) {
+      throw new Error("Codex usage response exceeds maximum allowed size");
+    }
+    return JSON.parse(text);
+  }
+  const reader = response.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  try {
+    for (;;) {
+      const part = await reader.read();
+      if (part.done) break;
+      total += part.value.byteLength;
+      if (total > maxBytes) {
+        throw new Error("Codex usage response exceeds maximum allowed size");
+      }
+      chunks.push(part.value);
+    }
+  } finally {
+    void reader.cancel().catch(() => {});
+    reader.releaseLock();
+  }
+  return JSON.parse(Buffer.concat(chunks, total).toString("utf8"));
+}
+
 export function buildCodexArgs(request: HarnessRunRequest): string[] {
   const args: string[] = ["exec"];
   if (request.nativeSessionId && !request.ephemeral) {
-    args.push("resume", request.nativeSessionId);
+    args.push("resume", validateCliToken(request.nativeSessionId, "session ID"));
   }
-  args.push("--json", "--model", request.modelId, "--skip-git-repo-check");
+  args.push(
+    "--json",
+    "--model",
+    validateCliToken(request.modelId, "model ID"),
+    "--skip-git-repo-check",
+  );
   const sandbox = request.ephemeral ? "read-only" : request.sandboxMode;
   args.push("--sandbox", sandbox);
   if (request.thinkingLevel) {
+    if (!VALID_LEVELS.has(request.thinkingLevel)) {
+      throw new Error(`Invalid Codex thinking level: ${JSON.stringify(request.thinkingLevel)}`);
+    }
     args.push("-c", `model_reasoning_effort=${request.thinkingLevel}`);
   }
   // Read prompt from stdin so arbitrary multi-line prompts never hit argv limits.
@@ -296,7 +347,7 @@ export function createCodexAdapter(options: CodexAdapterOptions = {}): HarnessAd
         void response.body?.cancel().catch(() => {});
         throw new Error(`Codex usage request failed (${response.status})`);
       }
-      const body: unknown = await response.json();
+      const body: unknown = await readBoundedJson(response, MAX_QUOTA_RESPONSE_BYTES);
       return parseCodexWhamUsage(body);
     },
 

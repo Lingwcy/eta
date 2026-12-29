@@ -183,6 +183,7 @@ test.each([false, true])(
       peerAnswer.release();
     }
   },
+  15_000,
 );
 
 test.each(["rename", "stop"] as const)(

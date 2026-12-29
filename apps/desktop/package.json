@@ -1,6 +1,6 @@
 {
   "name": "@eta/desktop",
-  "version": "0.1.195",
+  "version": "0.1.197",
   "private": true,
   "type": "module",
   "main": "dist/electron/main.cjs",
