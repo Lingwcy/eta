@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { chmod, mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -248,4 +249,86 @@ describe("SshExecutionEnv and probeSshTarget", () => {
       await env.cleanup(BACKGROUND_CONTEXT);
     }
   });
+
+  it.skipIf(process.platform === "win32")(
+    "surfaces upstream tail read errors in the POSIX fallback BinaryReader while preserving SIGPIPE truncation",
+    async () => {
+      const { fakeSsh, remoteRoot } = await makeFixture();
+      const binDir = await mkdtemp(join(tmpdir(), "eta-ssh-nopy-bin-"));
+      tempDirs.push(binDir);
+
+      const resolveBin = (name: string) =>
+        execFileSync("/bin/sh", ["-c", `command -v ${name}`], { encoding: "utf8" }).trim();
+      for (const tool of ["node", "sh", "cat", "head", "stat", "printf", "readlink", "realpath"]) {
+        try {
+          await symlink(resolveBin(tool), join(binDir, tool));
+        } catch {
+          // Optional utility (e.g. realpath on older macOS).
+        }
+      }
+      const realTail = resolveBin("tail");
+      const tailWrapper = join(binDir, "tail");
+      await writeFile(
+        tailWrapper,
+        `#!/bin/sh
+if [ "$ETA_FAIL_TAIL" = "1" ]; then
+  echo "tail: permission denied" >&2
+  exit 1
+fi
+exec ${JSON.stringify(realTail)} "$@"
+`,
+        "utf8",
+      );
+      await chmod(tailWrapper, 0o755);
+
+      const env = new SshExecutionEnv({
+        binding: { target: "dev-box", remoteCwd: remoteRoot },
+        sshBinary: fakeSsh,
+        multiplex: false,
+        remoteHome: remoteRoot,
+        env: { ...process.env, PATH: binDir },
+      });
+
+      try {
+        const bigPath = join(remoteRoot, "big.bin");
+        await writeFile(bigPath, `${"x".repeat(128 * 1024)}HELLO${"y".repeat(256 * 1024)}`, "utf8");
+        const readerRes = await env.openBinaryReader("big.bin", undefined, BACKGROUND_CONTEXT);
+        expect(readerRes.ok).toBe(true);
+        if (!readerRes.ok) return;
+
+        // Large-file truncation where head closes early (SIGPIPE) must still succeed with exact bytes.
+        const slice = await readerRes.value.read(128 * 1024, 5, BACKGROUND_CONTEXT);
+        expect(slice.ok).toBe(true);
+        if (slice.ok) expect(new TextDecoder().decode(slice.value)).toBe("HELLO");
+
+        // When tail fails upstream (e.g., EACCES / I/O error), head's exit 0 must not hide the failure.
+        const failingEnv = new SshExecutionEnv({
+          binding: { target: "dev-box", remoteCwd: remoteRoot },
+          sshBinary: fakeSsh,
+          multiplex: false,
+          remoteHome: remoteRoot,
+          env: { ...process.env, PATH: binDir, ETA_FAIL_TAIL: "1" },
+        });
+        try {
+          const failingReader = await failingEnv.openBinaryReader(
+            "big.bin",
+            undefined,
+            BACKGROUND_CONTEXT,
+          );
+          expect(failingReader.ok).toBe(true);
+          if (failingReader.ok) {
+            const failed = await failingReader.value.read(0, 5, BACKGROUND_CONTEXT);
+            expect(failed.ok).toBe(false);
+            if (!failed.ok) expect(failed.error.code).toBe("permission_denied");
+            await failingReader.value.close(BACKGROUND_CONTEXT);
+          }
+        } finally {
+          await failingEnv.cleanup(BACKGROUND_CONTEXT);
+        }
+        await readerRes.value.close(BACKGROUND_CONTEXT);
+      } finally {
+        await env.cleanup(BACKGROUND_CONTEXT);
+      }
+    },
+  );
 });

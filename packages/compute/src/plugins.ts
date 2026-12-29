@@ -1,4 +1,5 @@
-import { mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { randomUUID } from "node:crypto";
+import { mkdir, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import {
   ComputeError,
@@ -8,6 +9,27 @@ import {
 } from "./types.ts";
 
 const PLUGIN_ID_PATTERN = /^[a-z0-9][a-z0-9-_]{1,62}$/;
+
+function validatePort(value: unknown, fallback: number, label = "port"): number {
+  if (value === undefined || value === "") return fallback;
+  const parsed = typeof value === "number" ? value : Number(value);
+  if (!Number.isInteger(parsed) || parsed < 1 || parsed > 65535) {
+    throw new ComputeError(
+      "InvalidInput",
+      `Invalid ${label}: must be an integer between 1 and 65535.`,
+    );
+  }
+  return parsed;
+}
+
+function validatePositiveInt(value: unknown, fallback: number, label: string): number {
+  if (value === undefined || value === "") return fallback;
+  const parsed = typeof value === "number" ? value : Number(value);
+  if (!Number.isInteger(parsed) || parsed <= 0) {
+    throw new ComputeError("InvalidInput", `Invalid ${label}: must be a positive integer.`);
+  }
+  return parsed;
+}
 
 function pyLiteral(value: string | number | boolean | undefined): string {
   if (typeof value === "boolean") return value ? "True" : "False";
@@ -112,8 +134,8 @@ function buildDeployGgufScript(params: Record<string, string | number | boolean>
     throw new ComputeError("InvalidInput", "Hugging Face Repo (repoId) is required.");
   }
   const filename = String(params.filename ?? "auto").trim() || "auto";
-  const ctxSize = Number(params.ctxSize ?? 8192) || 8192;
-  const port = Number(params.port ?? 8080) || 8080;
+  const ctxSize = validatePositiveInt(params.ctxSize, 8192, "ctxSize");
+  const port = validatePort(params.port, 8080, "port");
   const hfToken = String(params.hfToken ?? "").trim();
 
   return [
@@ -190,7 +212,7 @@ function buildDeployGgufScript(params: Record<string, string | number | boolean>
 }
 
 function buildJupyterLabScript(params: Record<string, string | number | boolean>): string {
-  const port = Number(params.port ?? 8888) || 8888;
+  const port = validatePort(params.port, 8888, "port");
   const dir = String(params.notebookDir ?? "/content").trim() || "/content";
   return [
     "import subprocess, sys, time",
@@ -258,10 +280,9 @@ export function renderCustomPluginScript(
     ([key, value]) =>
       `PARAM_${key.replace(/[^A-Za-z0-9_]/g, "_").toUpperCase()} = ${pyLiteral(value)}`,
   );
-  let rendered = template;
-  for (const [key, value] of Object.entries(params)) {
-    rendered = rendered.replaceAll(`{{${key}}}`, String(value));
-  }
+  const rendered = template.replace(/\{\{([^}]+)\}\}/g, (match, key: string) =>
+    Object.hasOwn(params, key) ? String(params[key]) : match,
+  );
   return preambleLines.length > 0 ? `${preambleLines.join("\n")}\n\n${rendered}` : rendered;
 }
 
@@ -321,7 +342,12 @@ export class ComputePluginStore {
                 : "custom",
             builtin: false,
             defaultRemotePort:
-              typeof parsed.defaultRemotePort === "number" ? parsed.defaultRemotePort : undefined,
+              typeof parsed.defaultRemotePort === "number" &&
+              Number.isInteger(parsed.defaultRemotePort) &&
+              parsed.defaultRemotePort >= 1 &&
+              parsed.defaultRemotePort <= 65535
+                ? parsed.defaultRemotePort
+                : undefined,
             parameters: parsed.parameters,
             scriptTemplate: parsed.scriptTemplate,
           });
@@ -357,6 +383,22 @@ export class ComputePluginStore {
       throw new ComputeError("InvalidInput", `Cannot overwrite built-in plugin '${rawId}'.`);
     }
 
+    const defaultRemotePort =
+      input.defaultRemotePort !== undefined
+        ? validatePort(input.defaultRemotePort, 0, "defaultRemotePort")
+        : undefined;
+    const parameters = input.parameters ? [...input.parameters] : [];
+    const seenKeys = new Set<string>();
+    for (const param of parameters) {
+      if (!isValidParam(param) || !param.key.trim() || !param.label.trim()) {
+        throw new ComputeError("InvalidInput", "Plugin parameter definition is invalid.");
+      }
+      if (seenKeys.has(param.key)) {
+        throw new ComputeError("InvalidInput", `Duplicate plugin parameter key '${param.key}'.`);
+      }
+      seenKeys.add(param.key);
+    }
+
     const manifest: ComputePluginManifest = {
       id: rawId,
       name,
@@ -364,19 +406,25 @@ export class ComputePluginStore {
       version: "1.0.0",
       category: input.category ?? "custom",
       builtin: false,
-      ...(input.defaultRemotePort !== undefined
-        ? { defaultRemotePort: input.defaultRemotePort }
-        : {}),
-      parameters: input.parameters ? [...input.parameters] : [],
+      ...(defaultRemotePort !== undefined ? { defaultRemotePort } : {}),
+      parameters,
       scriptTemplate,
     };
 
     await mkdir(this.dirPath, { recursive: true });
-    await writeFile(
-      join(this.dirPath, `${manifest.id}.json`),
-      `${JSON.stringify(manifest, null, 2)}\n`,
-      "utf8",
-    );
+    const targetPath = join(this.dirPath, `${manifest.id}.json`);
+    const tmpPath = `${targetPath}.${randomUUID()}.tmp`;
+    try {
+      await writeFile(tmpPath, `${JSON.stringify(manifest, null, 2)}\n`, {
+        encoding: "utf8",
+        flag: "wx",
+        mode: 0o600,
+      });
+      await rename(tmpPath, targetPath);
+    } catch (error) {
+      await rm(tmpPath, { force: true }).catch(() => {});
+      throw error;
+    }
     return manifest;
   }
 
