@@ -366,13 +366,6 @@ that the rest of the history has been reviewed or that those fixes pass today.
 - Evidence: on 2026-11-03, Pi 1.5's schema parser coerced fractional numbers to integers before validation, so the schedule tool silently changed `300000.5` to `300000` while the service rejected it. The schedule and computer schema regressions check the published validator with fractional values; represent strict integer fields as numbers with `multipleOf: 1` when using this parser.
 - Seen: 2026-11-03.
 
-**Validate SDK compatibility separately from frozen dependency resolution.**
-
-- Evidence: #29 and #54 failed Mobile CI at Expo's compatibility gate despite successful frozen installs. On 2026-10-15, main `ff2545b` reproduces the expected Expo `~57.0.30` / Router `~57.0.28` mismatch; the release commit only changes Desktop/root versions. Expo CLI reads its native-module recommendations from an online SDK API, so a lockfile does not freeze that contract. Aligning these patches makes the compatibility check pass; this does not establish that the old native app was broken.
-- Additional evidence: on 2026-11-06, release PR #573 changes only the root/Desktop version, yet Mobile run `42272116885` fails the live Expo compatibility check for five newer patch ranges. The same check fails locally after a successful frozen install; updating the four Expo catalog ranges, Mobile constants and their lock graph makes it pass with Mobile typecheck. The existing release-age policy is unchanged. Release exports and installed native behavior remain separate validation stages.
-- Check: preserve the compatibility gate, verify the SDK's required toolchain together, and export both platforms. Keep release-age exceptions restricted to required exact versions and verify unrelated workspace importers remain unchanged; do not disable policy or force offline metadata merely to turn CI green.
-- Seen: 2026-10-15, 2026-11-06.
-
 **A process-local runtime cache miss does not establish durable idleness.**
 
 - Evidence: on 2026-10-22, #418 preserves an ordinary input, restarts Core, then deletes/archives its chat or removes its real Git worktree without opening history first. Three cold controls bypass Busy; the same three already-loaded controls refuse. Definition-free storage checks retain files and pending receipts without resuming the model, while idle, stopped and corrupt/missing-history cleanup controls remain valid. Separate persisted-storage cases page past background titles and retain all four live task states.
@@ -621,6 +614,13 @@ model choice must still be validated as an explicit choice.**
 - Seen 1× (2026-10-12).
 
 ## Promoted lessons
+
+**Validate SDK compatibility separately from frozen dependency resolution.**
+
+- Evidence: #29 and #54 failed Mobile CI at Expo's compatibility gate despite successful frozen installs. On 2026-10-15, main `ff2545b` reproduces the expected Expo `~57.0.30` / Router `~57.0.28` mismatch; the release commit only changes Desktop/root versions. Expo CLI reads its native-module recommendations from an online SDK API, so a lockfile does not freeze that contract. Aligning these patches makes the compatibility check pass; this does not establish that the old native app was broken.
+- Additional evidence: on 2026-11-06, release PR #573 changes only the root/Desktop version, yet Mobile run `42272116885` fails the live Expo compatibility check for five newer patch ranges. The same check fails locally after a successful frozen install; updating the four Expo catalog ranges, Mobile constants and their lock graph makes it pass with Mobile typecheck. The existing release-age policy is unchanged. Release exports and installed native behavior remain separate validation stages.
+- Additional evidence: on 2026-12-29, #687 and #688 both failed the online Expo check for five SDK 57 patches after frozen installs. Updating those patches on #687 passed the live check, 229 Mobile tests, iOS/Android exports and package verification without changing other workspace importers. This does not verify a native install.
+- Seen: 2026-10-15, 2026-11-06, 2026-12-29. Promoted to [Verifying](AGENTS.md#verifying).
 
 **Validate persisted state on both read and write boundaries.**
 

@@ -1,3 +1,1 @@
-import { ChatScreen } from "../src/screens/chat.tsx";
-
-export default ChatScreen;
+export { LibraryScreen as default } from "../src/screens/library.tsx";

@@ -4,6 +4,10 @@ English · [简体中文](desktop.zh-CN.md)
 
 For installation and your first task, see the [README](../../README.md).
 
+## Continue chats on your phone
+
+In **Settings → Mobile**, enable LAN, Tailscale, or both, then select **Pair a device**. Choose **Connect desktop** in Eta Mobile to scan it. Only pair a trusted phone: it can read and control local chats, and new chats default to full access. Keep the computer awake and Eta running. Turn off access or remove a paired device in the same settings panel.
+
 ## Interface language
 
 Use **Settings → Application → Appearance → 语言 / Language** to choose **简体中文** or **English**. Changes apply immediately to all Eta windows and persist after restarting. This changes the interface language; existing chat content and the agent's response language are unaffected.

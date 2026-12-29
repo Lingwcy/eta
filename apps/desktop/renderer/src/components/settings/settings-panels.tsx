@@ -1,3 +1,4 @@
+import { MobileSettings } from "./mobile-settings";
 import { BotSettings } from "./bot-settings";
 import type { ReactNode } from "react";
 import type { DesktopLibrary } from "../../../../src/bridge.ts";
@@ -46,6 +47,7 @@ const authentication = (props: SettingsPanelProps, method: "oauth" | "api_key") 
 );
 
 export const settingsPanels = {
+  mobile: (props) => <MobileSettings active={props.active} />,
   bot: (props) => <BotSettings bot={props.library.bot} refresh={props.refreshAuthentication} />,
   accounts: (props) => authentication(props, "oauth"),
   "api-keys": (props) => authentication(props, "api_key"),

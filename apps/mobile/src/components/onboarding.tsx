@@ -284,6 +284,7 @@ export interface OnboardingWizardProps {
   error?: string;
   busy?: boolean;
   onClose?: () => void;
+  onDesktop?: () => void;
   onConnect: (connection: { url: string; token: string }) => Promise<void>;
 }
 
@@ -294,6 +295,7 @@ export function OnboardingWizard({
   error,
   busy = false,
   onClose,
+  onDesktop,
   onConnect,
 }: OnboardingWizardProps) {
   const { m, locale, setLocale } = useI18n();
@@ -577,16 +579,29 @@ export function OnboardingWizard({
         </ScrollView>
 
         <View style={styles.bottomBar}>
+          {step === 0 && onDesktop && (
+            <SpringPressable
+              accessibilityRole="button"
+              accessibilityLabel={m.desktop.connect}
+              onPress={onDesktop}
+              disabled={busy}
+              style={styles.primaryBtn}
+            >
+              <Text style={styles.primaryBtnText}>{m.desktop.connect}</Text>
+              <ArrowRight size={16} strokeWidth={2.2} color={colors.surface} />
+            </SpringPressable>
+          )}
           {step === 0 && (
             <SpringPressable
               scaleTo={0.97}
               accessibilityRole="button"
               accessibilityLabel={m.onboarding.startLabel}
               onPress={() => goTo(1)}
-              style={styles.primaryBtn}
+              style={onDesktop ? styles.botBtn : styles.primaryBtn}
             >
-              <Text style={styles.primaryBtnText}>{m.onboarding.startAction}</Text>
-              <ArrowRight size={16} strokeWidth={2.2} color={colors.surface} />
+              <Text style={onDesktop ? styles.skipText : styles.primaryBtnText}>
+                {onDesktop ? m.desktop.bot : m.onboarding.startAction}
+              </Text>
             </SpringPressable>
           )}
 
@@ -880,6 +895,7 @@ const styles = StyleSheet.create({
     color: colors.danger,
     textAlign: "center",
   },
+  botBtn: { alignItems: "center", paddingTop: 18, paddingBottom: 8 },
   bottomBar: {
     paddingHorizontal: 28,
     paddingTop: 8,

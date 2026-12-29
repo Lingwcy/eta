@@ -22,6 +22,8 @@ import {
 import { DesktopPluginManager } from "./plugins/index.ts";
 import { LocalizedError } from "../shared/i18n/messages.ts";
 import type { CreateThreadConfiguration, ForkThreadInput } from "@eta/core/agent/protocol";
+import { startMobileGateway } from "./mobile/gateway.ts";
+import { mobileRoutes } from "./mobile/routes.ts";
 import { DesktopBot, withBot } from "./bot.ts";
 import type { SubagentCommand } from "@eta/core/shared/subagents";
 import { readFile, stat } from "node:fs/promises";
@@ -199,12 +201,18 @@ async function createLocalDesktopApplication(
     const run = <A, E>(effect: Effect.Effect<A, E>) => runtime.runPromise(effect);
     const workspaces = await runtime.runPromise(WorkspaceService);
     const schedules = await runtime.runPromise(ScheduleService);
+    const runs = await runtime.runPromise(RunSupervisorService);
     const stopScheduler = await startDesktopScheduler({
       threads,
       workspaces,
       dispatcher: await runtime.runPromise(ScheduleDispatcherService),
-      runs: await runtime.runPromise(RunSupervisorService),
+      runs,
       run,
+    });
+    const gateway = await startMobileGateway({
+      dataRoot,
+      hostId: deviceId,
+      route: mobileRoutes({ run, threads, catalog, credentials, settings, models, runs }),
     });
     const workspaceCwdFor = async (workspaceId?: string) =>
       workspaceId ? (await run(workspaces.get(workspaceId))).cwd : undefined;
@@ -220,6 +228,7 @@ async function createLocalDesktopApplication(
       return opened;
     };
     return {
+      mobile: gateway.command,
       scheduleSnapshot: () => run(schedules.snapshot),
       writeSchedule: (input: ScheduleWriteInput) =>
         run(schedules.write(input, threads.stop(input.threadId))),
@@ -299,9 +308,11 @@ async function createLocalDesktopApplication(
       unloadSkill: (id: string, name: string) => run(threads.unloadSkill(id, name)),
       subscribeLibrary: (listener: (reason?: "credentials") => void) => {
         const catalogOff = catalog.subscribe(listener);
+        const runsOff = runs.subscribe(listener);
         const credentialsOff = credentials.subscribe(() => listener("credentials"));
         return () => {
           catalogOff();
+          runsOff();
           credentialsOff();
         };
       },
@@ -357,8 +368,12 @@ async function createLocalDesktopApplication(
       },
       library: async (): Promise<DesktopLibrary> => {
         const state = await run(catalog.read);
+        const active = runs.runningSessionIds();
         return {
           ...state,
+          runningThreadIds: state.threads
+            .filter((thread) => active.has(thread.sessionRef.metadata.id))
+            .map((thread) => thread.id),
           settings: await run(settings.read),
           models: await run(models.list),
           credentials: await run(credentials.list),
@@ -516,6 +531,7 @@ async function createLocalDesktopApplication(
       ) => run(threads.subscribe(id, onSnapshot, onError, path)),
       close: () =>
         (closing ??= (async () => {
+          await gateway.close();
           await plugins.dispose();
           await sshConnect.dispose();
           compute.dispose();

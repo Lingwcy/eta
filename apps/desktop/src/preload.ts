@@ -54,6 +54,7 @@ const bridge: DesktopBridge = {
     invoke("eta:command", { type: "bot-remove-credential", providerId }),
   connectBot: (connection) => invoke("eta:command", { type: "bot-connect", connection }),
   disconnectBot: () => invoke("eta:command", { type: "bot-disconnect" }),
+  mobile: (command) => invoke("eta:command", { type: "mobile", command }),
   reconnectBot: () => invoke("eta:command", { type: "bot-reconnect" }),
   subagent: (id, command) =>
     invoke("eta:command", {

@@ -43,7 +43,7 @@ vi.mock("../provider.tsx", async () => {
   };
 });
 // Keep unrelated sheets out of the fixture; exercise the real screen, composer and status UI.
-vi.mock("../components/sidebar.tsx", () => ({ Sidebar: () => null }));
+
 vi.mock("./settings.tsx", () => ({ SettingsScreen: () => null }));
 vi.mock("../components/configuration.tsx", () => ({
   ConfigurationSheet: () => null,
@@ -59,7 +59,9 @@ vi.mock("lucide-react-native", () =>
       "ArrowDown",
       "ArrowDownToLine",
       "Bot",
-      "Menu",
+      "ChevronLeft",
+      "Folder",
+      "EllipsisVertical",
       "SquarePen",
       "ArrowUp",
       "ChevronDown",

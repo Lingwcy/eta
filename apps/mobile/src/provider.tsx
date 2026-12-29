@@ -1,12 +1,13 @@
+import { nativeChannel } from "./desktop/native.ts";
 import { createContext, useContext, useEffect, useState, useSyncExternalStore } from "react";
 import type { ReactNode } from "react";
-import { AppState } from "react-native";
+import { AppState, Platform } from "react-native";
 import Constants from "expo-constants";
 import { fetch } from "expo/fetch";
 import { randomUUID } from "expo-crypto";
 import { BotClient } from "./bot/client.ts";
 import { MobileStore } from "./bot/store.ts";
-import { registerLocalePersistence, setLocale } from "./i18n/index.ts";
+import { getMessages, registerLocalePersistence, setLocale } from "./i18n/index.ts";
 import {
   loadSavedLocale,
   loadUpdatePreferences,
@@ -26,7 +27,18 @@ const StoreContext = createContext<{
 
 export function MobileProvider({ children }: { children: ReactNode }) {
   const [store] = useState(
-    () => new MobileStore(storage, (connection) => new BotClient(connection, fetch), randomUUID),
+    () =>
+      new MobileStore(
+        storage,
+        (connection) => {
+          const client = new BotClient(connection, fetch, 15000, nativeChannel);
+          // Do not broaden the Android release policy for unencrypted Bot bearer requests.
+          if (Platform.OS === "android" && !__DEV__ && client.connection.url.startsWith("http:"))
+            throw new Error(getMessages().errors.invalidUrl);
+          return client;
+        },
+        randomUUID,
+      ),
   );
   const [updater] = useState(() =>
     createMobileUpdater({
