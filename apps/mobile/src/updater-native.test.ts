@@ -193,3 +193,20 @@ test("late cancelled native download cannot overwrite or delete the replacement 
     rmSync(root, { recursive: true, force: true });
   }
 });
+
+test("native adapter rejects non-HTTPS URLs for external browser links and APK downloads", async () => {
+  const adapter = createNativeUpdaterAdapter();
+  await expect(adapter.openExternalUrl("intent://evil/#Intent;end")).rejects.toThrow();
+  await expect(adapter.openExternalUrl("http://example.com/release")).rejects.toThrow();
+  await expect(
+    adapter.startDownloadApk(
+      {
+        version: "0.2.0",
+        tag: "mobile-v0.2.0",
+        releaseUrl: "https://github.com/Lingwcy/eta/releases",
+        downloadUrl: "http://example.com/update.apk",
+      },
+      () => {},
+    ).promise,
+  ).rejects.toThrow();
+});
