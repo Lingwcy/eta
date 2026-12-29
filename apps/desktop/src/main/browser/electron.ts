@@ -1,7 +1,7 @@
 import { session, WebContentsView } from "electron";
 import type { BrowserWindow } from "electron";
 import { Schema } from "effect";
-import { browserAddress, desktopShortcut } from "../../browser/protocol.ts";
+import { desktopShortcut } from "../../browser/protocol.ts";
 import type { BrowserCommand, BrowserEvent, BrowserState } from "../../browser/protocol.ts";
 import { BrowserManager } from "./manager.ts";
 import { CoreError } from "@eta/core/service/errors";
@@ -31,6 +31,16 @@ export function decodeBrowserCommand(raw: unknown): BrowserCommand {
   } catch {
     throw new CoreError({ code: "InvalidInput", message: "浏览器请求参数无效" });
   }
+}
+
+function parseWebUrl(value: string): string | undefined {
+  try {
+    const parsed = new URL(value);
+    if (parsed.protocol === "http:" || parsed.protocol === "https:") return parsed.href;
+  } catch {
+    // Malformed or non-web URLs are rejected.
+  }
+  return undefined;
 }
 
 /** Guest pages never receive Eta's preload, credentials, or agent bridge. */
@@ -106,13 +116,14 @@ export function createWindowBrowser(window: BrowserWindow) {
       changed();
     });
     contents.on("will-navigate", (event, value) => {
-      if (!/^https?:\/\//i.test(value)) event.preventDefault();
+      if (!parseWebUrl(value)) event.preventDefault();
     });
     contents.on("will-redirect", (event, value) => {
-      if (!/^https?:\/\//i.test(value)) event.preventDefault();
+      if (!parseWebUrl(value)) event.preventDefault();
     });
     contents.setWindowOpenHandler(({ url: value }) => {
-      if (/^https?:\/\//i.test(value)) emit({ type: "open", url: browserAddress(value) });
+      const target = parseWebUrl(value);
+      if (target) emit({ type: "open", url: target });
       return { action: "deny" };
     });
     contents.on("before-input-event", (event, input) => {
