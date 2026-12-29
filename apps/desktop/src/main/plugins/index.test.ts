@@ -539,4 +539,62 @@ export async function checkHealth() {
       await manager.dispose();
     }
   });
+
+  test("blocks symlink escapes in plugin README and SKILL.md and ignores directory pixi paths", async () => {
+    const dataRoot = await makeTempDir();
+    const fakeRoot = await makeTempDir("eta-plugin-md-sec-");
+    const extDir = join(fakeRoot, "extensions");
+    await mkdir(extDir, { recursive: true });
+
+    const secretFile = join(fakeRoot, "secret.txt");
+    await writeFile(secretFile, "TOP_SECRET_CREDENTIAL");
+
+    const pluginDir = join(extDir, "symlink-md");
+    await mkdir(join(pluginDir, "src"), { recursive: true });
+    await mkdir(join(pluginDir, "skills", "safe"), { recursive: true });
+    await mkdir(join(pluginDir, "skills", "escape"), { recursive: true });
+    await writeFile(join(pluginDir, "src", "plugin.mjs"), "export default function () {}\n");
+    await writeFile(join(pluginDir, "skills", "safe", "SKILL.md"), "Safe skill instructions");
+    await symlink(secretFile, join(pluginDir, "skills", "escape", "SKILL.md"));
+    await symlink(secretFile, join(pluginDir, "README.md"));
+    await writeFile(
+      join(pluginDir, "package.json"),
+      JSON.stringify({
+        name: "symlink-md",
+        version: "0.1.0",
+        etaPlugin: {
+          id: "symlink-md",
+          name: "Symlink MD",
+          entry: "./src/plugin.mjs",
+          skills: ["./skills"],
+          runtime: { kind: "pixi", manifest: "./pixi.toml" },
+        },
+      }),
+    );
+    await writeFile(join(pluginDir, "pixi.toml"), '[workspace]\nname = "demo"\n');
+
+    // Point ETA_PLUGIN_PIXI_BIN to a directory — must not be treated as a valid executable.
+    const fakePixiDir = join(fakeRoot, "pixi-dir");
+    await mkdir(fakePixiDir, { recursive: true });
+    const prevPixiEnv = process.env.ETA_PLUGIN_PIXI_BIN;
+    process.env.ETA_PLUGIN_PIXI_BIN = fakePixiDir;
+    const manager = new DesktopPluginManager({ root: fakeRoot, dataRoot });
+    try {
+      const snap = await manager.snapshot();
+      const info = snap.plugins.find((p) => p.id === "symlink-md");
+      expect(info).toBeDefined();
+      expect(info?.readme).toBeUndefined();
+      expect(info?.skillCount).toBe(1);
+
+      await manager.setEnabled("symlink-md", true);
+      const active = await manager.activeExtensions();
+      const sectionBody = active[0]?.sections?.[0]?.render?.({} as never, {} as never);
+      expect(sectionBody).toContain("Safe skill instructions");
+      expect(sectionBody).not.toContain("TOP_SECRET_CREDENTIAL");
+    } finally {
+      if (prevPixiEnv === undefined) delete process.env.ETA_PLUGIN_PIXI_BIN;
+      else process.env.ETA_PLUGIN_PIXI_BIN = prevPixiEnv;
+      await manager.dispose();
+    }
+  });
 });
