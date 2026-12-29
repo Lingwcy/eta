@@ -1,5 +1,6 @@
 import { useTranslation } from "react-i18next";
 import { t } from "@/i18n";
+import { isVideoMimeType } from "@eta/core/images/types";
 import { messageText } from "@eta/core/agent/message-text";
 import { memo } from "react";
 import { FileDiff, FileText, Folder, Terminal } from "lucide-react";
@@ -122,14 +123,26 @@ export function ChatMessage({
           {toolsBeforeText && <TaskList tools={tools} hidden={activity?.hidden} />}
           {images.length > 0 && (
             <div className="ml-auto flex max-w-[85%] flex-wrap justify-end gap-2">
-              {images.map((image, index) => (
-                <img
-                  key={index}
-                  src={`data:${image.mimeType};base64,${image.data}`}
-                  alt={t("chat:chatMessage.attachedImage", { value1: index + 1 })}
-                  className="max-h-56 max-w-full rounded-[12px] border border-border object-contain"
-                />
-              ))}
+              {images.map((image, index) =>
+                isVideoMimeType(image.mimeType) ? (
+                  <video
+                    key={index}
+                    src={`data:${image.mimeType};base64,${image.data}`}
+                    controls
+                    playsInline
+                    preload="metadata"
+                    aria-label={t("chat:chatMessage.attachedVideo", { value1: index + 1 })}
+                    className="max-h-56 max-w-full rounded-[12px] border border-border bg-surface-soft object-contain"
+                  />
+                ) : (
+                  <img
+                    key={index}
+                    src={`data:${image.mimeType};base64,${image.data}`}
+                    alt={t("chat:chatMessage.attachedImage", { value1: index + 1 })}
+                    className="max-h-56 max-w-full rounded-[12px] border border-border object-contain"
+                  />
+                ),
+              )}
             </div>
           )}
           {contexts.length > 0 && (

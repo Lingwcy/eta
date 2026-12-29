@@ -1,5 +1,5 @@
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
-import { GenerationTask, LiveDoc, ROOT_CONVERSATION_ID, hook } from "@eta/agent";
+import { AgentDoc, GenerationTask, LiveDoc, ROOT_CONVERSATION_ID, hook } from "@eta/agent";
 import type {
   Harness,
   Registry,
@@ -9,7 +9,8 @@ import type {
   ToolRegistration,
 } from "@eta/agent";
 import { createToolSearchTool } from "@eta/agent/tool-search";
-import { omitImages } from "../../images/content.ts";
+import { omitImages, omitUnsupportedMedia } from "../../images/content.ts";
+import { supportsNativeMedia } from "../../images/types.ts";
 import type { RuntimeSettings } from "../../shared/runtime-settings.ts";
 import type { SkillCatalog } from "../../skills/types.ts";
 import type { createSubagentsExtension } from "../../agent/extension/subagent/index.ts";
@@ -206,11 +207,14 @@ export function createRuntimeTools({
     name: "desktop-image-settings",
     hooks: [
       hook(GenerationTask, {
-        beforeRequest: async ({ messages }) => ({
-          messages: (await readSettings()).blockImages
-            ? omitImages(messages)
-            : boundComputerImages(boundComputerTrees(messages)),
-        }),
+        beforeRequest: async ({ messages }, api, context) => {
+          if ((await readSettings()).blockImages) return { messages: omitImages(messages) };
+          const agent = await api.snapshot(AgentDoc, api.conversationId, context);
+          const mediaSafe = supportsNativeMedia(agent?.model?.provider)
+            ? messages
+            : omitUnsupportedMedia(messages);
+          return { messages: boundComputerImages(boundComputerTrees(mediaSafe)) };
+        },
       }),
     ],
   });

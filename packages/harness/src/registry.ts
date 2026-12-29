@@ -519,9 +519,16 @@ export class ExternalHarnessRegistry {
             !ephemeral && sessionKey ? await this.sessions.get(sessionKey, adapter.id) : undefined;
 
           const images = latestUserImages(context);
-          if (images.length && (!adapter.supportsImages || !model.input.includes("image"))) {
+          const hasVideo = images.some((item) => item.mimeType === "video/mp4");
+          const hasImage = images.some((item) => item.mimeType !== "video/mp4");
+          if (hasImage && (!adapter.supportsImages || !model.input.includes("image"))) {
             throw new Error(
               `Local external harness (${adapter.name}) does not support image attachments. Switch to a direct API model to send images.`,
+            );
+          }
+          if (hasVideo && !adapter.supportsVideo) {
+            throw new Error(
+              `Local external harness (${adapter.name}) does not support video attachments.`,
             );
           }
 

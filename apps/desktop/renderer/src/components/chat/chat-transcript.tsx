@@ -1,13 +1,21 @@
-import { useCallback, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import {
+  memo,
+  useCallback,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { getTools, indexTools, toolsForMessage } from "@/agent/selectors";
-import type { AgentSnapshot } from "@eta/core/agent/protocol";
+import type { AgentSnapshot, SnapshotTool } from "@eta/core/agent/protocol";
 import { cn } from "@/lib/utils";
 import { ChatMessage } from "./chat-message";
 import type { MessageForkAction } from "./message-footer";
 import { ChatMessageState } from "./chat-message-state";
 import { getChatMessages, isActivityMessage, messageToolCallIds } from "./chat-messages";
-import { foldActivity, thinkingStep } from "./activity-chains";
+import { foldActivity, sameActivityView, thinkingStep, type ActivityView } from "./activity-chains";
 import { ChatNavigation } from "./chat-navigation";
 import { getChatTurns } from "./chat-turns";
 import {
@@ -193,13 +201,16 @@ export function ChatTranscript({
     : (virtualizer.getVirtualItemForOffset((virtualizer.scrollOffset ?? 0) + 48)?.index ?? 0);
   // The measured list supplies positions; no full-transcript DOM queries on scroll.
   const turnIndex = findTurnIndex(turnIndices, readingIndex);
+  const turnNavRef = useRef({ turns, turnIndices });
+  turnNavRef.current = { turns, turnIndices };
   const navigate = useCallback(
     (id: string) => {
-      const index = turns.findIndex((turn) => turn.id === id);
-      const messageIndex = turnIndices[index];
+      const { turns: currentTurns, turnIndices: currentIndices } = turnNavRef.current;
+      const index = currentTurns.findIndex((turn) => turn.id === id);
+      const messageIndex = currentIndices[index];
       if (messageIndex !== undefined) virtualizer.scrollToIndex(messageIndex, { align: "start" });
     },
-    [turns, turnIndices, virtualizer],
+    [virtualizer],
   );
   const empty = !messages.length && !running;
   return (
@@ -238,6 +249,9 @@ export function ChatTranscript({
                 activity?.startsWithActivity &&
                 previous &&
                 views.get(previous.id)?.endsWithActivity;
+              const meta = entry ? entryMeta.get(entry.id) : undefined;
+              const origin =
+                entry && entry.message.role === "user" ? origins?.get(entry.sourceId) : undefined;
               return (
                 <div
                   key={entry ? row.key : "chat-footer"}
@@ -253,25 +267,21 @@ export function ChatTranscript({
                   style={{ transform: `translateY(${row.start}px)` }}
                 >
                   {entry ? (
-                    <ChatMessageState value={{ id: entry.id, expanded: expanded.current }}>
-                      {entry.message.role === "user" && origins?.get(entry.sourceId) && (
-                        <p className="mb-1 text-right text-xs text-subtle">
-                          {origins.get(entry.sourceId)}
-                        </p>
-                      )}
-                      <ChatMessage
-                        message={entry.message}
-                        tools={entryTools}
-                        streaming={entry.streaming}
-                        activity={activity}
-                        onToggleChain={toggleChain}
-                        entryId={entryMeta.get(entry.id)?.entryId}
-                        durationMs={entryMeta.get(entry.id)?.durationMs}
-                        completedAt={entryMeta.get(entry.id)?.completedAt}
-                        fork={fork}
-                        animate={Boolean(seen.current && !seen.current.has(entry.id))}
-                      />
-                    </ChatMessageState>
+                    <ChatTranscriptRow
+                      id={entry.id}
+                      expanded={expanded.current}
+                      origin={origin}
+                      message={entry.message}
+                      tools={entryTools}
+                      streaming={entry.streaming}
+                      activity={activity}
+                      onToggleChain={toggleChain}
+                      entryId={meta?.entryId}
+                      durationMs={meta?.durationMs}
+                      completedAt={meta?.completedAt}
+                      fork={fork}
+                      animate={Boolean(seen.current && !seen.current.has(entry.id))}
+                    />
                   ) : (
                     <div className="flex flex-col gap-5">{children}</div>
                   )}
@@ -289,6 +299,82 @@ export function ChatTranscript({
     </ScrollAreaRoot>
   );
 }
+
+interface ChatTranscriptRowProps {
+  readonly id: string;
+  readonly expanded: Set<string>;
+  readonly origin?: string;
+  readonly message: AgentSnapshot["transcript"][number]["message"];
+  readonly tools: readonly SnapshotTool[];
+  readonly streaming: boolean;
+  readonly activity?: ActivityView;
+  readonly onToggleChain: (id: string) => void;
+  readonly entryId?: number;
+  readonly durationMs?: number;
+  readonly completedAt?: number;
+  readonly fork?: MessageForkAction;
+  readonly animate: boolean;
+}
+
+function sameTools(a: readonly SnapshotTool[], b: readonly SnapshotTool[]): boolean {
+  if (a === b) return true;
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) {
+    if (a[i] !== b[i]) return false;
+  }
+  return true;
+}
+
+const ChatTranscriptRow = memo(
+  function ChatTranscriptRow({
+    id,
+    expanded,
+    origin,
+    message,
+    tools,
+    streaming,
+    activity,
+    onToggleChain,
+    entryId,
+    durationMs,
+    completedAt,
+    fork,
+    animate,
+  }: ChatTranscriptRowProps) {
+    const state = useMemo(() => ({ id, expanded }), [id, expanded]);
+    return (
+      <ChatMessageState value={state}>
+        {origin && <p className="mb-1 text-right text-xs text-subtle">{origin}</p>}
+        <ChatMessage
+          message={message}
+          tools={tools}
+          streaming={streaming}
+          activity={activity}
+          onToggleChain={onToggleChain}
+          entryId={entryId}
+          durationMs={durationMs}
+          completedAt={completedAt}
+          fork={fork}
+          animate={animate}
+        />
+      </ChatMessageState>
+    );
+  },
+  (prev, next) =>
+    prev.id === next.id &&
+    prev.expanded === next.expanded &&
+    prev.origin === next.origin &&
+    prev.message === next.message &&
+    prev.streaming === next.streaming &&
+    prev.onToggleChain === next.onToggleChain &&
+    prev.entryId === next.entryId &&
+    prev.durationMs === next.durationMs &&
+    prev.completedAt === next.completedAt &&
+    prev.fork === next.fork &&
+    prev.animate === next.animate &&
+    sameTools(prev.tools, next.tools) &&
+    sameActivityView(prev.activity, next.activity),
+);
 
 function summaryTop(viewport: HTMLElement | null, id: string) {
   return [...(viewport?.querySelectorAll<HTMLElement>("[data-activity-summary]") ?? [])]

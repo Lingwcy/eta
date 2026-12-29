@@ -355,3 +355,36 @@ test.each(devices)("guest remembered $deviceType device permission is denied", a
     manager.dispose();
   }
 });
+
+test("guest popup and navigation guards deny malformed http(s) URLs without throwing", async () => {
+  const { manager, guest, send } = setup();
+  try {
+    await manager.command({ type: "create", id: "web", url: "https://example.com/" });
+    const contents = guest().webContents;
+    const before = send.mock.calls.length;
+
+    for (const invalid of [
+      "",
+      "https://[invalid",
+      "http://:80",
+      "javascript:alert(1)",
+      "file:///private",
+    ]) {
+      expect(() => contents.openWindow?.({ url: invalid })).not.toThrow();
+      expect(contents.openWindow?.({ url: invalid })).toEqual({ action: "deny" });
+    }
+    expect(send.mock.calls.length).toBe(before);
+
+    for (const eventName of ["will-navigate", "will-redirect"] as const) {
+      const blocked = vi.fn();
+      contents.emit(eventName, { preventDefault: blocked }, "https://[invalid");
+      expect(blocked).toHaveBeenCalledOnce();
+
+      const allowed = vi.fn();
+      contents.emit(eventName, { preventDefault: allowed }, "https://example.org/ok");
+      expect(allowed).not.toHaveBeenCalled();
+    }
+  } finally {
+    manager.dispose();
+  }
+});
