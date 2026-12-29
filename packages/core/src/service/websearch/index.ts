@@ -176,7 +176,14 @@ export function createWebSearchEngine(options: WebSearchEngineOptions): WebSearc
     string,
     { readonly expiresAt: number; readonly value: WebSearchResponse }
   >();
-  const inFlight = new Map<string, Promise<WebSearchResponse>>();
+  interface InFlightEntry {
+    readonly generation: number;
+    readonly controller: AbortController;
+    readonly promise: Promise<WebSearchResponse>;
+    waiters: number;
+  }
+  let cacheGeneration = 0;
+  const inFlight = new Map<string, InFlightEntry>();
 
   const pruneCooldowns = (timestamp: number) => {
     for (const [id, entry] of cooldowns) {
@@ -435,8 +442,16 @@ export function createWebSearchEngine(options: WebSearchEngineOptions): WebSearc
   return {
     async search(input, execOptions = {}) {
       const normalized = normalizeQuery(input);
+      const generation = cacheGeneration;
       const settings = await options.readSettings();
       const selection: WebSearchSelection = input.providerOverride ?? settings.provider ?? "auto";
+      const abortError = () =>
+        new WebSearchProviderError({
+          providerId: selection === "auto" ? "exa" : selection,
+          kind: "aborted",
+          message: "Web search cancelled",
+        });
+      if (execOptions.signal?.aborted) throw abortError();
       const key = cacheKeyFor(
         selection,
         execOptions.preferredModelProvider,
@@ -444,62 +459,83 @@ export function createWebSearchEngine(options: WebSearchEngineOptions): WebSearc
         normalized,
       );
 
-      if (!execOptions.bypassCache) {
+      if (!execOptions.bypassCache && generation === cacheGeneration) {
         const cached = readCache(key);
         if (cached) return cached;
       }
 
-      // Only coalesce non-abortable or shared callers without a dedicated abort signal,
-      // or join existing in-flight request while still honoring caller abort immediately.
-      const existing = !execOptions.bypassCache ? inFlight.get(key) : undefined;
-      if (existing) {
-        if (!execOptions.signal) return existing;
-        return await new Promise<WebSearchResponse>((resolve, reject) => {
-          const onAbort = () =>
-            reject(
-              new WebSearchProviderError({
-                providerId: selection === "auto" ? "exa" : selection,
-                kind: "aborted",
-                message: "Web search cancelled",
-              }),
-            );
-          if (execOptions.signal!.aborted) {
-            onAbort();
-            return;
-          }
-          execOptions.signal!.addEventListener("abort", onAbort, { once: true });
-          existing.then(
-            (res) => {
-              execOptions.signal!.removeEventListener("abort", onAbort);
-              resolve(res);
-            },
-            (err) => {
-              execOptions.signal!.removeEventListener("abort", onAbort);
-              reject(err);
-            },
-          );
-        });
+      if (execOptions.bypassCache || generation !== cacheGeneration) {
+        return await executeSearch(
+          normalized,
+          selection,
+          settings.searxngUrl,
+          settings.models,
+          execOptions,
+        );
       }
 
-      const promise = executeSearch(
-        normalized,
-        selection,
-        settings.searxngUrl,
-        settings.models,
-        execOptions,
-      );
-      if (!execOptions.bypassCache) {
-        inFlight.set(key, promise);
+      // Coalesce concurrent callers onto a shared controller so one caller's abort
+      // cancels only itself; abort upstream only when every waiter has cancelled.
+      let entry = inFlight.get(key);
+      if (!entry || entry.generation !== cacheGeneration) {
+        const controller = new AbortController();
+        const sharedPromise = executeSearch(
+          normalized,
+          selection,
+          settings.searxngUrl,
+          settings.models,
+          { ...execOptions, signal: controller.signal },
+        ).then((result) => {
+          if (generation === cacheGeneration && result.results.length > 0) {
+            writeCache(key, result);
+          }
+          return result;
+        });
+        const created: InFlightEntry = {
+          generation,
+          controller,
+          promise: sharedPromise,
+          waiters: 0,
+        };
+        sharedPromise
+          .finally(() => {
+            if (inFlight.get(key) === created) inFlight.delete(key);
+          })
+          .catch(() => {});
+        inFlight.set(key, created);
+        entry = created;
       }
-      try {
-        const result = await promise;
-        if (!execOptions.bypassCache && result.results.length > 0) {
-          writeCache(key, result);
-        }
-        return result;
-      } finally {
-        if (inFlight.get(key) === promise) inFlight.delete(key);
-      }
+
+      const active = entry;
+      active.waiters++;
+      return await new Promise<WebSearchResponse>((resolve, reject) => {
+        let settled = false;
+        const onAbort = () => {
+          if (settled) return;
+          settled = true;
+          active.waiters--;
+          if (active.waiters <= 0) {
+            if (inFlight.get(key) === active) inFlight.delete(key);
+            active.controller.abort();
+          }
+          reject(abortError());
+        };
+        execOptions.signal?.addEventListener("abort", onAbort, { once: true });
+        active.promise.then(
+          (res) => {
+            if (settled) return;
+            settled = true;
+            execOptions.signal?.removeEventListener("abort", onAbort);
+            resolve(res);
+          },
+          (err) => {
+            if (settled) return;
+            settled = true;
+            execOptions.signal?.removeEventListener("abort", onAbort);
+            reject(err);
+          },
+        );
+      });
     },
 
     async status(): Promise<WebSearchStatusSnapshot> {
@@ -577,8 +613,10 @@ export function createWebSearchEngine(options: WebSearchEngineOptions): WebSearc
     },
 
     invalidateCache() {
+      cacheGeneration++;
       cache.clear();
       cooldowns.clear();
+      inFlight.clear();
     },
   };
 }
