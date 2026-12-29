@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process";
-import { accessSync, constants, readdirSync } from "node:fs";
+import { accessSync, constants, readdirSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { delimiter, join } from "node:path";
 import { NdjsonLineSplitter } from "./ndjson.ts";
@@ -17,6 +17,7 @@ export interface StreamingRunResult {
 
 function isExecutable(filePath: string): boolean {
   try {
+    if (!statSync(filePath).isFile()) return false;
     accessSync(filePath, process.platform === "win32" ? constants.F_OK : constants.X_OK);
     return true;
   } catch {
@@ -106,6 +107,11 @@ export function runCommand(
   } = {},
 ): Promise<ExecCommandResult> {
   return new Promise((resolve, reject) => {
+    if (options.signal?.aborted) {
+      reject(new Error(`Command aborted: ${binary}`));
+      return;
+    }
+
     const timeoutMs = options.timeoutMs ?? 15_000;
     const child = spawn(binary, [...args], {
       cwd: options.cwd,
@@ -116,19 +122,37 @@ export function runCommand(
     let stdout = "";
     let stderr = "";
     let settled = false;
+    let forceKillTimer: ReturnType<typeof setTimeout> | undefined;
 
     const cleanup = () => {
       clearTimeout(timer);
       options.signal?.removeEventListener("abort", onAbort);
     };
 
+    const clearForceKill = () => {
+      if (forceKillTimer) {
+        clearTimeout(forceKillTimer);
+        forceKillTimer = undefined;
+      }
+    };
+
     const terminate = (reason: Error) => {
       if (settled) return;
       settled = true;
       cleanup();
-      child.kill("SIGTERM");
-      const force = setTimeout(() => child.kill("SIGKILL"), 2000);
-      force.unref?.();
+      if (child.exitCode === null && !child.killed) {
+        child.kill("SIGTERM");
+        forceKillTimer = setTimeout(() => {
+          if (child.exitCode === null) {
+            try {
+              child.kill("SIGKILL");
+            } catch {
+              // Child already exited.
+            }
+          }
+        }, 2000);
+        forceKillTimer.unref?.();
+      }
       reject(reason);
     };
 
@@ -137,12 +161,24 @@ export function runCommand(
       () => terminate(new Error(`Command timed out after ${timeoutMs}ms: ${binary}`)),
       timeoutMs,
     );
+    timer.unref?.();
+
+    child.on("error", (error) => {
+      clearForceKill();
+      if (settled) return;
+      settled = true;
+      cleanup();
+      reject(error);
+    });
+    child.on("close", (code) => {
+      clearForceKill();
+      if (settled) return;
+      settled = true;
+      cleanup();
+      resolve({ exitCode: code ?? 1, stdout, stderr });
+    });
 
     if (options.signal) {
-      if (options.signal.aborted) {
-        onAbort();
-        return;
-      }
       options.signal.addEventListener("abort", onAbort, { once: true });
     }
 
@@ -158,19 +194,6 @@ export function runCommand(
     });
     child.stderr?.on("data", (chunk: string) => {
       if (stderr.length < 256 * 1024) stderr += chunk;
-    });
-
-    child.on("error", (error) => {
-      if (settled) return;
-      settled = true;
-      cleanup();
-      reject(error);
-    });
-    child.on("close", (code) => {
-      if (settled) return;
-      settled = true;
-      cleanup();
-      resolve({ exitCode: code ?? 1, stdout, stderr });
     });
   });
 }
@@ -188,6 +211,11 @@ export function spawnStreamingCommand(
   },
 ): Promise<StreamingRunResult> {
   return new Promise((resolve, reject) => {
+    if (options.signal?.aborted) {
+      resolve({ exitCode: 1, stderr: "" });
+      return;
+    }
+
     const child = spawn(binary, [...args], {
       cwd: options.cwd,
       env: buildChildEnv(options.env),
@@ -209,20 +237,22 @@ export function spawnStreamingCommand(
     };
 
     const onAbort = () => {
-      if (settled) return;
+      if (settled || child.exitCode !== null) return;
       child.kill("SIGTERM");
       killTimer = setTimeout(() => {
-        if (!settled) child.kill("SIGKILL");
+        if (!settled && child.exitCode === null) {
+          try {
+            child.kill("SIGKILL");
+          } catch {
+            // Child already exited.
+          }
+        }
       }, 2500);
       killTimer.unref?.();
     };
 
     if (options.signal) {
-      if (options.signal.aborted) {
-        onAbort();
-      } else {
-        options.signal.addEventListener("abort", onAbort, { once: true });
-      }
+      options.signal.addEventListener("abort", onAbort, { once: true });
     }
 
     if (options.stdin !== undefined && child.stdin) {
