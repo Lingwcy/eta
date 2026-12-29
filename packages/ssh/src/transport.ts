@@ -3,6 +3,7 @@ import { posix } from "node:path";
 import {
   buildSshBaseArgs,
   computeControlPath,
+  remotePathShellExpr,
   shellQuotePosix,
   SshValidationError,
   validateSshBinding,
@@ -79,12 +80,6 @@ export function classifySshStderr(stderr: string): { code: SshProbeErrorCode; me
     code: "unknown",
     message: cleaned || "SSH connection failed.",
   };
-}
-
-function remotePathShellExpr(remotePath: string): string {
-  if (remotePath === "~") return '"$HOME"';
-  if (remotePath.startsWith("~/")) return `"$HOME"/${shellQuotePosix(remotePath.slice(2))}`;
-  return shellQuotePosix(remotePath);
 }
 
 export function buildSshProbeCommand(remoteCwd?: string): string {
@@ -298,13 +293,16 @@ export async function listSshRemoteDirectories(
   if (/[\0\r\n]/.test(requested)) {
     throw new SshValidationError("Invalid remote directory path.");
   }
+  if (options?.signal?.aborted) {
+    throw new Error("Listing remote directories was cancelled.");
+  }
 
   const timeoutMs = Math.max(1000, options?.timeoutMs ?? 10_000);
   const sshBinary = options?.sshBinary ?? "ssh";
   const listScript = [
     `cd -- ${remotePathShellExpr(requested)} 2>/dev/null || exit 44`,
     'abs="$(pwd -P 2>/dev/null || pwd)"',
-    "printf '__ETA_DIR__=%s\\0' \"$abs\"",
+    "printf '\\0__ETA_DIR__=%s\\0' \"$abs\"",
     "dcount=0",
     "for entry in * .[!.]* ..?*; do",
     '  [ -d "$entry" ] || continue',
@@ -380,10 +378,13 @@ export async function listSshRemoteDirectories(
     }, timeoutMs);
     timer.unref?.();
 
+    const maxOutputBytes = 512 * 1024;
     child.stdout?.on("data", (chunk: Buffer) => {
-      if (totalBytes < 512 * 1024) {
-        chunks.push(chunk);
-        totalBytes += chunk.length;
+      const remaining = maxOutputBytes - totalBytes;
+      if (remaining > 0) {
+        const slice = chunk.length > remaining ? chunk.subarray(0, remaining) : chunk;
+        chunks.push(slice);
+        totalBytes += slice.length;
       }
     });
     child.stderr?.setEncoding("utf8");
@@ -405,17 +406,17 @@ export async function listSshRemoteDirectories(
         }
         const raw = Buffer.concat(chunks).toString("utf8");
         const parts = raw.split("\0").filter((item) => item.length > 0);
-        const header = parts[0];
-        if (!header || !header.startsWith("__ETA_DIR__=")) {
+        const headerIndex = parts.findIndex((item) => item.startsWith("__ETA_DIR__="));
+        if (headerIndex < 0) {
           reject(new Error("Remote host did not return directory listing."));
           return;
         }
-        const currentPath = header.slice("__ETA_DIR__=".length) || "/";
+        const currentPath = parts[headerIndex]!.slice("__ETA_DIR__=".length) || "/";
         const parent = currentPath === "/" ? undefined : posix.dirname(currentPath);
         const dirs: SshRemoteDirEntry[] = [];
         const files: SshRemoteDirEntry[] = [];
         const seen = new Set<string>();
-        for (const item of parts.slice(1)) {
+        for (const item of parts.slice(headerIndex + 1)) {
           let kind: "dir" | "file" = "dir";
           let name = item;
           if (item.startsWith("d:")) {

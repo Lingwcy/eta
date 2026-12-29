@@ -22,6 +22,7 @@ export interface ParseSshConfigOptions {
 
 interface HostRule {
   readonly patterns: readonly string[];
+  readonly conditions: readonly (readonly string[])[];
   readonly directives: DirectiveBag;
   readonly sourceFile: string;
 }
@@ -101,26 +102,54 @@ function isConcretePattern(pattern: string): boolean {
   return isValidSshToken(pattern);
 }
 
-function globToRegExp(pattern: string): RegExp {
-  const escaped = pattern.replace(/[.+^${}()|[\]\\]/g, "\\$&");
-  const regexBody = escaped.replaceAll("*", ".*").replaceAll("?", ".");
-  return new RegExp(`^${regexBody}$`);
+function matchesGlob(pattern: string, text: string): boolean {
+  let pi = 0;
+  let ti = 0;
+  let starIdx = -1;
+  let matchIdx = 0;
+  while (ti < text.length) {
+    if (pi < pattern.length && (pattern[pi] === "?" || pattern[pi] === text[ti])) {
+      pi += 1;
+      ti += 1;
+    } else if (pi < pattern.length && pattern[pi] === "*") {
+      starIdx = pi;
+      matchIdx = ti;
+      pi += 1;
+    } else if (starIdx !== -1) {
+      pi = starIdx + 1;
+      matchIdx += 1;
+      ti = matchIdx;
+    } else {
+      return false;
+    }
+  }
+  while (pi < pattern.length && pattern[pi] === "*") {
+    pi += 1;
+  }
+  return pi === pattern.length;
 }
 
 function matchesHostPatterns(alias: string, patterns: readonly string[]): boolean {
   let matched = false;
   for (const pattern of patterns) {
     if (pattern.startsWith("!")) {
-      if (globToRegExp(pattern.slice(1)).test(alias)) {
+      if (matchesGlob(pattern.slice(1), alias)) {
         return false;
       }
       continue;
     }
-    if (globToRegExp(pattern).test(alias)) {
+    if (matchesGlob(pattern, alias)) {
       matched = true;
     }
   }
   return matched;
+}
+
+function matchesRule(alias: string, rule: HostRule): boolean {
+  return (
+    rule.conditions.every((patterns) => matchesHostPatterns(alias, patterns)) &&
+    matchesHostPatterns(alias, rule.patterns)
+  );
 }
 
 function applyDirective(
@@ -187,11 +216,13 @@ async function expandIncludePattern(
   const filePattern = fullPattern.slice(
     parent.length + (parent.endsWith("/") || parent.endsWith("\\") ? 0 : 1),
   );
-  const matcher = globToRegExp(filePattern);
   try {
     const entries = await readdir(parent, { withFileTypes: true });
     return entries
-      .filter((entry) => (entry.isFile() || entry.isSymbolicLink()) && matcher.test(entry.name))
+      .filter(
+        (entry) =>
+          (entry.isFile() || entry.isSymbolicLink()) && matchesGlob(filePattern, entry.name),
+      )
       .map((entry) => join(parent, entry.name))
       .sort((a, b) => a.localeCompare(b));
   } catch {
@@ -217,87 +248,110 @@ export async function parseSshConfigFile(
 ): Promise<ParsedSshConfigHost[]> {
   const homeDir = options?.homeDir ?? homedir();
   const maxDepth = options?.maxDepth ?? 16;
+  const maxIncludedFiles = 256;
   const rules: HostRule[] = [];
   const concreteOrder: string[] = [];
   const concreteSource = new Map<string, string>();
-  const visited = new Set<string>();
+  const activeStack = new Set<string>();
+  let parsedFiles = 0;
 
-  const parseFile = async (filePath: string, depth: number): Promise<void> => {
-    if (depth > maxDepth) return;
+  const parseFile = async (
+    filePath: string,
+    depth: number,
+    enclosingConditions: readonly (readonly string[])[],
+  ): Promise<void> => {
+    if (depth > maxDepth || parsedFiles >= maxIncludedFiles) return;
     const key = await canonicalFileKey(filePath);
-    if (visited.has(key)) return;
-    visited.add(key);
-
-    let content: string;
+    if (activeStack.has(key)) return;
+    activeStack.add(key);
+    parsedFiles += 1;
     try {
-      content = await readFile(filePath, "utf8");
-    } catch {
-      return;
-    }
+      let content: string;
+      try {
+        content = await readFile(filePath, "utf8");
+      } catch {
+        return;
+      }
 
-    const baseDir = filePath.startsWith("/etc/ssh") ? "/etc/ssh" : join(homeDir, ".ssh");
-    let currentRule: HostRule | null = {
-      patterns: ["*"],
-      directives: emptyBag(),
-      sourceFile: filePath,
-    };
-    rules.push(currentRule);
-    let inMatchBlock = false;
+      const baseDir = filePath.startsWith("/etc/ssh") ? "/etc/ssh" : join(homeDir, ".ssh");
+      let currentRule: HostRule | null = {
+        patterns: ["*"],
+        conditions: enclosingConditions,
+        directives: emptyBag(),
+        sourceFile: filePath,
+      };
+      let inExplicitHost = false;
+      rules.push(currentRule);
+      let inMatchBlock = false;
 
-    for (const rawLine of content.split(/\r?\n/)) {
-      const parsed = parseConfigLine(rawLine);
-      if (!parsed) continue;
+      for (const rawLine of content.split(/\r?\n/)) {
+        const parsed = parseConfigLine(rawLine);
+        if (!parsed) continue;
 
-      const { keyword, args } = parsed;
-      if (keyword === "host") {
-        inMatchBlock = false;
-        currentRule = {
-          patterns: args,
-          directives: emptyBag(),
-          sourceFile: filePath,
-        };
-        rules.push(currentRule);
-        for (const pattern of args) {
-          if (isConcretePattern(pattern) && !concreteSource.has(pattern)) {
-            concreteOrder.push(pattern);
-            concreteSource.set(pattern, filePath);
+        const { keyword, args } = parsed;
+        if (keyword === "host") {
+          inMatchBlock = false;
+          inExplicitHost = true;
+          currentRule = {
+            patterns: args,
+            conditions: enclosingConditions,
+            directives: emptyBag(),
+            sourceFile: filePath,
+          };
+          rules.push(currentRule);
+          for (const pattern of args) {
+            if (
+              isConcretePattern(pattern) &&
+              enclosingConditions.every((cond) => matchesHostPatterns(pattern, cond)) &&
+              !concreteSource.has(pattern)
+            ) {
+              concreteOrder.push(pattern);
+              concreteSource.set(pattern, filePath);
+            }
           }
+          continue;
         }
-        continue;
-      }
 
-      if (keyword === "match") {
-        // Stop applying subsequent directives to the preceding `Host` stanza.
-        inMatchBlock = true;
-        currentRule = null;
-        continue;
-      }
+        if (keyword === "match") {
+          // Stop applying subsequent directives to the preceding `Host` stanza.
+          inMatchBlock = true;
+          inExplicitHost = false;
+          currentRule = null;
+          continue;
+        }
 
-      if (keyword === "include") {
-        // Conditional Include inside Match is skipped; unconditional or Host-scoped Includes are expanded in order.
-        if (inMatchBlock) continue;
-        for (const includeArg of args) {
-          const targets = await expandIncludePattern(includeArg, baseDir, homeDir);
-          for (const target of targets) {
-            await parseFile(target, depth + 1);
+        if (keyword === "include") {
+          // Conditional Include inside Match is skipped; unconditional or Host-scoped Includes are expanded in order.
+          if (inMatchBlock) continue;
+          const nextConditions =
+            inExplicitHost && currentRule
+              ? [...enclosingConditions, currentRule.patterns]
+              : enclosingConditions;
+          for (const includeArg of args) {
+            const targets = await expandIncludePattern(includeArg, baseDir, homeDir);
+            for (const target of targets) {
+              await parseFile(target, depth + 1, nextConditions);
+            }
           }
+          continue;
         }
-        continue;
-      }
 
-      if (!inMatchBlock && currentRule) {
-        applyDirective(currentRule.directives, keyword, args, homeDir);
+        if (!inMatchBlock && currentRule) {
+          applyDirective(currentRule.directives, keyword, args, homeDir);
+        }
       }
+    } finally {
+      activeStack.delete(key);
     }
   };
 
-  await parseFile(configPath, 0);
+  await parseFile(configPath, 0, []);
 
   const hosts: ParsedSshConfigHost[] = [];
   for (const alias of concreteOrder) {
     const resolvedBag = emptyBag();
     for (const rule of rules) {
-      if (!matchesHostPatterns(alias, rule.patterns)) continue;
+      if (!matchesRule(alias, rule)) continue;
       if (resolvedBag.hostName === undefined && rule.directives.hostName !== undefined) {
         resolvedBag.hostName = rule.directives.hostName;
       }
@@ -351,6 +405,7 @@ export function parseSshConfigContent(
 
   let currentRule: HostRule | null = {
     patterns: ["*"],
+    conditions: [],
     directives: emptyBag(),
     sourceFile,
   };
@@ -364,7 +419,7 @@ export function parseSshConfigContent(
     const { keyword, args } = parsed;
     if (keyword === "host") {
       inMatchBlock = false;
-      currentRule = { patterns: args, directives: emptyBag(), sourceFile };
+      currentRule = { patterns: args, conditions: [], directives: emptyBag(), sourceFile };
       rules.push(currentRule);
       for (const pattern of args) {
         if (isConcretePattern(pattern) && !seenAliases.has(pattern)) {

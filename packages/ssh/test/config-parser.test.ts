@@ -116,4 +116,63 @@ Host constructor __proto__ toString
       port: 2200,
     });
   });
+
+  it("scopes Include directives inside a Host stanza without leaking to unrelated hosts", async () => {
+    const home = await makeTempDir();
+    const sshDir = join(home, ".ssh");
+    await mkdir(sshDir, { recursive: true });
+
+    await writeFile(
+      join(sshDir, "config"),
+      [
+        "Host prod-box",
+        "  HostName 10.2.0.1",
+        "  Include prod-extra.conf",
+        "",
+        "Host dev-box",
+        "  HostName 10.2.0.2",
+        "  Include shared.conf",
+        "",
+        "Host qa-box",
+        "  HostName 10.2.0.3",
+        "  Include shared.conf",
+      ].join("\n"),
+    );
+    await writeFile(
+      join(sshDir, "prod-extra.conf"),
+      ["User root", "ProxyJump bastion.prod", "Host *", "  Port 2222"].join("\n"),
+    );
+    await writeFile(join(sshDir, "shared.conf"), "User ci\n");
+
+    const hosts = await parseSshConfigFile(join(sshDir, "config"), { homeDir: home });
+    const byAlias = new Map(hosts.map((h) => [h.alias, h]));
+
+    expect(byAlias.get("prod-box")).toMatchObject({
+      hostName: "10.2.0.1",
+      user: "root",
+      proxyJump: "bastion.prod",
+      port: 2222,
+    });
+    expect(byAlias.get("dev-box")).toMatchObject({
+      hostName: "10.2.0.2",
+      user: "ci",
+    });
+    expect(byAlias.get("dev-box")?.proxyJump).toBeUndefined();
+    expect(byAlias.get("dev-box")?.port).toBeUndefined();
+    // Repeated Include under another Host stanza still applies (not suppressed by global visited set).
+    expect(byAlias.get("qa-box")).toMatchObject({
+      hostName: "10.2.0.3",
+      user: "ci",
+    });
+  });
+
+  it("evaluates multi-wildcard host patterns in linear time without backtracking stalls", () => {
+    const pattern = `${"*a".repeat(25)}b`;
+    const alias = "a".repeat(60);
+    const content = `Host ${pattern}\n  User slow\n\nHost ${alias}\n  HostName 10.0.0.1\n`;
+    const started = Date.now();
+    const hosts = parseSshConfigContent(content, { homeDir: "/home/tester" });
+    expect(Date.now() - started).toBeLessThan(200);
+    expect(hosts.find((h) => h.alias === alias)?.user).toBeUndefined();
+  });
 });
