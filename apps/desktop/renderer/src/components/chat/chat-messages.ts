@@ -78,10 +78,18 @@ export function getChatMessages(
 
 type TranscriptMessage = AgentSnapshot["transcript"][number]["message"];
 
-export function messageToolCallIds(message: TranscriptMessage) {
-  return message.role === "assistant"
-    ? message.content.flatMap((part) => (part.type === "toolCall" ? [part.id] : []))
-    : [];
+const EMPTY_CALL_IDS: readonly string[] = [];
+
+export function messageToolCallIds(message: TranscriptMessage): readonly string[] {
+  if (message.role !== "assistant") return EMPTY_CALL_IDS;
+  let ids: string[] | undefined;
+  for (const part of message.content) {
+    if (part.type === "toolCall") {
+      if (!ids) ids = [part.id];
+      else ids.push(part.id);
+    }
+  }
+  return ids ?? EMPTY_CALL_IDS;
 }
 
 function hasThinking(message: TranscriptMessage) {
