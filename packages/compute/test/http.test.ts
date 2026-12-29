@@ -78,4 +78,56 @@ describe("compute HTTP and direct SSH tunnel hardening", () => {
       await new Promise<void>((resolve) => server.close(() => resolve()));
     }
   });
+
+  it("rejects pre-aborted requests without connecting, rejects non-serializable bodies, and fails fast on premature close", async () => {
+    let connections = 0;
+    const server = createServer((req, res) => {
+      connections += 1;
+      if (req.url === "/drop") {
+        res.writeHead(200, { "Content-Type": "application/json", "Content-Length": "100" });
+        res.write("partial");
+        res.socket?.destroy();
+        return;
+      }
+      res.writeHead(200);
+      res.end("{}");
+    });
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", () => resolve()));
+    try {
+      const { port } = server.address() as AddressInfo;
+      const controller = new AbortController();
+      controller.abort();
+      await expect(
+        nodeHttpTransport({
+          method: "GET",
+          url: `http://127.0.0.1:${port}/never`,
+          signal: controller.signal,
+        }),
+      ).rejects.toMatchObject({ code: "Timeout" });
+      await new Promise((resolve) => setTimeout(resolve, 30));
+      expect(connections).toBe(0);
+
+      const circular: Record<string, unknown> = {};
+      circular.self = circular;
+      await expect(
+        nodeHttpTransport({
+          method: "POST",
+          url: `http://127.0.0.1:${port}/json`,
+          body: circular,
+        }),
+      ).rejects.toMatchObject({ code: "InvalidInput" });
+
+      const started = Date.now();
+      await expect(
+        nodeHttpTransport({
+          method: "GET",
+          url: `http://127.0.0.1:${port}/drop`,
+          timeoutMs: 10_000,
+        }),
+      ).rejects.toMatchObject({ code: "CommandFailed" });
+      expect(Date.now() - started).toBeLessThan(2_000);
+    } finally {
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
+  });
 });

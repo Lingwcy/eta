@@ -68,8 +68,24 @@ export const nodeHttpTransport: HttpTransport = (req) =>
       return;
     }
 
+    if (req.signal?.aborted) {
+      reject(new ComputeError("Timeout", `Request aborted: ${req.method} ${url.pathname}`));
+      return;
+    }
+
     const hasBody = req.body !== undefined;
-    const payload = hasBody ? Buffer.from(JSON.stringify(req.body), "utf8") : undefined;
+    let payload: Buffer | undefined;
+    if (hasBody) {
+      try {
+        const serialized = JSON.stringify(req.body);
+        if (serialized !== undefined) {
+          payload = Buffer.from(serialized, "utf8");
+        }
+      } catch {
+        reject(new ComputeError("InvalidInput", "Request body is not JSON-serializable."));
+        return;
+      }
+    }
     const headers: Record<string, string> = {
       Accept: "application/json",
       ...req.headers,
@@ -142,6 +158,13 @@ export const nodeHttpTransport: HttpTransport = (req) =>
         res.on("end", () => {
           const text = Buffer.concat(chunks, totalBytes).toString("utf8");
           finish(() => resolve({ status: res.statusCode ?? 0, text }));
+        });
+        res.on("close", () => {
+          if (!settled && !res.complete) {
+            finish(() =>
+              reject(new ComputeError("CommandFailed", "HTTP response ended prematurely.")),
+            );
+          }
         });
         res.on("error", (error) => {
           finish(() =>
