@@ -10,11 +10,13 @@ export const DialogClose = BaseDialog.Close;
 export const DialogTitle = BaseDialog.Title;
 
 export function DialogHeader({
+  icon,
   title,
   closeLabel,
   disabled,
   onClose,
 }: {
+  icon?: ReactNode;
   title: ReactNode;
   closeLabel: string;
   disabled?: boolean;
@@ -22,9 +24,12 @@ export function DialogHeader({
 }) {
   return (
     <div className="flex items-center justify-between gap-2">
-      <BaseDialog.Title className="min-w-0 truncate text-sm font-semibold text-heading">
-        {title}
-      </BaseDialog.Title>
+      <div className="flex min-w-0 items-center gap-2">
+        {icon}
+        <BaseDialog.Title className="min-w-0 truncate text-sm font-semibold text-heading">
+          {title}
+        </BaseDialog.Title>
+      </div>
       {onClose ? (
         <Button
           variant="ghost-muted"
@@ -71,10 +76,10 @@ export function DialogContent({
 }) {
   return (
     <BaseDialog.Portal>
-      <BaseDialog.Backdrop className="fixed inset-0 z-30 bg-black/20 transition-opacity duration-(--eta-duration-normal) ease-(--eta-ease-out) data-starting-style:opacity-0 data-ending-style:duration-(--eta-duration-exit) data-ending-style:ease-(--eta-ease-in) data-ending-style:opacity-0 dark:bg-black/50 motion-reduce:duration-(--eta-duration-fast)" />
+      <BaseDialog.Backdrop className="fixed inset-0 z-30 overflow-hidden overscroll-contain bg-black/20 transition-opacity duration-(--eta-duration-normal) ease-(--eta-ease-out) data-starting-style:opacity-0 data-ending-style:duration-(--eta-duration-exit) data-ending-style:ease-(--eta-ease-in) data-ending-style:opacity-0 dark:bg-black/50 motion-reduce:duration-(--eta-duration-fast)" />
       <BaseDialog.Popup
         className={cn(
-          "fixed top-[10dvh] left-1/2 z-40 flex max-h-[80dvh] w-[calc(100vw-32px)] max-w-[560px] -translate-x-1/2 flex-col overflow-hidden rounded-[14px] bg-raised shadow-2xl ring-1 ring-contrast/8 outline-none transition-[opacity,scale] duration-(--eta-duration-panel) ease-(--eta-ease-out) motion-safe:data-starting-style:scale-[0.96] data-starting-style:opacity-0 data-ending-style:duration-(--eta-duration-exit) data-ending-style:ease-(--eta-ease-in) motion-safe:data-ending-style:scale-[0.97] data-ending-style:opacity-0 motion-reduce:duration-(--eta-duration-fast)",
+          "fixed top-[10dvh] left-1/2 z-40 flex max-h-[80dvh] w-[calc(100vw-32px)] max-w-[560px] -translate-x-1/2 flex-col overflow-hidden overscroll-contain rounded-[14px] bg-raised shadow-2xl ring-1 ring-contrast/8 outline-none transition-[opacity,scale] duration-(--eta-duration-panel) ease-(--eta-ease-out) motion-safe:data-starting-style:scale-[0.96] data-starting-style:opacity-0 data-ending-style:duration-(--eta-duration-exit) data-ending-style:ease-(--eta-ease-in) motion-safe:data-ending-style:scale-[0.97] data-ending-style:opacity-0 motion-reduce:duration-(--eta-duration-fast)",
           className,
           variant === "form" && "top-1/2 max-w-[600px] -translate-y-1/2 bg-raised p-5",
           variant === "dense-form" &&

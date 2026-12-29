@@ -12,14 +12,18 @@ import {
   HardDrive,
   Home,
   RotateCw,
-  X,
 } from "lucide-react";
 import type { SshBinding, SshRemoteDirListing } from "@eta/core/shared/ssh";
 import { t } from "@/i18n";
 import { Button } from "@/components/ui/button";
-import { Dialog, DialogClose, DialogContent, DialogTitle } from "@/components/ui/dialog";
+import { Dialog, DialogContent, DialogHeader } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
-import { ScrollArea, ScrollAreaViewport } from "@/components/ui/scroll-area";
+import {
+  ScrollAreaContent,
+  ScrollAreaRoot,
+  ScrollAreaScrollbar,
+  ScrollAreaViewport,
+} from "@/components/ui/scroll-area";
 
 function formatFolderTrigger(remoteCwd: string | undefined, homeDir: string | undefined): string {
   const path = remoteCwd?.trim();
@@ -157,28 +161,18 @@ export function SshFolderPicker({
 
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent variant="form" aria-label={t("chat:sshFolder.dialogTitle")}>
-          <div className="flex items-center justify-between gap-2">
-            <div className="flex min-w-0 items-center gap-2">
-              <FolderOpen size={17} className="shrink-0 text-subtle" aria-hidden="true" />
-              <DialogTitle className="truncate text-[16px] font-semibold tracking-tight text-heading">
-                {t("chat:sshFolder.dialogTitle")}
-              </DialogTitle>
-              <span className="max-w-44 truncate rounded-md bg-surface-subtle px-1.5 py-0.5 font-mono text-[11px] text-subtle">
-                {binding.label ?? binding.target}
+          <DialogHeader
+            icon={<FolderOpen size={15} className="shrink-0 text-subtle" aria-hidden="true" />}
+            title={
+              <span className="inline-flex min-w-0 items-center gap-2">
+                <span className="truncate">{t("chat:sshFolder.dialogTitle")}</span>
+                <span className="max-w-44 shrink-0 truncate rounded-md border border-border/70 bg-surface-subtle px-1.5 py-px font-mono text-[11px] font-normal text-subtle">
+                  {binding.label ?? binding.target}
+                </span>
               </span>
-            </div>
-            <DialogClose
-              render={
-                <Button
-                  variant="ghost-muted"
-                  size="icon-xs"
-                  aria-label={t("chat:sshDialog.close")}
-                />
-              }
-            >
-              <X size={15} aria-hidden="true" />
-            </DialogClose>
-          </div>
+            }
+            closeLabel={t("chat:sshDialog.close")}
+          />
 
           <div className="mt-3 flex flex-wrap items-center gap-1">
             <Button
@@ -335,60 +329,63 @@ export function SshFolderPicker({
                 )}
               </div>
             ) : (
-              <ScrollArea>
-                <ScrollAreaViewport className="h-[300px]" overscroll="auto">
-                  <div className="flex flex-col gap-0.5 p-1.5">
-                    {visibleEntries.map((entry) =>
-                      entry.kind === "dir" ? (
-                        <Button
-                          key={entry.path}
-                          variant="ghost"
-                          size="row-sm"
-                          disabled={loading}
-                          title={entry.path}
-                          onClick={() => navigateTo(entry.path)}
-                        >
-                          <Folder size={16} className="shrink-0 text-brand" aria-hidden="true" />
-                          <span className="min-w-0 flex-1 truncate font-medium text-heading">
-                            {entry.name}
-                          </span>
-                          <ChevronRight
-                            size={14}
-                            className="shrink-0 text-muted"
-                            aria-hidden="true"
-                          />
-                        </Button>
-                      ) : (
-                        <div
-                          key={entry.path}
-                          title={entry.path}
-                          className="flex items-center gap-2 rounded-lg px-2 py-1.5 text-[13px] text-subtle opacity-60 select-none"
-                        >
-                          <File size={15} className="shrink-0 text-muted" aria-hidden="true" />
-                          <span className="min-w-0 flex-1 truncate">{entry.name}</span>
-                        </div>
-                      ),
-                    )}
-                  </div>
+              <ScrollAreaRoot>
+                <ScrollAreaViewport className="h-[280px]" overscroll="auto">
+                  <ScrollAreaContent gutter="overlay">
+                    <div className="flex flex-col gap-0.5 p-1">
+                      {visibleEntries.map((entry) =>
+                        entry.kind === "dir" ? (
+                          <Button
+                            key={entry.path}
+                            variant="menu"
+                            size="menu-item"
+                            disabled={loading}
+                            title={entry.path}
+                            onClick={() => navigateTo(entry.path)}
+                          >
+                            <Folder size={14} className="shrink-0 text-brand" aria-hidden="true" />
+                            <span className="min-w-0 flex-1 truncate font-medium">
+                              {entry.name}
+                            </span>
+                            <ChevronRight
+                              size={13}
+                              className="shrink-0 opacity-50"
+                              aria-hidden="true"
+                            />
+                          </Button>
+                        ) : (
+                          <div
+                            key={entry.path}
+                            title={entry.path}
+                            className="flex h-[26px] items-center gap-1.5 rounded-[5px] px-2 text-xs text-subtle opacity-60 select-none"
+                          >
+                            <File size={13.5} className="shrink-0 text-muted" aria-hidden="true" />
+                            <span className="min-w-0 flex-1 truncate">{entry.name}</span>
+                          </div>
+                        ),
+                      )}
+                    </div>
+                  </ScrollAreaContent>
                 </ScrollAreaViewport>
-              </ScrollArea>
+                <ScrollAreaScrollbar />
+              </ScrollAreaRoot>
             )}
           </div>
 
-          <div className="mt-3.5 flex items-center justify-between gap-3">
+          <div className="mt-3 flex items-center justify-between gap-3 border-t border-border-soft pt-3">
             <span
-              className="min-w-0 flex-1 truncate font-mono text-xs text-subtle"
+              className="min-w-0 flex-1 truncate font-mono text-[11px] text-subtle"
               title={listing?.path ?? fullPath}
             >
               {listing?.path ?? fullPath}
             </span>
-            <div className="flex shrink-0 items-center gap-2">
-              <Button variant="outline" size="default" onClick={() => setOpen(false)}>
+            <div className="flex shrink-0 items-center gap-1.5">
+              <Button variant="ghost-muted" size="compact" onClick={() => setOpen(false)}>
                 {t("chat:sshAuth.cancel")}
               </Button>
               <Button
                 variant="default"
-                size="default"
+                size="compact"
                 disabled={!listing || loading}
                 onClick={handleConfirm}
               >

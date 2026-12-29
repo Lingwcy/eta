@@ -5,7 +5,7 @@ import { bindingFromSshTarget } from "@eta/ssh/parse";
 import type { SshBinding, SshDiscoverySnapshot, SshTarget } from "@eta/core/shared/ssh";
 import { t } from "@/i18n";
 import { Button } from "@/components/ui/button";
-import { Popover, PopoverTrigger, PopoverContent } from "@/components/ui/popover";
+import { Popover, PopoverContent, PopoverSeparator, PopoverTrigger } from "@/components/ui/popover";
 import { Tooltip } from "@/components/ui/tooltip";
 import {
   Command,
@@ -320,7 +320,7 @@ export function EnvironmentPicker({
                     )}
                   </CommandList>
                 </Command>
-                <div className="mx-1.5 my-1 h-px shrink-0 bg-contrast/10" />
+                <PopoverSeparator />
                 <Button
                   variant="menu"
                   size="menu-item"

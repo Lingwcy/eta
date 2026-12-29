@@ -1,6 +1,6 @@
 import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { ChevronRight, X } from "lucide-react";
+import { ChevronRight } from "lucide-react";
 import type {
   AddComputeAccountInput,
   ComputeAuthStrategy,
@@ -8,7 +8,7 @@ import type {
 } from "@eta/compute/types";
 import { t } from "@/i18n";
 import { Button } from "@/components/ui/button";
-import { Dialog, DialogClose, DialogContent, DialogTitle } from "@/components/ui/dialog";
+import { Dialog, DialogContent, DialogFooter, DialogHeader } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { SegmentedControl } from "@/components/ui/segmented-control";
 import { Select } from "@/components/ui/select";
@@ -113,20 +113,14 @@ function AddAccountForm({
           void submit();
         }}
       >
-        <div className="flex items-center justify-between gap-4">
-          <DialogTitle className="text-sm font-medium text-foreground">
-            {t("compute:add.title")}
-          </DialogTitle>
-          <DialogClose
-            disabled={busy}
-            render={
-              <Button variant="ghost" size="icon-xs" aria-label={t("compute:action.cancel")}>
-                <X size={14} aria-hidden="true" />
-              </Button>
-            }
-          />
-        </div>
+        <DialogHeader
+          title={t("compute:add.title")}
+          closeLabel={t("compute:action.cancel")}
+          disabled={busy}
+        />
         <Select
+          variant="menu"
+          size="compact"
           value={provider}
           options={computePlatforms.map((item) => ({
             value: item.id,
@@ -138,6 +132,7 @@ function AddAccountForm({
           onValueChange={setProvider}
         />
         <Input
+          variant="compact"
           ref={nameInput}
           aria-label={t("compute:add.name")}
           placeholder={t("compute:add.name")}
@@ -157,14 +152,14 @@ function AddAccountForm({
             onChange={setApi}
           />
         )}
-        <div className="mt-1 flex justify-end gap-2">
+        <DialogFooter>
           <Button variant="ghost-muted" size="compact" disabled={busy} onClick={onClose}>
             {t("compute:action.cancel")}
           </Button>
           <Button size="compact" type="submit" disabled={busy || !canSubmit}>
             {t("compute:add.submit")}
           </Button>
-        </div>
+        </DialogFooter>
       </form>
     </DialogContent>
   );
@@ -211,6 +206,7 @@ function ColabFields({
       {advanced && (
         <div className="flex flex-col gap-2">
           <Input
+            variant="compact"
             aria-label={t("compute:add.sessionsPath")}
             placeholder="~/.config/colab-cli/sessions.json"
             value={value.configPath}
@@ -218,6 +214,7 @@ function ColabFields({
             disabled={busy}
           />
           <Input
+            variant="compact"
             aria-label={t("compute:add.oauthPath")}
             placeholder={t("compute:add.oauthPath")}
             value={value.oauthConfigPath}
@@ -249,6 +246,7 @@ function ApiTokenFields({
   return (
     <>
       <Input
+        variant="compact"
         type="password"
         autoComplete="off"
         aria-label={t("compute:add.apiKey")}
@@ -274,6 +272,7 @@ function ApiTokenFields({
       {advanced && (
         <div className="flex flex-col gap-2">
           <Input
+            variant="compact"
             aria-label={imageLabel}
             placeholder={provider === "autodl" ? "base-image-l2t43iu6uk" : imageLabel}
             value={value.defaultImage}
@@ -281,6 +280,7 @@ function ApiTokenFields({
             disabled={busy}
           />
           <Input
+            variant="compact"
             aria-label={t("compute:add.defaultRegion")}
             placeholder={
               provider === "autodl" ? "westDC3 / beijingDC2" : t("compute:add.defaultRegion")
@@ -290,6 +290,7 @@ function ApiTokenFields({
             disabled={busy}
           />
           <Input
+            variant="compact"
             aria-label={t("compute:add.apiBaseUrl")}
             placeholder={defaultBaseUrl ?? t("compute:add.apiBaseUrl")}
             value={value.apiBaseUrl}
