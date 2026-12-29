@@ -7,8 +7,6 @@ import { RecentThreads } from "./sidebar/recent-threads";
 import type { SchedulesController } from "@/agent/use-schedules";
 import { ScheduleSidebar } from "./schedules/schedule-sidebar";
 import { isCloudId } from "../../../src/shared/bot.ts";
-import { projectRootWorkspace } from "@/desktop/selectors";
-import { threadProjectId } from "@eta/core/shared/thread-project";
 import { ThreadContextMenu } from "./threads/thread-actions";
 import { Button } from "./ui/button";
 import { SlidingLabel } from "./sidebar/sliding-label";
@@ -55,7 +53,7 @@ interface Props {
 }
 
 export function DesktopSidebar(props: Props) {
-  useTranslation();
+  const { i18n } = useTranslation();
   const scheduleView = props.scheduleView;
   const setScheduleView = props.onScheduleView;
   const [recent, setRecent] = useState(false);
@@ -82,58 +80,134 @@ export function DesktopSidebar(props: Props) {
         .map((thread) => thread.id),
     );
   }, [props.library]);
-  const sidebarWorkspace = (thread: DesktopLibrary["threads"][number]) => {
-    if (thread.projectId === undefined) return thread.workspaceId;
-    return props.library
-      ? projectRootWorkspace(props.library.workspaces, thread.projectId)?.id
-      : undefined;
-  };
-  const ungrouped =
-    props.library?.threads.filter(
-      (thread) =>
-        threadProjectId(thread, props.library!) === null && thread.archivedAt === undefined,
-    ) ?? [];
-  const groups =
-    props.library?.workspaces
+  const { ungrouped, groups, projectGroups, cloudProjects } = useMemo(() => {
+    const library = props.library;
+    if (!library) {
+      return {
+        ungrouped: [] as DesktopLibrary["threads"],
+        groups: [] as {
+          workspace: DesktopLibrary["workspaces"][number];
+          name: string;
+          threads: DesktopLibrary["threads"];
+          running: boolean;
+        }[],
+        projectGroups: [] as {
+          workspace: DesktopLibrary["workspaces"][number];
+          name: string;
+          threads: DesktopLibrary["threads"];
+          running: boolean;
+          worktrees: {
+            workspace: DesktopLibrary["workspaces"][number];
+            name: string;
+            threads: DesktopLibrary["threads"];
+            running: boolean;
+          }[];
+        }[],
+        cloudProjects: false,
+      };
+    }
+    const projectsById = new Map<string, DesktopLibrary["projects"][number]>();
+    for (const project of library.projects) {
+      if (!projectsById.has(project.id)) projectsById.set(project.id, project);
+    }
+    const workspaceProjectId = new Map<string, string | null>();
+    const rootWorkspaceByProjectId = new Map<string | null, string>();
+    for (const workspace of library.workspaces) {
+      if (!workspaceProjectId.has(workspace.id)) {
+        workspaceProjectId.set(workspace.id, workspace.projectId);
+      }
+      if (workspace.kind === "project-root" && !rootWorkspaceByProjectId.has(workspace.projectId)) {
+        rootWorkspaceByProjectId.set(workspace.projectId, workspace.id);
+      }
+    }
+    const ungroupedThreads: DesktopLibrary["threads"][number][] = [];
+    const threadsByWorkspace = new Map<string, DesktopLibrary["threads"][number][]>();
+    const runningWorkspaces = new Set<string>();
+    for (const thread of library.threads) {
+      const effectiveProjectId =
+        thread.projectId !== undefined
+          ? thread.projectId
+          : (workspaceProjectId.get(thread.workspaceId) ?? null);
+      if (effectiveProjectId === null && thread.archivedAt === undefined) {
+        ungroupedThreads.push(thread);
+      }
+      const targetWorkspaceId =
+        thread.projectId === undefined
+          ? thread.workspaceId
+          : rootWorkspaceByProjectId.get(thread.projectId);
+      if (targetWorkspaceId !== undefined) {
+        if (props.runningThreadIds.has(thread.id)) runningWorkspaces.add(targetWorkspaceId);
+        if (thread.archivedAt === undefined) {
+          let bucket = threadsByWorkspace.get(targetWorkspaceId);
+          if (!bucket) {
+            bucket = [];
+            threadsByWorkspace.set(targetWorkspaceId, bucket);
+          }
+          bucket.push(thread);
+        }
+      }
+    }
+    const fallbackProjectName = t("navigation:desktopSidebar.projects");
+    const builtGroups = library.workspaces
       .filter((workspace) => workspace.kind !== "temporary")
       .map((workspace) => {
-        const project = props.library?.projects.find(
-          (project) => project.id === workspace.projectId,
-        );
+        const project =
+          workspace.projectId !== null ? projectsById.get(workspace.projectId) : undefined;
         const name =
           (workspace.kind === "worktree" ? workspace.cwd.split("/").at(-1) : project?.name) ??
-          t("navigation:desktopSidebar.projects");
-        const threads =
-          props.library?.threads
-            .filter(
-              (thread) =>
-                sidebarWorkspace(thread) === workspace.id && thread.archivedAt === undefined,
-            )
-            .toSorted(
+          fallbackProjectName;
+        const bucket = threadsByWorkspace.get(workspace.id);
+        const threads = bucket
+          ? bucket.toSorted(
               (a, b) => b.sessionRef.metadata.modifiedAt - a.sessionRef.metadata.modifiedAt,
-            ) ?? [];
-        const running =
-          props.library?.threads.some(
-            (thread) =>
-              sidebarWorkspace(thread) === workspace.id && props.runningThreadIds.has(thread.id),
-          ) ?? false;
-        return { workspace, name, threads, running };
-      }) ?? [];
-  const root = (group: (typeof groups)[number]) =>
-    group.workspace.kind === "worktree"
-      ? groups.find(
-          ({ workspace }) =>
-            workspace.kind !== "worktree" && workspace.projectId === group.workspace.projectId,
-        )
-      : undefined;
-  // A worktree is a detail of its project, never a peer of it.
-  const projectGroups = groups
-    .filter((group) => !root(group))
-    .map((group) => ({
+            )
+          : [];
+        return {
+          workspace,
+          name,
+          threads,
+          running: runningWorkspaces.has(workspace.id),
+        };
+      });
+    type SidebarGroup = (typeof builtGroups)[number];
+    const rootGroupByProjectId = new Map<string | null, SidebarGroup>();
+    for (const group of builtGroups) {
+      if (
+        group.workspace.kind !== "worktree" &&
+        !rootGroupByProjectId.has(group.workspace.projectId)
+      ) {
+        rootGroupByProjectId.set(group.workspace.projectId, group);
+      }
+    }
+    const worktreesByRoot = new Map<SidebarGroup, SidebarGroup[]>();
+    const topLevel: SidebarGroup[] = [];
+    for (const group of builtGroups) {
+      const parent =
+        group.workspace.kind === "worktree"
+          ? rootGroupByProjectId.get(group.workspace.projectId)
+          : undefined;
+      if (parent) {
+        let list = worktreesByRoot.get(parent);
+        if (!list) {
+          list = [];
+          worktreesByRoot.set(parent, list);
+        }
+        list.push(group);
+      } else {
+        topLevel.push(group);
+      }
+    }
+    const builtProjectGroups = topLevel.map((group) => ({
       ...group,
-      worktrees: groups.filter((candidate) => root(candidate) === group),
+      worktrees: worktreesByRoot.get(group) ?? [],
     }));
-  const cloudProjects = projectGroups.some((group) => isCloudId(group.workspace.id));
+    return {
+      ungrouped: ungroupedThreads,
+      groups: builtGroups,
+      projectGroups: builtProjectGroups,
+      cloudProjects: builtProjectGroups.some((group) => isCloudId(group.workspace.id)),
+    };
+  }, [props.library, props.runningThreadIds, i18n.language]);
   const storage = useMemo(() => browserStorage("localStorage"), []);
   const activeProjectGroup = props.threadId
     ? projectGroups.find(

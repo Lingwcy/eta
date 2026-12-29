@@ -244,7 +244,15 @@ function buildRedirectRequest(init: RequestInit, status: number, from: URL, to: 
     }
   }
   if (from.origin !== to.origin) {
-    for (const name of ["authorization", "cookie", "proxy-authorization", "x-api-key"]) {
+    for (const name of [
+      "authorization",
+      "cookie",
+      "proxy-authorization",
+      "x-api-key",
+      "x-goog-api-key",
+      "x-subscription-token",
+      "chatgpt-account-id",
+    ]) {
       headers.delete(name);
     }
   }

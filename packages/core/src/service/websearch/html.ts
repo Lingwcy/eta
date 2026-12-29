@@ -32,21 +32,22 @@ const NAMED_ENTITIES: Readonly<Record<string, string>> = {
   larr: "←",
 };
 
+function isValidScalarCodePoint(code: number): boolean {
+  return Number.isInteger(code) && code > 0 && code <= 0x10ffff && (code < 0xd800 || code > 0xdfff);
+}
+
 export function decodeHtmlEntities(input: string): string {
   return input.replace(/&(#x[0-9a-fA-F]+|#\d+|[a-zA-Z]+);/gu, (full, entity: string) => {
     if (entity.startsWith("#x") || entity.startsWith("#X")) {
       const code = Number.parseInt(entity.slice(2), 16);
-      return Number.isFinite(code) && code > 0 && code <= 0x10ffff
-        ? String.fromCodePoint(code)
-        : full;
+      return isValidScalarCodePoint(code) ? String.fromCodePoint(code) : full;
     }
     if (entity.startsWith("#")) {
       const code = Number.parseInt(entity.slice(1), 10);
-      return Number.isFinite(code) && code > 0 && code <= 0x10ffff
-        ? String.fromCodePoint(code)
-        : full;
+      return isValidScalarCodePoint(code) ? String.fromCodePoint(code) : full;
     }
-    return NAMED_ENTITIES[entity.toLowerCase()] ?? full;
+    const key = entity.toLowerCase();
+    return Object.hasOwn(NAMED_ENTITIES, key) ? NAMED_ENTITIES[key]! : full;
   });
 }
 
@@ -103,8 +104,18 @@ function stripTagsInline(fragment: string): string {
 
 /** Convert HTML to clean, readable Markdown optimized for LLM consumption without external DOM dependencies. */
 export function htmlToMarkdown(html: string, baseUrl?: string): string {
-  const codeBlocks: string[] = [];
+  const codeSpans: string[] = [];
   let source = selectPrimaryHtmlRegion(stripNonContentElements(html));
+  // Choose a collision-free sentinel that does not appear in the input HTML.
+  let sentinel = "ETA_CODE_SPAN_";
+  while (source.includes(sentinel)) {
+    sentinel += "X";
+  }
+  const stashCode = (markdown: string): string => {
+    const placeholder = `${sentinel}${codeSpans.length}_END`;
+    codeSpans.push(markdown);
+    return placeholder;
+  };
 
   // Preserve <pre><code> blocks verbatim before normalizing inline whitespace.
   source = source.replace(
@@ -115,19 +126,17 @@ export function htmlToMarkdown(html: string, baseUrl?: string): string {
       const code = decodeHtmlEntities(inner.replace(/<[^>]+>/gu, ""))
         .replace(/\r\n/gu, "\n")
         .replace(/^\n+|\n+$/gu, "");
-      const placeholder = `@@ETA_CODEBLOCK_${codeBlocks.length}@@`;
-      codeBlocks.push(`\n\n\`\`\`${lang}\n${code}\n\`\`\`\n\n`);
-      return placeholder;
+      return stashCode(`\n\n\`\`\`${lang}\n${code}\n\`\`\`\n\n`);
     },
   );
 
-  // Inline <code>
+  // Inline <code> (stashed so later tag-stripping and entity decoding never mangle <T> or &lt;)
   source = source.replace(/<code\b[^>]*>([\s\S]*?)<\/code>/giu, (_m, inner: string) => {
     const text = decodeHtmlEntities(inner.replace(/<[^>]+>/gu, ""))
       .replace(/\s+/gu, " ")
       .trim();
     if (!text) return "";
-    return text.includes("`") ? `\`\` ${text} \`\`` : `\`${text}\``;
+    return stashCode(text.includes("`") ? `\`\` ${text} \`\`` : `\`${text}\``);
   });
 
   // Images with alt text
@@ -217,9 +226,10 @@ export function htmlToMarkdown(html: string, baseUrl?: string): string {
     .map((line) => line.replace(/[ \t]+/gu, " ").trim())
     .join("\n");
 
-  // Restore fenced code blocks
-  source = source.replace(/@@ETA_CODEBLOCK_(\d+)@@/gu, (_m, index: string) => {
-    return codeBlocks[Number(index)] ?? "";
+  // Restore fenced and inline code spans
+  const restorePattern = new RegExp(`${sentinel}(\\d+)_END`, "gu");
+  source = source.replace(restorePattern, (_m, index: string) => {
+    return codeSpans[Number(index)] ?? "";
   });
 
   return source.replace(/\n{3,}/gu, "\n\n").trim();
