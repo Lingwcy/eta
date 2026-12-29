@@ -287,22 +287,70 @@ type NestedTool = {
 };
 export type ToolIndex = ReturnType<typeof buildToolIndex>;
 
-/** Build once per observed snapshot, not once per visible tool card. */
-export function buildToolIndex(snapshot: BotSnapshot) {
-  const results = new Map<string | undefined, BotSnapshot["transcript"][number]>();
-  const messages = new Map<BotMessage, BotSnapshot["transcript"][number]>();
-  const running = new Map<string, NonNullable<BotSnapshot["operation"]>["runningTools"][number]>();
-  const previews = new Map<string | undefined, BotMessage[]>();
-  const children = new Map<string | undefined, Map<string, NestedTool>>();
-  const childRows = (parentId: string | undefined) => {
-    let rows = children.get(parentId);
-    if (!rows) {
-      rows = new Map();
-      children.set(parentId, rows);
+type Transcript = BotSnapshot["transcript"];
+
+interface TranscriptToolIndexCache {
+  readonly length: number;
+  readonly last: Transcript[number] | undefined;
+  readonly results: Map<string | undefined, Transcript[number]>;
+  readonly messages: Map<BotMessage, Transcript[number]>;
+  readonly previews: Map<string | undefined, BotMessage[]>;
+}
+
+const transcriptToolIndexCache = new WeakMap<Transcript, TranscriptToolIndexCache>();
+
+const EMPTY_NESTED_TOOLS: readonly NestedTool[] = [];
+
+const nestedDetailsCache = new WeakMap<
+  object,
+  { readonly toolCallId: string | undefined; readonly rows: readonly NestedTool[] }
+>();
+
+function decodeSavedNestedTools(message: BotMessage): readonly NestedTool[] {
+  const details = message.details;
+  if (!details || typeof details !== "object") return EMPTY_NESTED_TOOLS;
+  const cached = nestedDetailsCache.get(details);
+  if (cached && cached.toolCallId === message.toolCallId) return cached.rows;
+  const parsed = NestedCallsSchema.safeParse(details);
+  const rows: NestedTool[] = [];
+  if (parsed.success) {
+    for (const call of parsed.data.calls) {
+      const id = `${message.toolCallId}/c${call.id}`;
+      rows.push({
+        id,
+        name: call.name,
+        args: { preview: call.args },
+        description: call.description,
+        status:
+          call.status === "cancelled"
+            ? "stopped"
+            : call.status === "running"
+              ? "incomplete"
+              : "settled",
+        result: {
+          role: "toolResult",
+          content: call.result?.content ?? (call.error ? [{ type: "text", text: call.error }] : []),
+          isError: call.status === "error",
+        },
+      });
     }
-    return rows;
-  };
-  for (const entry of snapshot.transcript) {
+  }
+  const result = rows.length ? rows : EMPTY_NESTED_TOOLS;
+  nestedDetailsCache.set(details, { toolCallId: message.toolCallId, rows: result });
+  return result;
+}
+
+function getTranscriptToolIndex(transcript: Transcript): TranscriptToolIndexCache {
+  const length = transcript.length;
+  const last = length > 0 ? transcript[length - 1] : undefined;
+  const cached = transcriptToolIndexCache.get(transcript);
+  if (cached && cached.length === length && cached.last === last) {
+    return cached;
+  }
+  const results = new Map<string | undefined, Transcript[number]>();
+  const messages = new Map<BotMessage, Transcript[number]>();
+  const previews = new Map<string | undefined, BotMessage[]>();
+  for (const entry of transcript) {
     const { message } = entry;
     // Match the original find semantics when providers reuse call IDs.
     if (!messages.has(message)) messages.set(message, entry);
@@ -313,6 +361,24 @@ export function buildToolIndex(snapshot: BotSnapshot) {
     if (saved) saved.push(message);
     else previews.set(message.toolCallId, [message]);
   }
+  const entry: TranscriptToolIndexCache = { length, last, results, messages, previews };
+  transcriptToolIndexCache.set(transcript, entry);
+  return entry;
+}
+
+/** Build once per observed snapshot, not once per visible tool card. */
+export function buildToolIndex(snapshot: BotSnapshot) {
+  const { results, messages, previews } = getTranscriptToolIndex(snapshot.transcript);
+  const running = new Map<string, NonNullable<BotSnapshot["operation"]>["runningTools"][number]>();
+  const children = new Map<string | undefined, Map<string, NestedTool>>();
+  const childRows = (parentId: string | undefined) => {
+    let rows = children.get(parentId);
+    if (!rows) {
+      rows = new Map();
+      children.set(parentId, rows);
+    }
+    return rows;
+  };
   for (const tool of snapshot.operation?.runningTools ?? []) {
     if (!running.has(tool.toolCallId)) running.set(tool.toolCallId, tool);
     if (!tool.parentToolCallId) continue;
@@ -333,7 +399,7 @@ export function buildToolIndex(snapshot: BotSnapshot) {
     running,
     previews,
     liveChildren: children,
-    children: new Map<string | undefined, NestedTool[]>(),
+    children: new Map<string | undefined, readonly NestedTool[]>(),
   };
 }
 
@@ -342,36 +408,30 @@ export function nestedTools(
   snapshot: BotSnapshot,
   parentId?: string,
   tools = buildToolIndex(snapshot),
-) {
+): readonly NestedTool[] {
   const cached = tools.children.get(parentId);
   if (cached) return cached;
-  const rows = new Map<string, NestedTool>();
-  for (const message of tools.previews.get(parentId) ?? []) {
-    const parsed = NestedCallsSchema.safeParse(message.details);
-    if (!parsed.success) continue;
-    for (const call of parsed.data.calls) {
-      const id = `${message.toolCallId}/c${call.id}`;
-      rows.set(id, {
-        id,
-        name: call.name,
-        args: { preview: call.args },
-        description: call.description,
-        status:
-          call.status === "cancelled"
-            ? "stopped"
-            : call.status === "running"
-              ? "incomplete"
-              : "settled",
-        result: {
-          role: "toolResult",
-          content: call.result?.content ?? (call.error ? [{ type: "text", text: call.error }] : []),
-          isError: call.status === "error",
-        },
-      });
+  const savedMessages = tools.previews.get(parentId);
+  const live = tools.liveChildren.get(parentId);
+  if (!live || live.size === 0) {
+    if (!savedMessages || savedMessages.length === 0) {
+      tools.children.set(parentId, EMPTY_NESTED_TOOLS);
+      return EMPTY_NESTED_TOOLS;
+    }
+    if (savedMessages.length === 1) {
+      const result = decodeSavedNestedTools(savedMessages[0]!);
+      tools.children.set(parentId, result);
+      return result;
     }
   }
-  for (const [id, row] of tools.liveChildren.get(parentId) ?? []) rows.set(id, row);
-  const result = [...rows.values()];
+  const rows = new Map<string, NestedTool>();
+  for (const message of savedMessages ?? []) {
+    for (const row of decodeSavedNestedTools(message)) {
+      rows.set(row.id, row);
+    }
+  }
+  for (const [id, row] of live ?? []) rows.set(id, row);
+  const result = rows.size ? [...rows.values()] : EMPTY_NESTED_TOOLS;
   tools.children.set(parentId, result);
   return result;
 }
@@ -451,7 +511,7 @@ export type ToolStep = {
   running?: NonNullable<BotSnapshot["operation"]>["runningTools"][number];
   status: string;
   description?: string;
-  nested: NestedTool[];
+  nested: readonly NestedTool[];
 };
 
 export type FallbackStep = {
@@ -687,4 +747,106 @@ export function isWaitingForReply(snapshot?: BotSnapshot, turns: readonly Conver
   if (!lastTurn) return false;
   if (lastTurn.role !== "assistant") return true;
   return false;
+}
+
+function sameRecordShallow(
+  a: Record<string, unknown> | undefined,
+  b: Record<string, unknown> | undefined,
+): boolean {
+  if (a === b) return true;
+  if (!a || !b) return false;
+  const keysA = Object.keys(a);
+  const keysB = Object.keys(b);
+  if (keysA.length !== keysB.length) return false;
+  for (const key of keysA) {
+    if (!Object.hasOwn(b, key) || !Object.is(a[key], b[key])) return false;
+  }
+  return true;
+}
+
+function sameToolResult(a: BotMessage | undefined, b: BotMessage | undefined): boolean {
+  if (a === b) return true;
+  if (!a || !b) return false;
+  return (
+    a.role === b.role &&
+    a.isError === b.isError &&
+    a.content === b.content &&
+    a.details === b.details
+  );
+}
+
+function sameNestedList(a: readonly NestedTool[], b: readonly NestedTool[]): boolean {
+  if (a === b) return true;
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) {
+    const na = a[i]!;
+    const nb = b[i]!;
+    if (na === nb) continue;
+    if (
+      na.id !== nb.id ||
+      na.name !== nb.name ||
+      na.description !== nb.description ||
+      na.status !== nb.status ||
+      !sameRecordShallow(na.args, nb.args) ||
+      !sameToolResult(na.result, nb.result)
+    ) {
+      return false;
+    }
+  }
+  return true;
+}
+
+function sameAssistantStep(a: AssistantStep, b: AssistantStep): boolean {
+  if (a === b) return true;
+  if (a.type !== b.type || a.key !== b.key) return false;
+  switch (a.type) {
+    case "thinking":
+      return b.type === "thinking" && a.thinking === b.thinking && a.active === b.active;
+    case "text":
+      return b.type === "text" && a.text === b.text;
+    case "fallback":
+      return b.type === "fallback" && a.partType === b.partType;
+    case "tool":
+      return (
+        b.type === "tool" &&
+        a.message === b.message &&
+        a.status === b.status &&
+        a.description === b.description &&
+        a.running === b.running &&
+        sameToolResult(a.result, b.result) &&
+        (a.part === b.part ||
+          (a.part.id === b.part.id &&
+            a.part.name === b.part.name &&
+            sameRecordShallow(a.part.arguments, b.part.arguments))) &&
+        sameNestedList(a.nested, b.nested)
+      );
+  }
+}
+
+/** Structural comparison so unchanged historical assistant turns skip re-rendering on streaming ticks. */
+export function sameAssistantReplyView(a: AssistantReplyView, b: AssistantReplyView): boolean {
+  if (a === b) return true;
+  if (
+    a.answer !== b.answer ||
+    a.streaming !== b.streaming ||
+    a.hasThinking !== b.hasThinking ||
+    a.stoppedWithoutAnswer !== b.stoppedWithoutAnswer ||
+    a.steps.length !== b.steps.length ||
+    a.images.length !== b.images.length ||
+    a.errors.length !== b.errors.length
+  ) {
+    return false;
+  }
+  for (let i = 0; i < a.errors.length; i++) {
+    if (a.errors[i] !== b.errors[i]) return false;
+  }
+  for (let i = 0; i < a.images.length; i++) {
+    const ia = a.images[i]!;
+    const ib = b.images[i]!;
+    if (ia.data !== ib.data || ia.mimeType !== ib.mimeType) return false;
+  }
+  for (let i = 0; i < a.steps.length; i++) {
+    if (!sameAssistantStep(a.steps[i]!, b.steps[i]!)) return false;
+  }
+  return true;
 }

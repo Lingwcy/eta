@@ -93,3 +93,37 @@ test("turning automatic checks off stops the schedule, and back on restores it",
   updater.setAutoCheck(true);
   expect(vi.getTimerCount()).toBe(2);
 });
+
+test("clamps non-finite or out-of-range progress, coalesces concurrent checks, and stays silent after dispose", async () => {
+  const { backend, states, updater } = fixture();
+  const deferred = Promise.withResolvers<null>();
+  backend.checkForUpdates.mockImplementationOnce(() => deferred.promise);
+
+  // Two concurrent check() calls before checking-for-update fires must invoke backend once.
+  const first = updater.check();
+  const second = updater.check();
+  expect(backend.checkForUpdates).toHaveBeenCalledTimes(1);
+  deferred.resolve(null);
+  await Promise.all([first, second]);
+
+  backend.emit("update-available", { version: "0.0.4" });
+  backend.emit("download-progress", { percent: Number.NaN });
+  backend.emit("download-progress", { percent: Number.NaN });
+  backend.emit("download-progress", { percent: -5 });
+  backend.emit("download-progress", { percent: 150 });
+  backend.emit("download-progress", { percent: 100.9 });
+  expect(states).toEqual([
+    { status: "available", version: "0.0.4" },
+    { status: "downloading", version: "0.0.4", percent: 0 },
+    { status: "downloading", version: "0.0.4", percent: 100 },
+  ]);
+
+  updater.dispose();
+  const countAfterDispose = states.length;
+  backend.emit("update-downloaded", { version: "0.0.4" });
+  backend.emit("error", new Error("late error"));
+  expect(states).toHaveLength(countAfterDispose);
+  updater.setAutoCheck(true);
+  await updater.check();
+  expect(backend.checkForUpdates).toHaveBeenCalledTimes(1);
+});

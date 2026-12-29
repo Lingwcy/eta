@@ -143,32 +143,31 @@ export class MobileStore {
   };
   private update(value: Partial<MobileState>) {
     if (value.thread) {
-      const thread = value.thread;
-      const placed = new Set(
-        thread.snapshot.transcript.flatMap((entry) =>
-          entry.requestId === undefined ? [] : [entry.requestId],
-        ),
-      );
-      const withdrawnRequests = new Set(
-        thread.snapshot.queuedInputs?.flatMap((input) =>
-          input.withdrawn && input.requestId !== undefined ? [input.requestId] : [],
-        ),
-      );
-      const withdrawnOperations = new Set(
-        thread.snapshot.queuedInputs?.flatMap((input) =>
-          input.withdrawn ? [input.operationId] : [],
-        ),
-      );
-      value = {
-        ...value,
-        submittedInputs: (value.submittedInputs ?? this.state.submittedInputs).filter(
+      const currentSubmitted = value.submittedInputs ?? this.state.submittedInputs;
+      if (currentSubmitted.length > 0) {
+        const thread = value.thread;
+        const placed = new Set<string>();
+        for (const entry of thread.snapshot.transcript) {
+          if (entry.requestId !== undefined) placed.add(entry.requestId);
+        }
+        const withdrawnRequests = new Set<string>();
+        const withdrawnOperations = new Set<string>();
+        for (const input of thread.snapshot.queuedInputs ?? []) {
+          if (!input.withdrawn) continue;
+          withdrawnOperations.add(input.operationId);
+          if (input.requestId !== undefined) withdrawnRequests.add(input.requestId);
+        }
+        const filtered = currentSubmitted.filter(
           (input) =>
             input.threadId !== thread.id ||
             (!placed.has(input.messageId) &&
               !withdrawnRequests.has(input.messageId) &&
               (input.operationId === undefined || !withdrawnOperations.has(input.operationId))),
-        ),
-      };
+        );
+        if (filtered.length !== currentSubmitted.length) {
+          value = { ...value, submittedInputs: filtered };
+        }
+      }
     }
     if (
       Object.entries(value).every(([key, value]) =>
@@ -243,14 +242,24 @@ export class MobileStore {
       const current = next;
       next = undefined;
       const configuration = current.snapshot.configuration;
+      const prevConfig = this.state.configuration;
+      const nextSandboxMode = current.snapshot.sandbox?.mode;
+      const nextConfig =
+        prevConfig &&
+        prevConfig.provider === configuration.model.provider &&
+        prevConfig.modelId === configuration.model.modelId &&
+        prevConfig.thinkingLevel === configuration.thinkingLevel &&
+        prevConfig.sandboxMode === nextSandboxMode
+          ? prevConfig
+          : {
+              ...prevConfig,
+              ...configuration.model,
+              thinkingLevel: configuration.thinkingLevel,
+              sandboxMode: nextSandboxMode,
+            };
       this.update({
         thread: { ...this.state.thread, ...current },
-        configuration: {
-          ...this.state.configuration,
-          ...configuration.model,
-          thinkingLevel: configuration.thinkingLevel,
-          sandboxMode: current.snapshot.sandbox?.mode,
-        },
+        configuration: nextConfig,
       });
     };
     controller.signal.addEventListener(
