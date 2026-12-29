@@ -186,14 +186,10 @@ const styles = StyleSheet.create({
     height: 150,
     borderRadius: 14,
     backgroundColor: colors.surfaceGrouped,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: colors.border,
   },
   userBubble: {
     maxWidth: "84%",
     backgroundColor: colors.surfaceGrouped,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: colors.border,
     borderRadius: radii.lg,
     borderBottomRightRadius: 6,
     paddingHorizontal: 13,
@@ -220,8 +216,6 @@ const styles = StyleSheet.create({
     height: 160,
     borderRadius: radii.md,
     backgroundColor: colors.surfaceGrouped,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: colors.border,
   },
   answerBody: {
     marginTop: 2,
@@ -233,12 +227,10 @@ const styles = StyleSheet.create({
   },
   errorBox: {
     marginTop: 8,
-    paddingHorizontal: 10,
-    paddingVertical: 7,
+    paddingHorizontal: 11,
+    paddingVertical: 8,
     borderRadius: 10,
     backgroundColor: colors.dangerSoft,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: colors.dangerBorder,
   },
   errorText: {
     color: colors.danger,
