@@ -1,5 +1,13 @@
+import { mkdir, mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { expect, test, vi } from "vite-plus/test";
-import { buildEditorArgs, detectInstalledEditors, openFileWithEditor } from "./external-editors.ts";
+import {
+  buildEditorArgs,
+  buildWindowsCmdLaunch,
+  detectInstalledEditors,
+  openFileWithEditor,
+} from "./external-editors.ts";
 
 test("detects installed editors in deterministic priority order across app bundles and PATH", async () => {
   const existing = new Set(["/Applications/Cursor.app", "/usr/local/bin/code", "/opt/bin/zed"]);
@@ -70,4 +78,89 @@ test("opens files with CLI when present, falls back to macOS open -a, and reject
       }),
     ).rejects.toThrow();
   }
+});
+
+test("Windows editor discovery prefers .exe/.cmd/.bat over extensionless POSIX shims", async () => {
+  const spawnDetached = vi.fn(async () => {});
+  const existing = new Set([
+    "C:\\Users\\dev\\AppData\\Local\\Programs\\Microsoft VS Code\\bin\\code",
+    "C:\\Users\\dev\\AppData\\Local\\Programs\\Microsoft VS Code\\bin\\code.cmd",
+    "C:\\Tools\\zed\\zed.exe",
+    "C:\\Tools\\zed\\zed.cmd",
+    "C:\\OnlyPosix\\cursor",
+  ]);
+
+  const detected = await detectInstalledEditors({
+    platform: "win32",
+    env: {
+      PATH: [
+        "C:\\Users\\dev\\AppData\\Local\\Programs\\Microsoft VS Code\\bin",
+        "C:\\Tools\\zed",
+        "C:\\OnlyPosix",
+      ].join(";"),
+    },
+    exists: async (target) => existing.has(target),
+  });
+  expect(detected).toEqual([
+    { id: "vscode", name: "Visual Studio Code" },
+    { id: "zed", name: "Zed" },
+  ]);
+
+  await openFileWithEditor("C:\\repo\\main.ts", "vscode", 7, 3, {
+    platform: "win32",
+    env: { PATH: "C:\\Users\\dev\\AppData\\Local\\Programs\\Microsoft VS Code\\bin" },
+    exists: async (target) => existing.has(target),
+    spawnDetached,
+  });
+  expect(spawnDetached).toHaveBeenCalledWith(
+    "C:\\Users\\dev\\AppData\\Local\\Programs\\Microsoft VS Code\\bin\\code.cmd",
+    ["--goto", "C:\\repo\\main.ts:7:3"],
+  );
+
+  spawnDetached.mockClear();
+  await openFileWithEditor("C:\\repo\\main.ts", "zed", 7, 3, {
+    platform: "win32",
+    env: { PATH: "C:\\Tools\\zed" },
+    exists: async (target) => existing.has(target),
+    spawnDetached,
+  });
+  expect(spawnDetached).toHaveBeenCalledWith("C:\\Tools\\zed\\zed.exe", ["C:\\repo\\main.ts:7:3"]);
+});
+
+test("default filesystem existence check ignores directories matching editor command names in PATH", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "eta-editor-dir-check-"));
+  try {
+    await mkdir(join(dir, "code"));
+    const editors = await detectInstalledEditors({
+      platform: "linux",
+      env: { PATH: dir },
+    });
+    expect(editors).toEqual([]);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("buildWindowsCmdLaunch wraps .cmd launchers via cmd.exe safely and rejects un-escapable characters", () => {
+  const launch = buildWindowsCmdLaunch(
+    "C:\\Program Files\\Microsoft VS Code\\bin\\code.cmd",
+    ["--goto", "C:\\R&D (1)\\100% file.ts:12:4"],
+    { ComSpec: "C:\\Windows\\System32\\cmd.exe" },
+  );
+  expect(launch).toEqual({
+    command: "C:\\Windows\\System32\\cmd.exe",
+    args: [
+      "/d",
+      "/s",
+      "/c",
+      '"C:\\Program^ Files\\Microsoft^ VS^ Code\\bin\\code.cmd ^"--goto^" ^"C:\\R^&D ^(1^)\\100^% file.ts:12:4^""',
+    ],
+    windowsVerbatimArguments: true,
+  });
+
+  expect(() => buildWindowsCmdLaunch("C:\\bin\\code.cmd", ['C:\\a"&calc.ts'])).toThrow();
+  expect(() => buildWindowsCmdLaunch("C:\\bin\\code.cmd", ["C:\\a\ncalc.ts"])).toThrow();
+  expect(() => buildWindowsCmdLaunch("C:\\bin\\code.cmd", ["C:\\a\rcalc.ts"])).toThrow();
+  expect(() => buildWindowsCmdLaunch("C:\\bin\\code.cmd", ["C:\\a\0calc.ts"])).toThrow();
+  expect(() => buildWindowsCmdLaunch('C:\\bin\\"code.cmd', ["C:\\a.ts"])).toThrow();
 });
