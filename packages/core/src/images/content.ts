@@ -66,8 +66,15 @@ export function omitImages(messages: readonly Message[]): readonly Message[] {
   });
 }
 
-/** Request-only substitution for providers that do not accept native video blocks. */
-export function omitUnsupportedMedia(messages: readonly Message[]): readonly Message[] {
+/** Request-only substitution for providers that do not accept native video or oversized native GIF blocks. */
+export function omitUnsupportedMedia(
+  messages: readonly Message[],
+  maxImageBytes = DEFAULT_IMAGE_LIMITS.maxBytes,
+): readonly Message[] {
+  const isUnsupported = (part: { type: string; mimeType?: string; data?: string }) =>
+    part.type === "image" &&
+    (isVideoMimeType(part.mimeType) ||
+      (part.mimeType === "image/gif" && (part.data?.length ?? 0) >= maxImageBytes));
   return messages.map((message) => {
     if (
       message.role === "assistant" ||
@@ -75,16 +82,21 @@ export function omitUnsupportedMedia(messages: readonly Message[]): readonly Mes
       typeof message.content === "string"
     )
       return message;
-    if (!message.content.some((part) => part.type === "image" && isVideoMimeType(part.mimeType))) {
+    if (!message.content.some(isUnsupported)) {
       return message;
     }
     return {
       ...message,
-      content: message.content.map((part) =>
-        part.type === "image" && isVideoMimeType(part.mimeType)
-          ? { type: "text" as const, text: "(video omitted: model does not support video)" }
-          : part,
-      ),
+      content: message.content.map((part) => {
+        if (!isUnsupported(part)) return part;
+        return {
+          type: "text" as const,
+          text:
+            part.type === "image" && isVideoMimeType(part.mimeType)
+              ? "(video omitted: model does not support video)"
+              : "(animated GIF omitted: exceeds model image size limit)",
+        };
+      }),
     };
   });
 }

@@ -89,6 +89,16 @@ export function hasGifMagic(bytes: Uint8Array): boolean {
   );
 }
 
+function readUint32BE(bytes: Uint8Array, offset: number): number {
+  return (
+    ((bytes[offset]! << 24) |
+      (bytes[offset + 1]! << 16) |
+      (bytes[offset + 2]! << 8) |
+      bytes[offset + 3]!) >>>
+    0
+  );
+}
+
 /** Detect ISO BMFF MP4 container headers while excluding HEIC/AVIF images, QuickTime MOV, and M4A audio. */
 export function hasMp4Magic(bytes: Uint8Array): boolean {
   if (
@@ -100,15 +110,27 @@ export function hasMp4Magic(bytes: Uint8Array): boolean {
   ) {
     return false;
   }
-  const boxSize = ((bytes[0]! << 24) | (bytes[1]! << 16) | (bytes[2]! << 8) | bytes[3]!) >>> 0;
-  if (boxSize !== 1 && (boxSize < 16 || boxSize > 4096 || boxSize % 4 !== 0)) return false;
-  const headerOffset = boxSize === 1 ? 16 : 8;
+  const rawBoxSize = readUint32BE(bytes, 0);
+  let headerOffset: number;
+  let boxEnd: number;
+  if (rawBoxSize === 1) {
+    if (bytes.length < 24) return false;
+    const high = readUint32BE(bytes, 8);
+    const low = readUint32BE(bytes, 12);
+    if (high !== 0 || low < 24 || low > 4096 || low % 4 !== 0) return false;
+    headerOffset = 16;
+    boxEnd = low;
+  } else {
+    if (rawBoxSize < 16 || rawBoxSize > 4096 || rawBoxSize % 4 !== 0) return false;
+    headerOffset = 8;
+    boxEnd = rawBoxSize;
+  }
   if (bytes.length < headerOffset + 8) return false;
   const majorBrand = asciiFourCC(bytes, headerOffset);
   if (NON_MP4_ISOBMFF_BRANDS.has(majorBrand)) return false;
   if (MP4_BRANDS.has(majorBrand)) return true;
   const scanStart = headerOffset + 8;
-  const scanEnd = Math.min(bytes.length, boxSize === 1 ? 128 : boxSize);
+  const scanEnd = Math.min(bytes.length, boxEnd);
   for (let offset = scanStart; offset + 4 <= scanEnd; offset += 4) {
     if (MP4_BRANDS.has(asciiFourCC(bytes, offset))) return true;
   }
