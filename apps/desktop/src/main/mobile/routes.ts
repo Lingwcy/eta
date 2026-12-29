@@ -57,6 +57,14 @@ function decode<A>(schema: Schema.ConstraintDecoder<A>, value: unknown) {
   }
 }
 
+function decodeParam(raw: string) {
+  try {
+    return decode(Id, decodeURIComponent(raw));
+  } catch {
+    throw invalid();
+  }
+}
+
 function metadata({ id, workspaceId, projectId, title, createdAt, archivedAt }: ThreadMetadata) {
   return { id, workspaceId, projectId, title, createdAt, archivedAt };
 }
@@ -165,7 +173,7 @@ export function mobileRoutes({
     }
     const match = /^\/v1\/threads\/([^/]+)(?:\/(.+))?$/.exec(path);
     if (!match) throw invalid();
-    const id = decode(Id, decodeURIComponent(match[1]!));
+    const id = decodeParam(match[1]!);
     const action = match[2];
     if (action === undefined && body === undefined) return opened(await run(threads.open(id)));
     if (action === "events" && body === undefined) {
@@ -199,9 +207,7 @@ export function mobileRoutes({
       return run(threads.withdrawInput(id, operationId));
     }
     if (action?.startsWith("operations/") && body === undefined)
-      return displayOperation(
-        await run(threads.operation(id, decode(Id, decodeURIComponent(action.slice(11))))),
-      );
+      return displayOperation(await run(threads.operation(id, decodeParam(action.slice(11)))));
     if (action === "stop" || action === "resume") {
       decode(Schema.Struct({}), body);
       await run(threads[action](id));
@@ -220,14 +226,7 @@ export function mobileRoutes({
     if (action?.startsWith("approvals/")) {
       const { approved, reuse } = decode(Decision, body);
       return opened(
-        await run(
-          threads.decideApproval(
-            id,
-            decode(Id, decodeURIComponent(action.slice(10))),
-            approved,
-            reuse,
-          ),
-        ),
+        await run(threads.decideApproval(id, decodeParam(action.slice(10)), approved, reuse)),
       );
     }
     if (action === "metadata") {
