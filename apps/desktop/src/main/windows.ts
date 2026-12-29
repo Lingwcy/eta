@@ -91,11 +91,19 @@ export function createDesktopWindows(
     browsers.set(contentsId, createWindowBrowser(currentWindow));
 
     currentWindow.webContents.setWindowOpenHandler(({ url }) => {
-      const protocol = new URL(url).protocol;
-      if (protocol === "https:" || protocol === "http:" || protocol === "mailto:") {
-        void shell.openExternal(url).catch((error: unknown) => {
-          dialog.showErrorBox(t("native:window.openLinkFailed"), errorMessage(error));
-        });
+      try {
+        const parsed = new URL(url);
+        if (
+          parsed.protocol === "https:" ||
+          parsed.protocol === "http:" ||
+          parsed.protocol === "mailto:"
+        ) {
+          void shell.openExternal(parsed.href).catch((error: unknown) => {
+            dialog.showErrorBox(t("native:window.openLinkFailed"), errorMessage(error));
+          });
+        }
+      } catch {
+        // Malformed popup URLs must be denied safely without throwing from the handler.
       }
       return { action: "deny" };
     });

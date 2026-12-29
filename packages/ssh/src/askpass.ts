@@ -120,6 +120,7 @@ interface PendingPrompt {
 interface ManagedSession {
   state: SshConnectState;
   readonly abortController: AbortController;
+  runPromise?: Promise<void>;
   child?: ChildProcess;
   pendingPrompt?: PendingPrompt;
   cleanupPromise?: Promise<void>;
@@ -163,7 +164,8 @@ export class SshConnectManager {
       abortController: new AbortController(),
     };
     this.sessions.set(id, managed);
-    void this.runSession(id, managed, valid, options);
+    managed.runPromise = this.runSession(id, managed, valid, options);
+    void managed.runPromise;
     return managed.state;
   }
 
@@ -209,21 +211,32 @@ export class SshConnectManager {
 
   async dispose(): Promise<void> {
     this.disposed = true;
-    const cleanups: Promise<void>[] = [];
-    for (const [id, managed] of this.sessions) {
-      if (managed.retentionTimer) clearTimeout(managed.retentionTimer);
+    const sessions = [...this.sessions.values()];
+    this.sessions.clear();
+    const teardowns: Promise<void>[] = [];
+    for (const managed of sessions) {
+      if (managed.retentionTimer) {
+        clearTimeout(managed.retentionTimer);
+        managed.retentionTimer = undefined;
+      }
       managed.abortController.abort();
       const pending = managed.pendingPrompt;
       managed.pendingPrompt = undefined;
       pending?.reject();
       killSshChild(managed.child);
-      cleanups.push(this.cleanupResources(managed));
-      this.sessions.delete(id);
+      teardowns.push(
+        (async () => {
+          await this.cleanupResources(managed);
+          await managed.runPromise;
+          await this.cleanupResources(managed);
+        })(),
+      );
     }
-    await Promise.allSettled(cleanups);
+    await Promise.allSettled(teardowns);
   }
 
   private schedulePrune(id: string, managed: ManagedSession): void {
+    if (this.disposed || this.sessions.get(id) !== managed) return;
     if (managed.retentionTimer) clearTimeout(managed.retentionTimer);
     managed.retentionTimer = setTimeout(() => {
       if (this.sessions.get(id) === managed) {
@@ -234,23 +247,27 @@ export class SshConnectManager {
   }
 
   private cleanupResources(managed: ManagedSession): Promise<void> {
-    if (managed.cleanupPromise) return managed.cleanupPromise;
-    managed.cleanupPromise = (async () => {
-      const server = managed.server;
-      managed.server = undefined;
-      if (server) {
-        await new Promise<void>((resolve) => {
-          server.close(() => resolve());
-          server.closeAllConnections?.();
-        }).catch(() => {});
+    const drain = async (): Promise<void> => {
+      while (managed.server || managed.helperDir) {
+        const server = managed.server;
+        managed.server = undefined;
+        if (server) {
+          await new Promise<void>((resolve) => {
+            server.close(() => resolve());
+            server.closeAllConnections?.();
+          }).catch(() => {});
+        }
+        const helperDir = managed.helperDir;
+        managed.helperDir = undefined;
+        if (helperDir) {
+          await rm(helperDir, { recursive: true, force: true }).catch(() => {});
+        }
       }
-      const helperDir = managed.helperDir;
-      managed.helperDir = undefined;
-      if (helperDir) {
-        await rm(helperDir, { recursive: true, force: true }).catch(() => {});
-      }
-    })();
-    return managed.cleanupPromise;
+    };
+    const previous = managed.cleanupPromise ?? Promise.resolve();
+    const next = previous.then(drain, drain);
+    managed.cleanupPromise = next;
+    return next;
   }
 
   private async runSession(
@@ -361,14 +378,23 @@ export class SshConnectManager {
     };
 
     try {
+      if (managed.abortController.signal.aborted) {
+        return;
+      }
       const helperDir = await mkdtemp(join(options?.tempDir ?? tmpdir(), "eta-askpass-"));
       managed.helperDir = helperDir;
+      if (managed.abortController.signal.aborted) {
+        return;
+      }
       if (process.platform !== "win32") {
         await chmod(helperDir, 0o700);
       }
 
       const helperScriptPath = join(helperDir, "helper.mjs");
       await writeFile(helperScriptPath, ASKPASS_HELPER_SOURCE, { encoding: "utf8", mode: 0o600 });
+      if (managed.abortController.signal.aborted) {
+        return;
+      }
 
       const launcherPath =
         process.platform === "win32"
@@ -381,6 +407,9 @@ export class SshConnectManager {
       await writeFile(launcherPath, launcherContent, { encoding: "utf8", mode: 0o700 });
       if (process.platform !== "win32") {
         await chmod(launcherPath, 0o700);
+      }
+      if (managed.abortController.signal.aborted) {
+        return;
       }
 
       const server = createServer((req: IncomingMessage, res: ServerResponse) => {
@@ -460,11 +489,29 @@ export class SshConnectManager {
 
       managed.server = server;
       await new Promise<void>((resolve, reject) => {
-        server.once("error", reject);
-        server.listen(0, "127.0.0.1", () => {
-          server.off("error", reject);
+        const onAbort = () => {
+          server.off("error", onError);
+          server.off("listening", onListening);
           resolve();
-        });
+        };
+        const onError = (error: Error) => {
+          managed.abortController.signal.removeEventListener("abort", onAbort);
+          server.off("listening", onListening);
+          reject(error);
+        };
+        const onListening = () => {
+          managed.abortController.signal.removeEventListener("abort", onAbort);
+          server.off("error", onError);
+          resolve();
+        };
+        if (managed.abortController.signal.aborted) {
+          resolve();
+          return;
+        }
+        managed.abortController.signal.addEventListener("abort", onAbort, { once: true });
+        server.once("error", onError);
+        server.once("listening", onListening);
+        server.listen(0, "127.0.0.1");
       });
 
       if (managed.abortController.signal.aborted) {

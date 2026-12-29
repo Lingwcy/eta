@@ -190,7 +190,7 @@ test("message links open externally from every window without creating an Electr
       "mailto:hello@example.com",
     ]) {
       expect(open({ url })).toEqual({ action: "deny" });
-      expect(state.shell.openExternal).toHaveBeenLastCalledWith(url);
+      expect(state.shell.openExternal).toHaveBeenLastCalledWith(new URL(url).href);
     }
     state.shell.openExternal.mockClear();
     for (const url of [
