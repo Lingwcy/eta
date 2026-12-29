@@ -335,8 +335,16 @@ test("failed event subscriptions close sockets, invalid URI params return Invali
         const ws = new WebSocket(`ws://127.0.0.1:${port}/eta/1/${connection.desktop!.id}`);
         const nonce = randomUUID();
         let stage: "challenge" | "reply" = "challenge";
-        let errorCode = "";
+        let errorCode: string | undefined;
+        let closedByServer = false;
+        let settled = false;
         let closeTimer: ReturnType<typeof setTimeout> | undefined;
+        const finish = (result: { errorCode: string; closedByServer: boolean }) => {
+          if (settled) return;
+          settled = true;
+          clearTimeout(closeTimer);
+          resolve(result);
+        };
         ws.onerror = () => reject(new Error("socket error"));
         ws.onmessage = async ({ data }) => {
           try {
@@ -357,18 +365,22 @@ test("failed event subscriptions close sockets, invalid URI params return Invali
             );
             const parsed = JSON.parse(plain) as { error?: { code?: string } };
             errorCode = parsed.error?.code ?? "";
+            if (closedByServer || ws.readyState === WebSocket.CLOSED) {
+              finish({ errorCode, closedByServer: true });
+              return;
+            }
             closeTimer = setTimeout(() => {
               ws.close();
-              resolve({ errorCode, closedByServer: false });
+              finish({ errorCode: errorCode!, closedByServer: false });
             }, 500);
           } catch (error) {
             reject(error);
           }
         };
         ws.onclose = () => {
-          if (closeTimer) {
-            clearTimeout(closeTimer);
-            resolve({ errorCode, closedByServer: true });
+          closedByServer = true;
+          if (errorCode !== undefined) {
+            finish({ errorCode, closedByServer: true });
           }
         };
       });
