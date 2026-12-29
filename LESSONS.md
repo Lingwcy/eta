@@ -138,11 +138,12 @@ that the rest of the history has been reviewed or that those fixes pass today.
 
 ## Build and runtime boundaries
 
-**Do not read a running tool's silence as a stalled model.**
+**Do not read a local CLI's silence as a stall, or resend its prompt.**
 
-- Evidence: on 2026-12-28, a maintainer's Antigravity thread stopped while `gh pr checks --watch` was still running. Its session records three consecutive attempts ending in `Request timed out after 120000ms`, each with that command still `running`. Local CLI harnesses run tools inside one model stream and emit nothing until a command exits, so Core's stream idle timeout aborted the CLI, retried, then failed the turn. The control in `packages/harness/test/registry.test.ts` aborts without the running-tool keepalive and finishes with it; a silent model with no running tool still times out.
-- Check: when a provider executes its own tools, report tool activity to the idle timeout instead of raising or removing it. This is a controlled adapter test, not a live CLI run.
-- Seen: 2026-12-28.
+- Evidence: on 2026-12-28, a maintainer's Antigravity thread stopped while `gh pr checks --watch` was still running. Its session records three consecutive attempts ending in `Request timed out after 120000ms`, each with that command still `running`. Local CLI harnesses run tools inside one model stream, so Core's stream idle timeout aborted the CLI, retried, then failed the turn. A keepalive while a tool was open covered only that case.
+- Additional evidence: on 2026-12-29, another Antigravity thread failed eight attempts over two turns with the same error and no tool open. The CLI's own transcript shows seven of them cancelled after generating 18,657–23,617 output tokens, mostly arguments of file-writing calls, which ACP does not report until the call is complete. Each retry sent the prompt again into the same native session and lost that work. The eighth recorded no model response, so its cause is unknown.
+- Check: a turn owned by an external agent ends when it answers, its process exits or the user stops it, not after a silence (`HarnessSettings.delegatesTurn`). Do not resend after a failure, because the CLI may already have changed files. Keep the idle timeout and retries for direct model requests, and bound short control calls separately. An unattended turn that really hangs now holds its workspace until someone stops it. These are controlled tests, not a live CLI run.
+- Seen: 2026-12-28, 2026-12-29.
 
 **Validate derived numeric deadlines before caching them.**
 

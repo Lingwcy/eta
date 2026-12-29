@@ -71,6 +71,7 @@ export function resolveSettings(settings: HarnessSettings | undefined): Settings
 		...(extensions === undefined ? {} : { extensions }),
 		stream: { ...settings?.stream },
 		retry: { ...DEFAULT_RETRY_POLICY, ...settings?.retry },
+		...(settings?.delegatesTurn === undefined ? {} : { delegatesTurn: settings.delegatesTurn }),
 		compaction: { ...DEFAULT_COMPACTION_POLICY, ...settings?.compaction },
 		// Field by field, so an explicitly undefined interval keeps its default.
 		progress: {

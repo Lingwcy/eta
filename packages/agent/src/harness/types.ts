@@ -638,6 +638,12 @@ export type HarnessSettings = {
 	readonly extensions?: readonly Extension[];
 	readonly stream?: ConversationStreamOptions;
 	readonly retry?: Partial<ConversationRetryPolicy>;
+	/**
+	 * Whether a generation on this model hands the whole turn to an external agent that runs its own tools, such as a
+	 * local CLI. Its silence says nothing about its health and a failed attempt may already have changed files, so
+	 * `stream.idleTimeoutMs` does not apply and a failed answer ends the run instead of being sent again under `retry`.
+	 */
+	readonly delegatesTurn?: (model: Model<Api>) => boolean;
 	readonly compaction?: CompactionSettings;
 	readonly progress?: Partial<ProgressPolicy>;
 	readonly toolExecution?: ToolExecutionMode;
@@ -684,6 +690,7 @@ export type Settings = {
 	readonly extensions?: readonly Extension[];
 	readonly stream: ConversationStreamOptions;
 	readonly retry: ConversationRetryPolicy;
+	readonly delegatesTurn?: (model: Model<Api>) => boolean;
 	/** Harness-wide policy over the defaults; per-model overrides apply where the model is known. */
 	readonly compaction: CompactionPolicy & Pick<CompactionSettings, "modelOverrides">;
 	readonly progress: ProgressPolicy;
