@@ -400,6 +400,8 @@ async function worktreeContent(state: Snapshot, path: string, indexMode: string)
       return null;
     if (error instanceof Error && "code" in error && error.code === "ELOOP")
       return { status: "unavailable", reason: "symlink" };
+    if (error instanceof Error && "code" in error && error.code === "EISDIR")
+      return { status: "unavailable", reason: "submodule" };
     throw error;
   }
 }
@@ -450,7 +452,7 @@ async function contentPatch(
     if (oldPath && oldPath !== path && before && after) {
       const rename = `rename from ${quotePatchPath(oldPath)}\nrename to ${quotePatchPath(path)}\n`;
       patch = patch
-        ? patch.replace(header, header + rename)
+        ? header + rename + patch.slice(header.length)
         : header + "similarity index 100%\n" + rename;
     }
     return patch;

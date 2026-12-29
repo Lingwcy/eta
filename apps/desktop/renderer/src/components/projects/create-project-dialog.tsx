@@ -148,7 +148,7 @@ function CreateProjectForm({
             <h2 id="project-source-label" className="text-xs font-medium text-heading">
               {t("navigation:createProjectDialog.sourceFolder")}
             </h2>
-            <div className="flex min-w-0 items-center gap-2 rounded-lg border border-border bg-surface px-2.5 py-2">
+            <div className="flex min-w-0 items-center gap-2 rounded-lg bg-contrast/[0.04] px-2.5 py-2">
               {rootPath ? (
                 <div className="flex min-w-0 flex-1 items-center gap-1.5 text-xs text-strong">
                   <FolderClosed size={16} className="shrink-0" aria-hidden="true" />
