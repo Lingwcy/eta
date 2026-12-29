@@ -82,11 +82,19 @@ export async function scanStorage(root: string, catalog: CatalogState): Promise<
   return report;
 }
 
+function isWithinDirectory(base: string, target: string, strict = false) {
+  const distance = relative(base, target);
+  if (strict && distance === "") return false;
+  return distance !== ".." && !distance.startsWith(`..${sep}`) && !isAbsolute(distance);
+}
+
 /** Resolve a product identifier to an existing file inside the application data root. */
 export async function storageTargetPath(root: string, target: StorageTarget) {
   if (
     target.kind !== "sessions" &&
-    (basename(target.id) !== target.id ||
+    (!target.id ||
+      target.id.includes("\0") ||
+      basename(target.id) !== target.id ||
       target.id === "." ||
       target.id === ".." ||
       target.id.includes("\\"))
@@ -94,16 +102,31 @@ export async function storageTargetPath(root: string, target: StorageTarget) {
     throw new LocalizedError("errors:index.invalidStorageItem");
   if (target.kind === "configuration" && !["settings.json", "catalog.json"].includes(target.id))
     throw new LocalizedError("errors:index.invalidConfigurationFile");
-  const path =
-    target.kind === "sessions"
-      ? join(root, "sessions")
-      : target.kind === "configuration"
-        ? join(root, target.id)
-        : join(root, "sessions", target.id);
   const actualRoot = await realpath(root);
+  if (target.kind === "configuration") {
+    const path = join(root, target.id);
+    const info = await lstat(path);
+    const actualPath = await realpath(path);
+    if (!isWithinDirectory(actualRoot, actualPath, true))
+      throw new LocalizedError("errors:index.theStorageItemIsOutsideTheApplicationData");
+    if (info.isSymbolicLink() || actualPath !== join(actualRoot, target.id))
+      throw new LocalizedError("errors:index.invalidConfigurationFile");
+    return actualPath;
+  }
+  const sessionsPath = join(root, "sessions");
+  const sessionsInfo = await lstat(sessionsPath);
+  if (sessionsInfo.isSymbolicLink())
+    throw new LocalizedError("errors:index.theSessionRootDirectoryCannotBeASymbolic");
+  const actualSessionsRoot = await realpath(sessionsPath);
+  if (!isWithinDirectory(actualRoot, actualSessionsRoot, true))
+    throw new LocalizedError("errors:index.theStorageItemIsOutsideTheApplicationData");
+  if (target.kind === "sessions") return actualSessionsRoot;
+  const path = join(sessionsPath, target.id);
   const actualPath = await realpath(path);
-  const distance = relative(actualRoot, actualPath);
-  if (distance === ".." || distance.startsWith(`..${sep}`) || isAbsolute(distance))
+  if (
+    !isWithinDirectory(actualRoot, actualPath, true) ||
+    !isWithinDirectory(actualSessionsRoot, actualPath, true)
+  )
     throw new LocalizedError("errors:index.theStorageItemIsOutsideTheApplicationData");
   return actualPath;
 }

@@ -157,4 +157,39 @@ test("a linked sessions root is not traversed", async () => {
   roots.push(outside);
   await symlink(outside, join(root, "sessions"), "junction");
   await expect(scanStorage(root, catalog)).rejects.toThrow("会话总目录不能是符号链接");
+  await expect(storageTargetPath(root, { kind: "sessions" })).rejects.toThrow(
+    "会话总目录不能是符号链接",
+  );
+  await expect(storageTargetPath(root, { kind: "session", id: "one" })).rejects.toThrow(
+    "会话总目录不能是符号链接",
+  );
+});
+
+test("storageTargetPath rejects empty or NUL IDs and intra-root symlink escapes", async () => {
+  const { root, file } = await fixture();
+  const secret = await file("bot-connection.json", 16);
+  await file("sessions/one/main.jsonl", 1);
+  await symlink(secret, join(root, "sessions", "leak-secret"));
+  await symlink(root, join(root, "sessions", "leak-root"), "junction");
+  await symlink(join(root, "sessions"), join(root, "sessions", "self-loop"), "junction");
+  await symlink(secret, join(root, "settings.json"));
+
+  await expect(storageTargetPath(root, { kind: "session", id: "" })).rejects.toThrow(
+    "存储条目无效",
+  );
+  await expect(storageTargetPath(root, { kind: "session", id: "one\0two" })).rejects.toThrow(
+    "存储条目无效",
+  );
+  await expect(storageTargetPath(root, { kind: "session", id: "leak-secret" })).rejects.toThrow(
+    "不在应用数据目录",
+  );
+  await expect(storageTargetPath(root, { kind: "session", id: "leak-root" })).rejects.toThrow(
+    "不在应用数据目录",
+  );
+  await expect(storageTargetPath(root, { kind: "session", id: "self-loop" })).rejects.toThrow(
+    "不在应用数据目录",
+  );
+  await expect(
+    storageTargetPath(root, { kind: "configuration", id: "settings.json" }),
+  ).rejects.toThrow("配置文件无效");
 });
