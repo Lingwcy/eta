@@ -123,8 +123,6 @@ const styles = StyleSheet.create({
     marginTop: 6,
     marginBottom: 4,
     borderRadius: radii.md,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: colors.border,
     backgroundColor: colors.surfaceElevated,
     overflow: "hidden",
   },
@@ -148,8 +146,6 @@ const styles = StyleSheet.create({
     height: 24,
     borderRadius: 12,
     backgroundColor: colors.surfaceGrouped,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: colors.border,
     alignItems: "center",
     justifyContent: "center",
   },
@@ -174,8 +170,6 @@ const styles = StyleSheet.create({
   },
   actionBtnSecondary: {
     backgroundColor: colors.surfaceGrouped,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: colors.border,
   },
   actionText: {
     fontSize: 11.5,
