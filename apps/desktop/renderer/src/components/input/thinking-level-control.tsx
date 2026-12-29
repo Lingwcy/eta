@@ -1,10 +1,10 @@
 import { useTranslation } from "react-i18next";
 import { t } from "@/i18n";
 import { useRef, useState } from "react";
-import { Popover } from "@base-ui/react/popover";
 import { Slider } from "@base-ui/react/slider";
 import { ChevronDown, ChevronRight } from "lucide-react";
 import type { ThinkingLevel } from "@eta/core/agent/protocol";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { thinkingOptions } from "./model-thinking";
 
 export function ThinkingLevelControl({
@@ -29,14 +29,14 @@ export function ThinkingLevelControl({
   const thumb = useRef<HTMLInputElement>(null);
   if (!options.some((option) => option.value !== "off")) return null;
   return (
-    <Popover.Root
+    <Popover
       open={open}
       onOpenChange={(next) => {
         setPreview(current);
         setOpen(next);
       }}
     >
-      <Popover.Trigger
+      <PopoverTrigger
         disabled={disabled || options.length < 2}
         aria-label={t("chat:thinkingLevelControl.thinkingLevel", {
           value1: options[current]?.label,
@@ -50,62 +50,64 @@ export function ThinkingLevelControl({
         ) : (
           <ChevronRight size={13} aria-hidden="true" />
         )}
-      </Popover.Trigger>
-      <Popover.Portal>
-        <Popover.Positioner side="bottom" align="end" sideOffset={8} className="z-50">
-          <Popover.Popup
-            aria-label={t("chat:thinkingLevelControl.adjustThinkingLevel")}
-            initialFocus={thumb}
-            className="w-[244px] max-w-[calc(100vw-32px)] rounded-[14px] border border-border bg-surface p-3 shadow-lg outline-none"
+      </PopoverTrigger>
+      <PopoverContent
+        variant="panel"
+        size="auto"
+        side="bottom"
+        align="end"
+        sideOffset={6}
+        aria-label={t("chat:thinkingLevelControl.adjustThinkingLevel")}
+        initialFocus={thumb}
+      >
+        <div className="w-[228px] p-1">
+          <div className="mb-2 flex items-baseline gap-1.5 text-xs">
+            <span className="text-subtle">{t("chat:thinkingLevelControl.thinkingLevel2")}</span>
+            <span className="font-medium text-foreground">{options[preview]?.label}</span>
+          </div>
+          <div className="mb-1.5 flex justify-between text-[11px] text-subtle">
+            <span>{t("chat:thinkingLevelControl.faster")}</span>
+            <span>{t("chat:thinkingLevelControl.deeper")}</span>
+          </div>
+          <Slider.Root
+            min={0}
+            max={options.length - 1}
+            step={1}
+            largeStep={1}
+            value={preview}
+            disabled={disabled}
+            thumbAlignment="edge"
+            onValueChange={setPreview}
+            onValueCommitted={(index) => {
+              const option = options[index];
+              if (option && option.value !== level) onChange(option.value);
+            }}
           >
-            <div className="mb-2.5 flex items-baseline gap-1.5 text-[13px]">
-              <span className="text-subtle">{t("chat:thinkingLevelControl.thinkingLevel2")}</span>
-              <span className="font-medium text-foreground">{options[preview]?.label}</span>
-            </div>
-            <div className="mb-1.5 flex justify-between text-[11px] text-subtle">
-              <span>{t("chat:thinkingLevelControl.faster")}</span>
-              <span>{t("chat:thinkingLevelControl.deeper")}</span>
-            </div>
-            <Slider.Root
-              min={0}
-              max={options.length - 1}
-              step={1}
-              largeStep={1}
-              value={preview}
-              disabled={disabled}
-              thumbAlignment="edge"
-              onValueChange={setPreview}
-              onValueCommitted={(index) => {
-                const option = options[index];
-                if (option && option.value !== level) onChange(option.value);
-              }}
-            >
-              <Slider.Control className="relative flex h-7 w-full touch-none items-center rounded-lg select-none">
-                <Slider.Track className="relative h-full w-full overflow-hidden rounded-lg bg-surface-subtle">
-                  <Slider.Indicator className="h-full bg-surface-active" />
-                  <div
-                    aria-hidden="true"
-                    className="pointer-events-none absolute inset-y-0 right-3 left-3 flex items-center justify-between"
-                  >
-                    {options.map((option) => (
-                      <span
-                        key={option.value}
-                        className="h-2.5 w-0.5 rounded-full bg-control-muted/60"
-                      />
-                    ))}
-                  </div>
-                </Slider.Track>
-                <Slider.Thumb
-                  inputRef={thumb}
-                  getAriaLabel={() => t("chat:thinkingLevelControl.thinkingLevel2")}
-                  getAriaValueText={(_formatted, index) => options[index]?.label ?? ""}
-                  className="h-7 w-6 rounded-lg border border-border-strong bg-surface shadow-sm outline-none focus-visible:ring-2 focus-visible:ring-focus-ring-500"
-                />
-              </Slider.Control>
-            </Slider.Root>
-          </Popover.Popup>
-        </Popover.Positioner>
-      </Popover.Portal>
-    </Popover.Root>
+            <Slider.Control className="relative flex h-7 w-full touch-none items-center rounded-lg select-none">
+              <Slider.Track className="relative h-full w-full overflow-hidden rounded-lg bg-surface-subtle">
+                <Slider.Indicator className="h-full bg-surface-active" />
+                <div
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-y-0 right-3 left-3 flex items-center justify-between"
+                >
+                  {options.map((option) => (
+                    <span
+                      key={option.value}
+                      className="h-2.5 w-0.5 rounded-full bg-control-muted/60"
+                    />
+                  ))}
+                </div>
+              </Slider.Track>
+              <Slider.Thumb
+                inputRef={thumb}
+                getAriaLabel={() => t("chat:thinkingLevelControl.thinkingLevel2")}
+                getAriaValueText={(_formatted, index) => options[index]?.label ?? ""}
+                className="h-7 w-6 rounded-lg border border-border-strong bg-surface shadow-sm outline-none focus-visible:ring-2 focus-visible:ring-focus-ring-500"
+              />
+            </Slider.Control>
+          </Slider.Root>
+        </div>
+      </PopoverContent>
+    </Popover>
   );
 }

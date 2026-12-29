@@ -2,7 +2,9 @@
 export const colors = {
   background: "#09090A",
   surface: "#121216",
+  surfaceElevated: "#141418",
   surfaceSubtle: "#19191E",
+  surfaceGrouped: "#1C1C22",
   text: "#FAFAFC",
   ink: "#F6F6F9",
   inkSoft: "#DADAE0",
@@ -15,6 +17,7 @@ export const colors = {
   border: "rgba(240,240,255,0.11)",
   borderStrong: "rgba(240,240,255,0.2)",
   borderSubtle: "rgba(240,240,255,0.06)",
+  borderHairline: "rgba(255,255,255,0.09)",
   soft: "#242428",
   softTag: "#212126",
   softCode: "#202127",
@@ -30,6 +33,7 @@ export const colors = {
   successSoft: "#102D25",
   warning: "#F9C374",
   warningSoft: "#302319",
+  warningBorder: "rgba(249,195,116,0.28)",
   accent: "#387AF1",
   link: "#86AFDA",
 } as const;

@@ -12,6 +12,7 @@ import {
   sanitizeResultUrl,
 } from "../../../src/service/websearch/http.ts";
 import {
+  decodeHtmlEntities,
   extractHtmlTitle,
   htmlToMarkdown,
   htmlToText,
@@ -243,5 +244,29 @@ describe("html conversion", () => {
     expect(plain).toContain("Release Notes");
     expect(plain).not.toContain("Sponsored sidebar banner");
     expect(plain).not.toContain("Copyright 2026");
+  });
+
+  test("does not leak Object.prototype properties or lone surrogates from HTML entities", () => {
+    expect(decodeHtmlEntities("safe &constructor; &valueOf; &toString;")).toBe(
+      "safe &constructor; &valueOf; &toString;",
+    );
+    const surrogates = decodeHtmlEntities("before &#55296; &#xDFFF; after");
+    expect(surrogates.isWellFormed()).toBe(true);
+    expect(surrogates).toBe("before &#55296; &#xDFFF; after");
+  });
+
+  test("preserves angle-bracketed generics/tags inside inline code and literal sentinel text", () => {
+    const html = `
+      <p>Use <code>&lt;div&gt;</code>, <code>Array&lt;string&gt;</code>, and <code>&amp;lt;</code>.</p>
+      <p>Literal marker @@ETA_CODEBLOCK_0@@ and @@ETA_CODEBLOCK_99@@ should stay intact.</p>
+      <pre><code class="language-ts">const ok: Promise&lt;void&gt; = Promise.resolve();</code></pre>
+    `;
+    const md = htmlToMarkdown(html, "https://eta.dev/docs");
+    expect(md).toContain("`<div>`");
+    expect(md).toContain("`Array<string>`");
+    expect(md).toContain("`&lt;`");
+    expect(md).toContain("@@ETA_CODEBLOCK_0@@");
+    expect(md).toContain("@@ETA_CODEBLOCK_99@@");
+    expect(md).toContain("```ts\nconst ok: Promise<void> = Promise.resolve();\n```");
   });
 });

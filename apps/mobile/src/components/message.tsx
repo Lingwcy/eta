@@ -21,11 +21,23 @@ function UserMessageView({ message }: { message: BotMessage }) {
 
   const images = parts.filter(
     (part): part is { type: "image"; data: string; mimeType: string } =>
-      part.type === "image" && Boolean(part.data) && Boolean(part.mimeType),
+      part.type === "image" &&
+      Boolean(part.data) &&
+      typeof part.mimeType === "string" &&
+      part.mimeType.length > 0 &&
+      !part.mimeType.startsWith("video/"),
   );
   const texts = parts.filter((part) => part.type === "text" && part.text);
   const others = parts.filter(
-    (part) => part.type !== "text" && !(part.type === "image" && part.data && part.mimeType),
+    (part) =>
+      part.type !== "text" &&
+      !(
+        part.type === "image" &&
+        part.data &&
+        typeof part.mimeType === "string" &&
+        part.mimeType.length > 0 &&
+        !part.mimeType.startsWith("video/")
+      ),
   );
 
   return (
@@ -52,7 +64,9 @@ function UserMessageView({ message }: { message: BotMessage }) {
           ))}
           {others.map((part, index) => (
             <Text key={`o-${index}`} style={styles.fallbackContent}>
-              {m.message.fallbackContent(part.type)}
+              {m.message.fallbackContent(
+                part.type === "image" && part.mimeType?.startsWith("video/") ? "video" : part.type,
+              )}
             </Text>
           ))}
         </View>

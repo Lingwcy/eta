@@ -1,33 +1,17 @@
 import { useTranslation } from "react-i18next";
 import { t } from "@/i18n";
-import type { ReactNode } from "react";
-import { Menu } from "@base-ui/react/menu";
 import { MoreHorizontal, PauseCircle, Play, RotateCcw, Pencil, Trash2 } from "lucide-react";
 import type { Schedule } from "@eta/core/shared/schedules";
 import { Button } from "@/components/ui/button";
 import {
-  ContextMenuItem,
-  ContextMenuSeparator,
-  ContextMenuSubmenuTrigger,
-  menuPopupStyle,
-} from "@/components/ui/context-menu";
-
-function Content({ children, submenu = false }: { children: ReactNode; submenu?: boolean }) {
-  return (
-    <Menu.Portal>
-      <Menu.Positioner
-        side={submenu ? "inline-end" : "bottom"}
-        align={submenu ? "start" : "end"}
-        sideOffset={submenu ? 12 : 4}
-        alignOffset={submenu ? -5 : 0}
-        collisionPadding={8}
-        className="z-50"
-      >
-        <Menu.Popup className={menuPopupStyle}>{children}</Menu.Popup>
-      </Menu.Positioner>
-    </Menu.Portal>
-  );
-}
+  Menu,
+  MenuContent,
+  MenuItem,
+  MenuSeparator,
+  MenuSubmenu,
+  MenuSubmenuTrigger,
+  MenuTrigger,
+} from "@/components/ui/menu";
 
 export function ScheduleMenu({
   plans,
@@ -44,7 +28,7 @@ export function ScheduleMenu({
   const actions = (plan: Schedule) => (
     <>
       {plan.state !== "completed" && (
-        <ContextMenuItem
+        <MenuItem
           disabled={disabled}
           onClick={() => onAction(plan, plan.state === "active" ? "pause" : "resume")}
         >
@@ -52,26 +36,26 @@ export function ScheduleMenu({
           {plan.state === "active"
             ? t("schedules:scheduleMenu.pause")
             : t("schedules:scheduleMenu.resume")}
-        </ContextMenuItem>
+        </MenuItem>
       )}
-      <ContextMenuItem disabled={disabled} onClick={() => onAction(plan, "run")}>
+      <MenuItem disabled={disabled} onClick={() => onAction(plan, "run")}>
         <RotateCcw />
         {t("schedules:scheduleMenu.runNow")}
-      </ContextMenuItem>
-      <ContextMenuItem disabled={disabled} onClick={() => onAction(plan, "edit")}>
+      </MenuItem>
+      <MenuItem disabled={disabled} onClick={() => onAction(plan, "edit")}>
         <Pencil />
         {t("schedules:scheduleMenu.edit")}
-      </ContextMenuItem>
-      <ContextMenuSeparator />
-      <ContextMenuItem disabled={disabled} destructive onClick={() => onAction(plan, "delete")}>
+      </MenuItem>
+      <MenuSeparator />
+      <MenuItem disabled={disabled} destructive onClick={() => onAction(plan, "delete")}>
         <Trash2 />
         {t("schedules:scheduleMenu.delete")}
-      </ContextMenuItem>
+      </MenuItem>
     </>
   );
   return (
-    <Menu.Root>
-      <Menu.Trigger
+    <Menu>
+      <MenuTrigger
         render={
           <Button
             variant="ghost-muted"
@@ -81,19 +65,19 @@ export function ScheduleMenu({
         }
       >
         <MoreHorizontal size={15} />
-      </Menu.Trigger>
-      <Content>
+      </MenuTrigger>
+      <MenuContent>
         {plans.length === 1
           ? actions(plans[0])
           : plans.map((plan) => (
-              <Menu.SubmenuRoot key={plan.id}>
-                <ContextMenuSubmenuTrigger>
+              <MenuSubmenu key={plan.id}>
+                <MenuSubmenuTrigger>
                   <span className="truncate">{plan.name}</span>
-                </ContextMenuSubmenuTrigger>
-                <Content submenu>{actions(plan)}</Content>
-              </Menu.SubmenuRoot>
+                </MenuSubmenuTrigger>
+                <MenuContent submenu>{actions(plan)}</MenuContent>
+              </MenuSubmenu>
             ))}
-      </Content>
-    </Menu.Root>
+      </MenuContent>
+    </Menu>
   );
 }

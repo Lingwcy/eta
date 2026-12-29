@@ -22,23 +22,46 @@ function objects(values: unknown) {
   return Array.isArray(values) ? values.map(record).filter((item) => item !== undefined) : [];
 }
 
+const MAX_ATTACHMENT_BASE64_BYTES = Math.ceil((20 * 1024 * 1024) / 3) * 4;
+const SUPPORTED_IMAGE_MIME_RE = /^image\/(png|jpeg|webp|gif)$/;
+const SUPPORTED_VIDEO_MIME_RE = /^video\/mp4$/;
+
+function isVideoAttachment(mimeType: string) {
+  return SUPPORTED_VIDEO_MIME_RE.test(mimeType);
+}
+
 function promptBlocks(request: HarnessRunRequest) {
   const images = request.images ?? [];
   if (!request.prompt.trim() && !images.length) throw new Error("Empty Antigravity prompt");
   let size = Buffer.byteLength(request.prompt);
   if (size > MAX_ACP_BYTES) throw new Error("Antigravity prompt is too large");
   if (images.length > 20) throw new Error("Too many Antigravity images (maximum 20)");
+  let videoIndex = 0;
   return [
     ...(request.prompt ? [{ type: "text", text: request.prompt }] : []),
     ...images.map(({ data, mimeType }) => {
-      size += data.length;
-      if (size > MAX_ACP_BYTES || data.length > Math.ceil((20 * 1024 * 1024) / 3) * 4)
-        throw new Error("Antigravity image attachments are too large");
-      if (
-        !/^image\/(png|jpeg|webp|gif)$/.test(mimeType) ||
-        !data ||
-        Buffer.from(data, "base64").toString("base64") !== data
-      )
+      size += data.length + 128;
+      const isVideo = isVideoAttachment(mimeType);
+      if (size > MAX_ACP_BYTES || data.length > MAX_ATTACHMENT_BASE64_BYTES)
+        throw new Error(
+          isVideo
+            ? "Antigravity video attachments are too large"
+            : "Antigravity image attachments are too large",
+        );
+      const validBase64 = Boolean(data) && Buffer.from(data, "base64").toString("base64") === data;
+      if (isVideo) {
+        if (!validBase64) throw new Error("Invalid Antigravity video attachment");
+        videoIndex += 1;
+        return {
+          type: "resource",
+          resource: {
+            uri: `attachment://video-${videoIndex}.mp4`,
+            mimeType,
+            blob: data,
+          },
+        };
+      }
+      if (!SUPPORTED_IMAGE_MIME_RE.test(mimeType) || !validBase64)
         throw new Error("Invalid Antigravity image attachment");
       return { type: "image", mimeType, data };
     }),
@@ -287,9 +310,16 @@ export async function runAntigravityTurn(
       });
       if (init.protocolVersion !== 1) throw new Error("Incompatible Antigravity ACP version");
       const capabilities = record(init.agentCapabilities);
-      if (request.images?.length && record(capabilities?.promptCapabilities)?.image !== true)
+      const promptCapabilities = record(capabilities?.promptCapabilities);
+      const hasImages = Boolean(request.images?.some((item) => !isVideoAttachment(item.mimeType)));
+      const hasVideos = Boolean(request.images?.some((item) => isVideoAttachment(item.mimeType)));
+      if (hasImages && promptCapabilities?.image !== true)
         throw new Error(
           "Antigravity ACP does not support image attachments. Update agy and retry.",
+        );
+      if (hasVideos && promptCapabilities?.embeddedContext !== true)
+        throw new Error(
+          "Antigravity ACP does not support video attachments. Update agy and retry.",
         );
       const existing = request.ephemeral ? undefined : request.nativeSessionId;
       const params = { cwd, mcpServers: [] };

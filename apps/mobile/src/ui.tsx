@@ -1,8 +1,9 @@
-import { useEffect, useRef, useState } from "react";
+import { Children, Fragment, useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import {
   Alert,
   Animated,
+  Easing,
   KeyboardAvoidingView,
   Modal,
   Platform,
@@ -107,6 +108,71 @@ export function Button({
   );
 }
 
+/** Balanced Apple-style navigation header with centered title and 44px-target close/back control. */
+export function ScreenHeader({
+  title,
+  onClose,
+  closeLabel,
+  disabled = false,
+  right,
+}: {
+  title: string;
+  onClose: () => void;
+  closeLabel: string;
+  disabled?: boolean;
+  right?: ReactNode;
+}) {
+  return (
+    <View style={styles.screenHeader}>
+      <View style={styles.screenHeaderSide}>
+        <SpringPressable
+          scaleTo={0.92}
+          accessibilityRole="button"
+          accessibilityLabel={closeLabel}
+          disabled={disabled}
+          hitSlop={8}
+          onPress={onClose}
+          style={({ pressed }) => [
+            styles.screenHeaderBtn,
+            pressed && !disabled && styles.pressedSoft,
+            disabled && styles.dim,
+          ]}
+        >
+          <X size={16} strokeWidth={2} color={colors.ink} />
+        </SpringPressable>
+      </View>
+      <Text numberOfLines={1} style={styles.screenHeaderTitle}>
+        {title}
+      </Text>
+      <View style={[styles.screenHeaderSide, styles.screenHeaderRight]}>{right}</View>
+    </View>
+  );
+}
+
+/** Apple-style inset-grouped list container with automatic hairline separators between rows. */
+export function ListGroup({
+  children,
+  inset = 46,
+  style,
+}: {
+  children: ReactNode;
+  inset?: number;
+  style?: StyleProp<ViewStyle>;
+}) {
+  const items = Children.toArray(children).filter(Boolean);
+  if (!items.length) return null;
+  return (
+    <View style={[styles.listGroup, style]}>
+      {items.map((child, index) => (
+        <Fragment key={index}>
+          {index > 0 && <View style={[styles.listDivider, { marginLeft: inset }]} />}
+          {child}
+        </Fragment>
+      ))}
+    </View>
+  );
+}
+
 export function ScrollArea({
   children,
   style,
@@ -144,9 +210,11 @@ export function Sheet({
 }) {
   const slideAnim = useRef(new Animated.Value(280)).current;
   const backdropAnim = useRef(new Animated.Value(0)).current;
+  const closing = useRef(false);
 
   useEffect(() => {
     if (!visible) return;
+    closing.current = false;
     slideAnim.setValue?.(280);
     backdropAnim.setValue?.(0);
     Animated.parallel?.([
@@ -157,15 +225,42 @@ export function Sheet({
       }),
       Animated.spring(slideAnim, {
         toValue: 0,
-        tension: 250,
+        tension: 260,
         friction: 26,
         useNativeDriver: true,
       }),
     ]).start?.();
   }, [backdropAnim, slideAnim, visible]);
 
+  const handleClose = () => {
+    if (closing.current) return;
+    closing.current = true;
+    const anim = Animated.parallel?.([
+      Animated.timing(backdropAnim, {
+        toValue: 0,
+        duration: 140,
+        useNativeDriver: true,
+      }),
+      Animated.timing(slideAnim, {
+        toValue: 280,
+        duration: 170,
+        easing: Easing?.in ? Easing.in(Easing.cubic) : undefined,
+        useNativeDriver: true,
+      }),
+    ]);
+    if (anim?.start) {
+      anim.start(() => {
+        closing.current = false;
+        onClose();
+      });
+    } else {
+      closing.current = false;
+      onClose();
+    }
+  };
+
   return (
-    <Modal visible={visible} transparent animationType="none" onRequestClose={onClose}>
+    <Modal visible={visible} transparent animationType="none" onRequestClose={handleClose}>
       <KeyboardAvoidingView
         style={styles.overlayWrap}
         behavior={Platform.OS === "ios" ? "padding" : "height"}
@@ -175,12 +270,12 @@ export function Sheet({
         >
           <Pressable
             accessibilityLabel={getMessages().common.closePanel}
-            onPress={onClose}
+            onPress={handleClose}
             style={StyleSheet.absoluteFill}
           />
         </Animated.View>
         <Animated.View style={{ transform: [{ translateY: slideAnim }] }}>
-          <SheetContent title={title} onClose={onClose}>
+          <SheetContent title={title} onClose={handleClose}>
             {children}
           </SheetContent>
         </Animated.View>
@@ -203,12 +298,23 @@ export function SheetContent({
   return (
     <View
       accessibilityViewIsModal
-      style={[styles.sheet, { paddingBottom: Math.max(insets.bottom, 20) }]}
+      style={[styles.sheet, { paddingBottom: Math.max(insets.bottom, 16) }]}
     >
       <View style={styles.sheetHandle} />
       <View style={styles.sheetHeader}>
-        <Text style={styles.heading}>{title}</Text>
-        <IconButton ghost icon={X} label={m.common.close} size={18} onPress={onClose} />
+        <Text numberOfLines={1} style={styles.heading}>
+          {title}
+        </Text>
+        <SpringPressable
+          scaleTo={0.92}
+          accessibilityRole="button"
+          accessibilityLabel={m.common.close}
+          hitSlop={8}
+          onPress={onClose}
+          style={({ pressed }) => [styles.sheetClose, pressed && styles.pressedSoft]}
+        >
+          <X size={16} strokeWidth={2} color={colors.secondary} />
+        </SpringPressable>
       </View>
       <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.sheetContent}>
         {children}
@@ -248,13 +354,13 @@ export const common = StyleSheet.create({
   body: { fontSize: 15, lineHeight: 23, color: colors.text },
   hint: { fontSize: 13, lineHeight: 20, color: colors.muted },
   field: {
-    backgroundColor: colors.surface,
+    backgroundColor: colors.surfaceGrouped,
     borderRadius: radii.md,
     paddingHorizontal: 14,
     paddingVertical: 12,
     fontSize: 15,
     color: colors.text,
-    borderWidth: 1,
+    borderWidth: StyleSheet.hairlineWidth,
     borderColor: colors.border,
   },
   section: { gap: 10, marginBottom: 20 },
@@ -313,34 +419,97 @@ const styles = StyleSheet.create({
   buttonPressed: { opacity: 0.85 },
   buttonText: { color: colors.surface, fontSize: 14, fontWeight: "600" },
   secondaryText: { color: colors.text },
+  listGroup: {
+    backgroundColor: colors.surfaceGrouped,
+    borderRadius: radii.md,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.border,
+    overflow: "hidden",
+  },
+  screenHeader: {
+    height: 52,
+    flexDirection: "row",
+    alignItems: "center",
+    paddingHorizontal: 16,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: colors.borderHairline,
+  },
+  screenHeaderSide: {
+    width: 44,
+    alignItems: "flex-start",
+    justifyContent: "center",
+  },
+  screenHeaderRight: {
+    alignItems: "flex-end",
+  },
+  screenHeaderBtn: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: colors.surfaceGrouped,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.border,
+  },
+  screenHeaderTitle: {
+    flex: 1,
+    textAlign: "center",
+    fontSize: 16,
+    fontWeight: "600",
+    color: colors.ink,
+    letterSpacing: -0.25,
+  },
+  listDivider: {
+    height: StyleSheet.hairlineWidth,
+    backgroundColor: colors.borderHairline,
+  },
   overlayWrap: { flex: 1, justifyContent: "flex-end" },
   overlayBackdrop: {
     backgroundColor: colors.overlay,
   },
   sheet: {
     maxHeight: "85%",
-    backgroundColor: colors.background,
+    backgroundColor: colors.surfaceElevated,
     borderTopLeftRadius: radii.xl,
     borderTopRightRadius: radii.xl,
     borderTopWidth: StyleSheet.hairlineWidth,
     borderColor: colors.border,
   },
   sheetHandle: {
-    width: 34,
+    width: 36,
     height: 4,
     borderRadius: 2,
     backgroundColor: colors.dimmed,
     alignSelf: "center",
-    marginTop: 10,
+    marginTop: 9,
     marginBottom: 4,
   },
   sheetHeader: {
     flexDirection: "row",
     justifyContent: "space-between",
     alignItems: "center",
-    paddingHorizontal: 20,
-    paddingVertical: 12,
+    gap: 12,
+    paddingHorizontal: 18,
+    paddingTop: 6,
+    paddingBottom: 12,
   },
-  sheetContent: { paddingHorizontal: 20, paddingBottom: 16, gap: 12 },
-  heading: { fontSize: 17, fontWeight: "600", color: colors.text, letterSpacing: -0.2 },
+  sheetClose: {
+    width: 30,
+    height: 30,
+    borderRadius: 15,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: colors.surfaceGrouped,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.border,
+  },
+  sheetContent: { paddingHorizontal: 16, paddingBottom: 12, gap: 10 },
+  heading: {
+    flex: 1,
+    fontSize: 16,
+    fontWeight: "600",
+    color: colors.text,
+    letterSpacing: -0.25,
+  },
 });

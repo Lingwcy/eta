@@ -14,16 +14,33 @@ import { ModelCatalogService } from "./index.ts";
 import { DesktopSettingsService } from "../settings/index.ts";
 import { DesktopAuthentication } from "../../authentication/index.ts";
 import { ExternalHarnessRegistry, type HarnessAdapter, type HarnessRunRequest } from "@eta/harness";
+import { processImage } from "@eta/core/node/images";
+
+const directContexts: Array<{ messages: readonly unknown[]; sessionId?: string }> = [];
 
 // Core and Desktop can resolve different peer instances of Pi. Stub only the built-in catalog factory.
 vi.mock("@eta/core/service/models/builtin", async () => {
-  const { createModels, fauxProvider } = await import("@earendil-works/pi-ai");
+  const { createModels, fauxAssistantMessage, fauxProvider } =
+    await import("@earendil-works/pi-ai");
   return {
     createBuiltinModels: () => {
       const models = createModels();
-      models.setProvider(
-        fauxProvider({ provider: "direct", models: [{ id: "existing" }] }).provider,
-      );
+      const direct = fauxProvider({
+        provider: "direct",
+        models: [{ id: "existing", input: ["text", "image"] }],
+        tokensPerSecond: 10000,
+      });
+      direct.setResponses([
+        (context, options) => {
+          directContexts.push({ messages: context.messages, sessionId: options?.sessionId });
+          return fauxAssistantMessage("Direct follow-up reply");
+        },
+        (context, options) => {
+          directContexts.push({ messages: context.messages, sessionId: options?.sessionId });
+          return fauxAssistantMessage("Direct title");
+        },
+      ]);
+      models.setProvider(direct.provider);
       return models;
     },
   };
@@ -456,4 +473,129 @@ test("detected local external harnesses run full native turns and persist native
   } finally {
     if (await pending()) await secondApp.runPromise(threads2.stop(thread.id));
   }
+});
+
+test("desktop runtime preserves native GIF and MP4 for Antigravity and isolates non-video providers", async () => {
+  const root = await mkdtemp(join(tmpdir(), "eta-antigravity-media-"));
+  cleanup.push(() => rm(root, { recursive: true, force: true }));
+  vi.stubEnv("HOME", root);
+  vi.stubEnv("USERPROFILE", root);
+  vi.stubEnv("XDG_CONFIG_HOME", join(root, "xdg"));
+  vi.stubEnv("ETA_DISABLE_EXTERNAL_HARNESSES", "0");
+
+  const calls: HarnessRunRequest[] = [];
+  const adapter: HarnessAdapter = {
+    id: "antigravity",
+    name: "Antigravity",
+    supportsImages: true,
+    supportsVideo: true,
+    detect: async () => "/usr/local/bin/agy",
+    listModels: async () => [
+      {
+        id: "gemini-4-neon-high",
+        name: "Gemini Neon (High)",
+        contextWindow: 1_000_000,
+        maxTokens: 65_536,
+        input: ["text", "image"],
+        reasoning: true,
+        thinkingLevels: ["low", "medium", "high"],
+      },
+    ],
+    runTurn: async (_bin, request, emit) => {
+      calls.push(request);
+      const sessionId = request.nativeSessionId ?? "agy-media-1";
+      if (!request.ephemeral) emit({ type: "session", sessionId });
+      emit({ type: "text_delta", delta: `Received ${request.images?.length ?? 0} media` });
+      return {
+        finalText: `Received ${request.images?.length ?? 0} media`,
+        nativeSessionId: sessionId,
+      };
+    },
+  };
+
+  const harnesses = new ExternalHarnessRegistry({
+    dataRoot: join(root, "data"),
+    adapters: [adapter],
+  });
+  const runtime = ManagedRuntime.make(
+    desktopServices(
+      join(root, "data"),
+      undefined,
+      processImage,
+      SkillsService.layerWith(root),
+      undefined,
+      undefined,
+      harnesses,
+    ),
+  );
+  cleanup.push(() => runtime.dispose());
+
+  const projects = await runtime.runPromise(ProjectService);
+  const project = await runtime.runPromise(projects.register({ rootPath: root }));
+  const workspaces = await runtime.runPromise(WorkspaceService);
+  const workspace = (await runtime.runPromise(workspaces.list(project.id)))[0]!;
+  const threads = await runtime.runPromise(ThreadService);
+  const thread = await runtime.runPromise(threads.create(workspace.id));
+  await runtime.runPromise(
+    threads.configure(thread.id, "antigravity", "gemini-4-neon-high", "high"),
+  );
+
+  const gifData = "R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7";
+  const mp4Data = Buffer.from("000000186674797069736f6d0000020069736f6d6d703431", "hex").toString(
+    "base64",
+  );
+  const op = await runtime.runPromise(
+    threads.submit(thread.id, "Describe motion", undefined, [
+      { type: "image", name: "anim.gif", mimeType: "image/gif", data: gifData },
+      { type: "image", name: "clip.mp4", mimeType: "video/mp4", data: mp4Data },
+    ]),
+  );
+  await expect
+    .poll(
+      async () => (await runtime.runPromise(threads.operation(thread.id, op.operationId))).status,
+      { timeout: 15000 },
+    )
+    .toBe("completed");
+
+  const foreground = calls.filter((call) => !call.ephemeral);
+  expect(foreground).toHaveLength(1);
+  expect(foreground[0]?.images).toEqual([
+    { type: "image", mimeType: "image/gif", data: gifData },
+    { type: "image", mimeType: "video/mp4", data: mp4Data },
+  ]);
+
+  // Switching to a direct provider rejects new video attachments while still allowing follow-ups.
+  await runtime.runPromise(threads.configure(thread.id, "direct", "existing", "off"));
+  await expect(
+    runtime.runPromise(
+      threads.submit(thread.id, "Video on direct", undefined, [
+        { type: "image", name: "clip.mp4", mimeType: "video/mp4", data: mp4Data },
+      ]),
+    ),
+  ).rejects.toMatchObject({ code: "InvalidInput" });
+
+  directContexts.length = 0;
+  const followUp = await runtime.runPromise(threads.submit(thread.id, "Follow up text"));
+  await expect
+    .poll(
+      async () =>
+        (await runtime.runPromise(threads.operation(thread.id, followUp.operationId))).status,
+      { timeout: 15000 },
+    )
+    .toBe("completed");
+
+  const directTurn = directContexts.find((ctx) => !ctx.sessionId?.endsWith(":title"));
+  expect(JSON.stringify(directTurn?.messages)).toContain(
+    "(video omitted: model does not support video)",
+  );
+  expect(JSON.stringify(directTurn?.messages)).not.toContain("video/mp4");
+
+  // Stored transcript retains the original native GIF and MP4 blocks for UI playback.
+  const opened = await runtime.runPromise(threads.open(thread.id));
+  const firstUser = opened.snapshot.transcript.find((entry) => entry.message.role === "user");
+  expect(firstUser?.message.content).toEqual([
+    { type: "text", text: "Describe motion" },
+    { type: "image", mimeType: "image/gif", data: gifData },
+    { type: "image", mimeType: "video/mp4", data: mp4Data },
+  ]);
 });
