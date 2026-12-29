@@ -21,6 +21,15 @@ interface Context {
 
 type IssueAction = "stop" | "resume" | "close" | "reopen";
 
+function truncateCodePoints(text: string, maxUnits: number) {
+  let result = "";
+  for (const character of text) {
+    if (result.length + character.length > maxUnits) break;
+    result += character;
+  }
+  return result;
+}
+
 function chunks(text: string) {
   const result: string[] = [];
   let current = "";
@@ -211,7 +220,7 @@ export class DiscordExtension {
           if (!this.port.connected()) continue;
           const id = await this.port.ensureThread(
             issue.source,
-            `Issue: ${issue.source.content.slice(0, 80)}`,
+            `Issue: ${truncateCodePoints(issue.source.content.replace(/\s+/g, " ").trim(), 80)}`,
           );
           this.store.updateIssue(issue.id, { discordThreadId: id });
           this.store.advance(id, issue.source.id);
@@ -422,52 +431,63 @@ export class DiscordExtension {
     for (const issue of this.store.issues())
       if (issue.discordThreadId && !["closed", "stopped"].includes(issue.state))
         channels.push({ id: issue.discordThreadId, startAfter: issue.source.id });
+    let firstError: unknown;
+    let failed = false;
     for (const channel of channels) {
       if (!this.accepting) return;
-      let cursor = this.store.cursor(channel.id);
-      if (cursor === undefined) {
-        if (channel.startAfter !== undefined) this.store.advance(channel.id, channel.startAfter);
-        else {
-          const latest = (await this.port.history(channel.id, { limit: 1 }))[0];
-          this.store.advance(channel.id, latest?.id ?? "0");
-          continue;
+      try {
+        let cursor = this.store.cursor(channel.id);
+        if (cursor === undefined) {
+          if (channel.startAfter !== undefined) this.store.advance(channel.id, channel.startAfter);
+          else {
+            const latest = (await this.port.history(channel.id, { limit: 1 }))[0];
+            this.store.advance(channel.id, latest?.id ?? "0");
+            continue;
+          }
+          cursor = this.store.cursor(channel.id)!;
         }
-        cursor = this.store.cursor(channel.id)!;
+        const limit = this.config.backfillLimit ?? 100;
+        const collected: DiscordMessage[] = [];
+        let before: string | undefined;
+        let complete = false;
+        while (collected.length < limit) {
+          if (!this.accepting) return;
+          const size = Math.min(100, limit - collected.length);
+          const page = await this.port.history(channel.id, {
+            limit: size,
+            ...(before ? { before } : {}),
+          });
+          const newer = page.filter((message) => BigInt(message.id) > BigInt(cursor));
+          collected.push(...newer);
+          if (newer.length < page.length || page.length < size) {
+            complete = true;
+            break;
+          }
+          const nextBefore = page.reduce<string | undefined>(
+            (oldest, message) =>
+              oldest === undefined || BigInt(message.id) < BigInt(oldest) ? message.id : oldest,
+            undefined,
+          );
+          if (!nextBefore || (before !== undefined && BigInt(nextBefore) >= BigInt(before))) {
+            complete = true;
+            break;
+          }
+          before = nextBefore;
+        }
+        if (!complete) this.limited.add(channel.id);
+        else this.limited.delete(channel.id);
+        for (const message of collected.sort((a, b) => (BigInt(a.id) < BigInt(b.id) ? -1 : 1)))
+          await this.receive(message);
+        // A bounded scan that did not reach the old cursor must not silently acknowledge the gap.
+        if (complete) for (const message of collected) this.store.advance(channel.id, message.id);
+      } catch (error) {
+        if (!failed) {
+          failed = true;
+          firstError = error;
+        }
       }
-      const limit = this.config.backfillLimit ?? 100;
-      const collected: DiscordMessage[] = [];
-      let before: string | undefined;
-      let complete = false;
-      while (collected.length < limit) {
-        if (!this.accepting) return;
-        const size = Math.min(100, limit - collected.length);
-        const page = await this.port.history(channel.id, {
-          limit: size,
-          ...(before ? { before } : {}),
-        });
-        const newer = page.filter((message) => BigInt(message.id) > BigInt(cursor));
-        collected.push(...newer);
-        if (newer.length < page.length || page.length < size) {
-          complete = true;
-          break;
-        }
-        before = page.reduce<string | undefined>(
-          (oldest, message) =>
-            oldest === undefined || BigInt(message.id) < BigInt(oldest) ? message.id : oldest,
-          undefined,
-        );
-        if (!before) {
-          complete = true;
-          break;
-        }
-      }
-      if (!complete) this.limited.add(channel.id);
-      else this.limited.delete(channel.id);
-      for (const message of collected.sort((a, b) => (BigInt(a.id) < BigInt(b.id) ? -1 : 1)))
-        await this.receive(message);
-      // A bounded scan that did not reach the old cursor must not silently acknowledge the gap.
-      if (complete) for (const message of collected) this.store.advance(channel.id, message.id);
     }
+    if (failed) throw firstError;
   }
   control(id: string, action: IssueAction) {
     this.archiveOwners.delete(id);
@@ -510,24 +530,28 @@ export class DiscordExtension {
         error: null,
         archivePending: action === "reopen",
       });
-      if (action === "reopen" && issue.discordThreadId)
+      if (action === "reopen" && issue.discordThreadId) {
         await this.syncArchive(this.store.issue(id)!);
+        if (!current()) return this.store.issue(id)!;
+      }
       for (const input of this.store
         .inputs()
         .filter((input) => input.issueId === id && input.state === "blocked")) {
+        if (!current()) return this.store.issue(id)!;
         if (input.taskId && issue.etaThreadId) {
           const task = await this.host().core.task(issue.etaThreadId, input.taskId);
           if (!current()) return this.store.issue(id)!;
           if (task.state.status === "terminal" && task.state.outcome.status !== "completed")
             this.store.updateInput(input.id, { taskId: null, taskAttempt: input.taskAttempt + 1 });
         }
+        if (!current()) return this.store.issue(id)!;
         this.store.updateInput(input.id, {
           state: input.operationId ? "admitted" : "queued",
           error: null,
         });
       }
     }
-    await this.wake();
+    if (current()) await this.wake();
     return this.store.issue(id)!;
   }
   private deliveryForRetry(id: string) {

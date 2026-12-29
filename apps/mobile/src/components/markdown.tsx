@@ -1,10 +1,15 @@
-import { useEffect, useRef, useState } from "react";
+import { memo, useEffect, useRef, useState } from "react";
 import { Linking, Platform, ScrollView, StyleSheet, Text, View } from "react-native";
 import Markdown, { type RenderRules } from "react-native-markdown-display";
 import { radii } from "../theme.ts";
 import { colors } from "../ui.tsx";
 
 const MARKDOWN_RENDER_THROTTLE_MS = 100;
+
+function handleLinkPress(url: string) {
+  if (/^https?:\/\//i.test(url)) void Linking.openURL(url).catch(() => {});
+  return false;
+}
 
 /** Throttle markdown re-parses during active token streaming. */
 export function useThrottleMarkdownRender(content: string, enable: boolean): string {
@@ -33,7 +38,7 @@ export function useThrottleMarkdownRender(content: string, enable: boolean): str
   return enable ? output : content;
 }
 
-export function ThrottledMarkdown({
+export const ThrottledMarkdown = memo(function ThrottledMarkdown({
   content,
   streaming,
   thinking = false,
@@ -48,15 +53,12 @@ export function ThrottledMarkdown({
       style={thinking ? thinkingMarkdownStyles : markdownStyles}
       mergeStyle={false}
       rules={thinking ? thinkingMarkdownRules : markdownRules}
-      onLinkPress={(url) => {
-        if (/^https?:\/\//i.test(url)) void Linking.openURL(url).catch(() => {});
-        return false;
-      }}
+      onLinkPress={handleLinkPress}
     >
       {throttled}
     </Markdown>
   );
-}
+});
 
 function renderCodeBlock(key: string, content: string, lang?: string, compact = false) {
   let code = content;

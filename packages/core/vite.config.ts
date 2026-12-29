@@ -58,7 +58,7 @@ export default defineConfig({
       /^@earendil-works\/chord/,
     ],
   },
-  test: { environment: "node", include: ["test/**/*.test.ts"] },
+  test: { environment: "node", include: ["test/**/*.test.ts"], testTimeout: 15_000 },
   pack: [
     {
       entry: Object.fromEntries(

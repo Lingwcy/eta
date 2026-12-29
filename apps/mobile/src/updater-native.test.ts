@@ -194,10 +194,13 @@ test("late cancelled native download cannot overwrite or delete the replacement 
   }
 });
 
-test("native adapter rejects non-HTTPS URLs for external browser links and APK downloads", async () => {
+test("native adapter rejects non-HTTPS URLs for external browser links, checksum fetches, and APK downloads", async () => {
   const adapter = createNativeUpdaterAdapter();
   await expect(adapter.openExternalUrl("intent://evil/#Intent;end")).rejects.toThrow();
   await expect(adapter.openExternalUrl("http://example.com/release")).rejects.toThrow();
+  await expect(adapter.fetchText("http://example.com/update.apk.sha256")).rejects.toThrow(
+    "non-HTTPS",
+  );
   await expect(
     adapter.startDownloadApk(
       {

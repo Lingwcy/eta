@@ -68,6 +68,41 @@ interface ThreadObservation {
   failure?: string;
 }
 
+function parseEventErrorMessage(data: string): string {
+  try {
+    const parsed = JSON.parse(data) as unknown;
+    if (
+      parsed &&
+      typeof parsed === "object" &&
+      "message" in parsed &&
+      typeof parsed.message === "string" &&
+      parsed.message.trim()
+    )
+      return parsed.message;
+    return "Bot 连接失败";
+  } catch {
+    // Malformed JSON error payloads still fall back to raw text or a generic message.
+    return data.trim() || "Bot 连接失败";
+  }
+}
+
+function parseScheduleRevision(data: string): number | undefined {
+  try {
+    const parsed = JSON.parse(data) as unknown;
+    if (
+      parsed &&
+      typeof parsed === "object" &&
+      "revision" in parsed &&
+      typeof parsed.revision === "number" &&
+      Number.isFinite(parsed.revision)
+    )
+      return parsed.revision;
+  } catch {
+    // Ignore malformed SSE payloads rather than tearing down the live schedule stream.
+  }
+  return undefined;
+}
+
 /** Remote identities never enter the local catalog, even while a Bot is unavailable. */
 export class DesktopBot {
   private connection?: BotConnection;
@@ -86,6 +121,7 @@ export class DesktopBot {
   private readonly scheduleListeners = new Set<() => void>();
   private scheduleTimer?: ReturnType<typeof setInterval>;
   private scheduleRefresh?: Promise<void>;
+  private scheduleRefreshQueued = false;
   private stopScheduleEvents?: () => void;
 
   constructor(private readonly dataRoot: string) {}
@@ -191,6 +227,7 @@ export class DesktopBot {
     await rm(join(this.dataRoot, "bot-library.json"), { force: true });
     this.scheduleCache = undefined;
     this.scheduleCacheUrl = undefined;
+    this.scheduleRefreshQueued = false;
     await rm(join(this.dataRoot, "bot-schedules.json"), { force: true });
     this.publish();
     return this.state;
@@ -883,8 +920,7 @@ export class DesktopBot {
               clearTimeout(timer);
               await onEvent(event, data);
               if (!attempt.signal.aborted) armDeadline();
-              if (event === "error")
-                throw new Error((JSON.parse(data) as { message: string }).message);
+              if (event === "error") throw new Error(parseEventErrorMessage(data));
             }
           }
           throw new LocalizedError("errors:bot.theBotConnectionWasInterruptedReconnecting");
@@ -931,7 +967,8 @@ export class DesktopBot {
       "/v1/schedules/events",
       async (event, data) => {
         if (event !== "schedules") return;
-        const { revision } = JSON.parse(data) as { revision: number };
+        const revision = parseScheduleRevision(data);
+        if (revision === undefined) return;
         if (revision !== this.scheduleCache?.revision || this.scheduleError)
           await this.refreshSchedules(true);
         // Scheduled submissions also change thread metadata in the library.
@@ -950,13 +987,19 @@ export class DesktopBot {
       !this.capabilities.includes("schedules")
     )
       return;
-    if (this.scheduleRefresh) {
-      await this.scheduleRefresh;
-      if (!force) return;
-      await this.refreshSchedules();
-      return;
-    }
     const generation = this.generation;
+    if (this.scheduleRefresh) {
+      if (!force) return this.scheduleRefresh;
+      // Coalesce concurrent forced refreshes and still run after a failed in-flight read.
+      this.scheduleRefreshQueued = true;
+      let latest = this.scheduleRefresh;
+      while (this.scheduleRefresh) {
+        latest = this.scheduleRefresh;
+        await latest.catch(() => undefined);
+      }
+      if (generation !== this.generation) return;
+      return latest;
+    }
     const url = this.connection.url;
     this.scheduleRefresh = (async () => {
       const raw = await this.request<unknown>("/v1/schedules");
@@ -987,6 +1030,10 @@ export class DesktopBot {
       })
       .finally(() => {
         this.scheduleRefresh = undefined;
+        if (this.scheduleRefreshQueued && generation === this.generation) {
+          this.scheduleRefreshQueued = false;
+          void this.refreshSchedules().catch(() => {});
+        }
       });
     return this.scheduleRefresh;
   }
@@ -1064,8 +1111,40 @@ export class DesktopBot {
     this.requireCapability("schedules");
     if (this.state.status !== "connected" || this.scheduleError)
       throw new LocalizedError("errors:bot.theBotIsOfflineScheduledTasksCannotBe");
-    const response = await this.response(path, body, undefined, method, [409]);
-    const result = Schema.decodeUnknownSync(ScheduleRequestSchema)(await response.json());
+    const timeout = 10000;
+    const signal = AbortSignal.timeout(timeout);
+    let received = false;
+    let raw: unknown;
+    let status = 200;
+    try {
+      const response = await this.response(path, body, signal, method, [409]);
+      received = true;
+      status = response.status;
+      raw = await response.json();
+    } catch (error) {
+      if (signal.aborted)
+        throw new BotRequestError(
+          received
+            ? `Bot 已响应，但读取响应内容超过 ${timeout / 1000} 秒，请稍后重试。`
+            : `Bot 请求超过 ${timeout / 1000} 秒，可能是服务繁忙或连接异常，请稍后重试。`,
+          true,
+          { cause: error },
+        );
+      if (error instanceof TypeError)
+        throw new BotRequestError(error.message, true, { cause: error });
+      throw error;
+    }
+    let result: ScheduleRequest;
+    try {
+      result = Schema.decodeUnknownSync(ScheduleRequestSchema)(raw);
+    } catch (error) {
+      if (status === 409 && raw && typeof raw === "object" && "error" in raw) {
+        const message = (raw as { error?: { message?: unknown } }).error?.message;
+        if (typeof message === "string" && message.trim())
+          throw new BotRequestError(message, false, { cause: error });
+      }
+      throw error;
+    }
     void this.refreshSchedules(true).catch(() => undefined);
     return mapScheduleRequest(result, (id) => this.prefix + id);
   }
@@ -1131,6 +1210,7 @@ export class DesktopBot {
   }
   close() {
     ++this.generation;
+    this.scheduleRefreshQueued = false;
     this.cancelStreams();
     clearInterval(this.timer);
     this.listeners.clear();

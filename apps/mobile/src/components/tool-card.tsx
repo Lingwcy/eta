@@ -265,21 +265,16 @@ const styles = StyleSheet.create({
     paddingVertical: 2,
     borderRadius: radii.full,
     backgroundColor: colors.soft,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: colors.border,
     flexShrink: 0,
   },
   statePillActive: {
     backgroundColor: colors.ink,
-    borderColor: colors.ink,
   },
   statePillWaiting: {
     backgroundColor: colors.warningSoft,
-    borderColor: colors.warningBorder,
   },
   statePillError: {
     backgroundColor: colors.dangerSoft,
-    borderColor: colors.dangerBorder,
   },
   stateText: {
     fontSize: 10.5,
@@ -308,8 +303,6 @@ const styles = StyleSheet.create({
     marginBottom: 8,
     borderRadius: 12,
     backgroundColor: colors.codeBg,
-    borderWidth: 1,
-    borderColor: colors.border,
     overflow: "hidden",
   },
   detailsScroll: {
@@ -368,8 +361,6 @@ const styles = StyleSheet.create({
     width: "100%",
     borderRadius: 12,
     backgroundColor: colors.soft,
-    borderWidth: 1,
-    borderColor: colors.border,
   },
   toolImage: {
     marginTop: 6,
@@ -377,8 +368,6 @@ const styles = StyleSheet.create({
     width: "100%",
     borderRadius: 10,
     backgroundColor: colors.surface,
-    borderWidth: 1,
-    borderColor: colors.border,
   },
   errorText: {
     color: colors.danger,

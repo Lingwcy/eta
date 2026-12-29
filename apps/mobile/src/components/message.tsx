@@ -1,7 +1,12 @@
+import { memo } from "react";
 import { Image, StyleSheet, Text, View } from "react-native";
 import type { BotMessage, BotSnapshot } from "../bot/contracts.ts";
-import { buildAssistantReplyView } from "../conversation.ts";
-import type { ToolIndex } from "../conversation.ts";
+import {
+  buildAssistantReplyView,
+  sameAssistantReplyView,
+  type AssistantReplyView,
+  type ToolIndex,
+} from "../conversation.ts";
 import { FadeSlideIn } from "../motion.tsx";
 import { radii } from "../theme.ts";
 import { useI18n } from "../i18n/index.ts";
@@ -12,7 +17,7 @@ import { ToolCard } from "./tool-card.tsx";
 
 export { ToolCard } from "./tool-card.tsx";
 
-function UserMessageView({ message }: { message: BotMessage }) {
+const UserMessageView = memo(function UserMessageView({ message }: { message: BotMessage }) {
   const { m } = useI18n();
   const parts =
     typeof message.content === "string"
@@ -73,76 +78,100 @@ function UserMessageView({ message }: { message: BotMessage }) {
       )}
     </FadeSlideIn>
   );
-}
+});
 
-export function MessageView({
-  message,
-  messages,
-  snapshot,
-  tools,
-}: {
+const AssistantReplyContent = memo(
+  function AssistantReplyContent({ view }: { view: AssistantReplyView }) {
+    const { m } = useI18n();
+
+    if (
+      view.steps.length === 0 &&
+      !view.answer &&
+      view.errors.length === 0 &&
+      view.images.length === 0
+    ) {
+      return null;
+    }
+
+    return (
+      <View style={styles.assistantTurn}>
+        <ReplyArea view={view} />
+        {view.images.length > 0 && (
+          <View style={styles.assistantImages}>
+            {view.images.map((image, index) => (
+              <Image
+                key={index}
+                accessibilityLabel={m.message.assistantImageAlt}
+                source={{ uri: `data:${image.mimeType};base64,${image.data}` }}
+                resizeMode="contain"
+                style={styles.assistantImage}
+              />
+            ))}
+          </View>
+        )}
+        {view.answer !== null && (
+          <View style={styles.answerBody}>
+            <ThrottledMarkdown content={view.answer} streaming={view.streaming} />
+          </View>
+        )}
+        {view.errors.map((err, index) => (
+          <View key={index} style={styles.errorBox}>
+            <Text selectable style={styles.errorText}>
+              {err}
+            </Text>
+          </View>
+        ))}
+      </View>
+    );
+  },
+  (prev, next) => sameAssistantReplyView(prev.view, next.view),
+);
+
+interface MessageViewProps {
   message?: BotMessage;
   messages?: readonly BotMessage[];
   snapshot: BotSnapshot;
   tools: ToolIndex;
-}) {
-  const list = messages && messages.length > 0 ? messages : message ? [message] : [];
-  if (list.length === 0) return null;
-
-  const first = list[0]!;
-  if (first.role === "user") {
-    return <UserMessageView message={first} />;
-  }
-  if (first.role === "toolResult") {
-    return null;
-  }
-
-  const view = buildAssistantReplyView(list, snapshot, tools);
-  const { m } = useI18n();
-
-  if (
-    view.steps.length === 0 &&
-    !view.answer &&
-    view.errors.length === 0 &&
-    view.images.length === 0
-  ) {
-    return null;
-  }
-
-  return (
-    <View style={styles.assistantTurn}>
-      <ReplyArea view={view} />
-      {view.images.length > 0 && (
-        <View style={styles.assistantImages}>
-          {view.images.map((image, index) => (
-            <Image
-              key={index}
-              accessibilityLabel={m.message.assistantImageAlt}
-              source={{ uri: `data:${image.mimeType};base64,${image.data}` }}
-              resizeMode="contain"
-              style={styles.assistantImage}
-            />
-          ))}
-        </View>
-      )}
-      {view.answer !== null && (
-        <View style={styles.answerBody}>
-          <ThrottledMarkdown content={view.answer} streaming={view.streaming} />
-        </View>
-      )}
-      {view.errors.map((err, index) => (
-        <Text key={index} selectable style={styles.errorText}>
-          {err}
-        </Text>
-      ))}
-    </View>
-  );
 }
+
+function sameMessageList(a: MessageViewProps, b: MessageViewProps): boolean {
+  const listA = a.messages && a.messages.length > 0 ? a.messages : a.message ? [a.message] : [];
+  const listB = b.messages && b.messages.length > 0 ? b.messages : b.message ? [b.message] : [];
+  if (listA.length !== listB.length) return false;
+  for (let i = 0; i < listA.length; i++) {
+    if (listA[i] !== listB[i]) return false;
+  }
+  return true;
+}
+
+export const MessageView = memo(
+  function MessageView({ message, messages, snapshot, tools }: MessageViewProps) {
+    const list = messages && messages.length > 0 ? messages : message ? [message] : [];
+    if (list.length === 0) return null;
+
+    const first = list[0]!;
+    if (first.role === "user") {
+      return <UserMessageView message={first} />;
+    }
+    if (first.role === "toolResult") {
+      return null;
+    }
+
+    const view = buildAssistantReplyView(list, snapshot, tools);
+    return <AssistantReplyContent view={view} />;
+  },
+  (prev, next) => {
+    if (!sameMessageList(prev, next)) return false;
+    const first = prev.messages && prev.messages.length > 0 ? prev.messages[0] : prev.message;
+    if (!first || first.role === "user" || first.role === "toolResult") return true;
+    return prev.snapshot === next.snapshot && prev.tools === next.tools;
+  },
+);
 
 const styles = StyleSheet.create({
   userContainer: {
     alignItems: "flex-end",
-    marginBottom: 18,
+    marginBottom: 16,
     gap: 8,
   },
   userImages: {
@@ -155,29 +184,29 @@ const styles = StyleSheet.create({
   userImage: {
     width: 210,
     height: 150,
-    borderRadius: 16,
-    backgroundColor: colors.soft,
-    borderWidth: 1,
+    borderRadius: 14,
+    backgroundColor: colors.surfaceGrouped,
+    borderWidth: StyleSheet.hairlineWidth,
     borderColor: colors.border,
   },
   userBubble: {
     maxWidth: "84%",
-    backgroundColor: colors.soft,
-    borderWidth: 1,
-    borderColor: colors.borderSubtle,
+    backgroundColor: colors.surfaceGrouped,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.border,
     borderRadius: radii.lg,
     borderBottomRightRadius: 6,
-    paddingHorizontal: 15,
-    paddingVertical: 10,
+    paddingHorizontal: 13,
+    paddingVertical: 9,
     gap: 6,
   },
   userText: {
-    fontSize: 16.5,
-    lineHeight: 23,
-    color: colors.text,
+    fontSize: 15,
+    lineHeight: 21.5,
+    color: colors.ink,
   },
   assistantTurn: {
-    marginBottom: 20,
+    marginBottom: 18,
     paddingVertical: 2,
   },
   assistantImages: {
@@ -190,8 +219,8 @@ const styles = StyleSheet.create({
     width: 220,
     height: 160,
     borderRadius: radii.md,
-    backgroundColor: colors.soft,
-    borderWidth: 1,
+    backgroundColor: colors.surfaceGrouped,
+    borderWidth: StyleSheet.hairlineWidth,
     borderColor: colors.border,
   },
   answerBody: {
@@ -202,11 +231,19 @@ const styles = StyleSheet.create({
     lineHeight: 18,
     color: colors.tertiary,
   },
+  errorBox: {
+    marginTop: 8,
+    paddingHorizontal: 10,
+    paddingVertical: 7,
+    borderRadius: 10,
+    backgroundColor: colors.dangerSoft,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.dangerBorder,
+  },
   errorText: {
-    marginTop: 6,
     color: colors.danger,
-    fontSize: 13.5,
-    lineHeight: 20,
+    fontSize: 12.5,
+    lineHeight: 18,
   },
 });
 

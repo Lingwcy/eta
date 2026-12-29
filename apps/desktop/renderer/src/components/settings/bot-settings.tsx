@@ -43,6 +43,7 @@ export function BotSettings({ bot, refresh }: { bot?: BotState; refresh: () => P
       />
       <SettingsSection title={t("settings:botSettings.botConnection")}>
         <form
+          className="divide-y divide-border-soft"
           onSubmit={(event) => {
             event.preventDefault();
             void act(() => window.eta.connectBot({ url: url.trim(), token: token.trim() }));
@@ -52,8 +53,9 @@ export function BotSettings({ bot, refresh }: { bot?: BotState; refresh: () => P
             title={t("settings:botSettings.serverAddress")}
             description={t("settings:botSettings.enterYourDeployedEtaBotAddressOnce")}
           >
-            <div className="w-64">
+            <div className="w-60">
               <Input
+                variant="compact"
                 aria-label={t("settings:botSettings.botServerAddress")}
                 placeholder="https://bot.example.com"
                 value={url}
@@ -66,8 +68,9 @@ export function BotSettings({ bot, refresh }: { bot?: BotState; refresh: () => P
             title={t("settings:botSettings.accessToken")}
             description={t("settings:botSettings.useTheAdministratorTokenConfiguredWhenDeploying")}
           >
-            <div className="w-64">
+            <div className="w-60">
               <Input
+                variant="compact"
                 type="password"
                 autoComplete="off"
                 aria-label={t("settings:botSettings.botAccessToken")}
@@ -85,27 +88,39 @@ export function BotSettings({ bot, refresh }: { bot?: BotState; refresh: () => P
           <SettingsRow
             title={t("settings:botSettings.connectionStatus")}
             description={
-              bot?.status === "connected"
-                ? t("settings:botSettings.connectedCloudProjects", {
-                    count: bot.library?.projects.length ?? 0,
-                  })
-                : (renderMessage(bot?.localization ?? bot?.message) ??
-                  t("settings:botSettings.disconnected"))
+              <span className="inline-flex items-center gap-1.5">
+                <span
+                  aria-hidden="true"
+                  className={
+                    bot?.status === "connected"
+                      ? "size-1.5 shrink-0 rounded-full bg-success-text-500"
+                      : "size-1.5 shrink-0 rounded-full bg-contrast/25"
+                  }
+                />
+                <span>
+                  {bot?.status === "connected"
+                    ? t("settings:botSettings.connectedCloudProjects", {
+                        count: bot.library?.projects.length ?? 0,
+                      })
+                    : (renderMessage(bot?.localization ?? bot?.message) ??
+                      t("settings:botSettings.disconnected"))}
+                </span>
+              </span>
             }
           >
             {bot?.url && (
               <>
                 <Button
-                  variant="ghost"
-                  size="sm"
+                  variant="ghost-muted"
+                  size="compact"
                   disabled={busy}
                   onClick={() => void act(() => window.eta.reconnectBot())}
                 >
                   {t("settings:botSettings.reconnect")}
                 </Button>
                 <Button
-                  variant="ghost"
-                  size="sm"
+                  variant="ghost-destructive"
+                  size="compact"
                   disabled={busy}
                   onClick={() => void act(() => window.eta.disconnectBot())}
                 >
@@ -113,7 +128,7 @@ export function BotSettings({ bot, refresh }: { bot?: BotState; refresh: () => P
                 </Button>
               </>
             )}
-            <Button size="sm" type="submit" disabled={busy || !url.trim() || !token.trim()}>
+            <Button size="compact" type="submit" disabled={busy || !url.trim() || !token.trim()}>
               {busy
                 ? t("settings:botSettings.processing")
                 : t("settings:botSettings.saveAndConnect")}
@@ -127,7 +142,7 @@ export function BotSettings({ bot, refresh }: { bot?: BotState; refresh: () => P
           description={t("settings:botSettings.copyApiKeysAndOauthCredentialsSaved")}
         >
           <Button
-            size="sm"
+            size="compact"
             disabled={busy || bot?.status !== "connected"}
             onClick={() =>
               void act(async () => {
@@ -152,8 +167,8 @@ export function BotSettings({ bot, refresh }: { bot?: BotState; refresh: () => P
             description={credential.type === "oauth" ? "OAuth" : "API Key"}
           >
             <Button
-              variant="ghost"
-              size="sm"
+              variant="ghost-muted"
+              size="compact"
               disabled={busy || bot?.status !== "connected"}
               onClick={() => void act(() => window.eta.removeBotCredential(credential.providerId))}
             >

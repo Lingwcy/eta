@@ -332,6 +332,7 @@ export class RuntimeRegistryService extends Context.Service<
               models,
               settings: {
                 afterFailedRun: "withdraw",
+                delegatesTurn: (model) => environment.harnesses?.ownsTurn(model) ?? false,
                 stream: {
                   idleTimeoutMs: 120_000,
                   headers: {

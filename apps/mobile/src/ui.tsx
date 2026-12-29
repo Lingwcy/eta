@@ -397,8 +397,6 @@ export const common = StyleSheet.create({
     paddingVertical: 12,
     fontSize: 15,
     color: colors.text,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: colors.border,
   },
   section: { gap: 10, marginBottom: 20 },
   row: { flexDirection: "row", alignItems: "center", gap: 10 },
@@ -412,16 +410,13 @@ const styles = StyleSheet.create({
     borderRadius: 19,
     alignItems: "center",
     justifyContent: "center",
-    backgroundColor: colors.surface,
-    borderWidth: 1,
-    borderColor: colors.border,
+    backgroundColor: colors.surfaceGrouped,
   },
   iconGhost: {
     width: 42,
     height: 42,
     borderRadius: 21,
     backgroundColor: "transparent",
-    borderWidth: 0,
   },
   iconGhostPressed: {
     backgroundColor: colors.interactiveHover,
@@ -429,7 +424,7 @@ const styles = StyleSheet.create({
   pressedSoft: {
     backgroundColor: colors.soft,
   },
-  primary: { backgroundColor: colors.ink, borderColor: colors.ink },
+  primary: { backgroundColor: colors.ink },
   dim: { opacity: 0.35 },
   button: {
     minHeight: 42,
@@ -449,8 +444,6 @@ const styles = StyleSheet.create({
   compactText: { fontSize: 13 },
   secondary: {
     backgroundColor: colors.soft,
-    borderWidth: 1,
-    borderColor: colors.border,
   },
   destructive: { backgroundColor: colors.danger },
   buttonPressed: { opacity: 0.85 },
@@ -459,8 +452,6 @@ const styles = StyleSheet.create({
   listGroup: {
     backgroundColor: colors.surfaceGrouped,
     borderRadius: radii.md,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: colors.border,
     overflow: "hidden",
   },
   switchTrack: {
@@ -510,8 +501,6 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
     backgroundColor: colors.surfaceGrouped,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: colors.border,
   },
   screenHeaderTitle: {
     flexShrink: 1,
@@ -562,8 +551,6 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
     backgroundColor: colors.surfaceGrouped,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: colors.border,
   },
   sheetContent: { paddingHorizontal: 16, paddingBottom: 12, gap: 10 },
   heading: {
