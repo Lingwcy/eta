@@ -10,10 +10,11 @@ import {
   OpenThreadSchema,
   OperationSchema,
   ProjectSchema,
+  SnapshotDeltaPayloadSchema,
   SnapshotResponseSchema,
   ThreadSchema,
 } from "./contracts.ts";
-import type { Configuration, Connection, ImageAttachment } from "./contracts.ts";
+import type { Configuration, Connection, ImageAttachment, SnapshotResponse } from "./contracts.ts";
 import type { DesktopChannel } from "../desktop/channel.ts";
 import { delay, readEvents, type ServerEvent } from "./stream.ts";
 
@@ -330,18 +331,11 @@ export class BotClient {
             ) {
               throw new Error(getMessages().errors.streamLostReconnecting);
             }
-            const merged = {
+            const parsed = SnapshotDeltaPayloadSchema.safeParse({
               contextTokens: raw.contextTokens,
-              snapshot: {
-                ...(raw.snapshot as Record<string, unknown>),
-                transcript: [
-                  ...previous.slice(0, change.prefix),
-                  ...change.insert,
-                  ...previous.slice(previous.length - change.suffix),
-                ],
-              },
-            };
-            const parsed = SnapshotResponseSchema.safeParse(merged);
+              snapshot: raw.snapshot,
+              insert: change.insert,
+            });
             if (!parsed.success)
               throw new BotError(
                 this.connection.desktop
@@ -349,10 +343,26 @@ export class BotClient {
                   : getMessages().errors.streamIncompatible,
                 "InvalidResponse",
               );
-            lastSnapshot = parsed.data;
+            const unchangedTranscript =
+              parsed.data.insert.length === 0 && change.prefix + change.suffix === previous.length;
+            const transcript = unchangedTranscript
+              ? previous
+              : [
+                  ...previous.slice(0, change.prefix),
+                  ...parsed.data.insert,
+                  ...previous.slice(previous.length - change.suffix),
+                ];
+            const next: SnapshotResponse = {
+              contextTokens: parsed.data.contextTokens,
+              snapshot: {
+                ...parsed.data.snapshot,
+                transcript,
+              },
+            };
+            lastSnapshot = next;
             revision = raw.revision;
             attempt = 0;
-            snapshot(parsed.data);
+            snapshot(next);
             status();
           }
           if (event === "error") {

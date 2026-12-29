@@ -46,8 +46,7 @@ const ALL_THINKING_LEVELS: readonly HarnessThinkingLevel[] = [
 
 const DEFAULT_DISCOVER_TIMEOUT_MS = 8_000;
 const DEFAULT_MODEL_CACHE_TTL_MS = 5 * 60_000;
-/** Must stay well below the host's stream idle timeout (120 s in Core). */
-const DEFAULT_TOOL_KEEPALIVE_MS = 30_000;
+const HARNESS_API_PREFIX = "external-harness-";
 const MAX_TOOL_OUTPUT_CHARS = 32_768;
 
 export interface HarnessThreadContext {
@@ -66,7 +65,6 @@ export interface ExternalHarnessRegistryOptions {
   readonly piExtensionPaths?: () => readonly string[];
   readonly discoverTimeoutMs?: number;
   readonly modelCacheTtlMs?: number;
-  readonly toolKeepaliveMs?: number;
 }
 
 function toThinkingLevel(value: string | undefined): HarnessThinkingLevel | undefined {
@@ -85,7 +83,7 @@ function toPiModel(adapter: HarnessAdapter, spec: HarnessModelSpec): Model<Api> 
     id: spec.id,
     name: spec.name,
     provider: harnessId,
-    api: `external-harness-${harnessId}`,
+    api: `${HARNESS_API_PREFIX}${harnessId}`,
     baseUrl: `local-harness://${harnessId}`,
     // A vision-capable model still needs a CLI transport for attachments.
     input: adapter.supportsImages ? [...spec.input] : ["text"],
@@ -173,7 +171,6 @@ export class ExternalHarnessRegistry {
   private readonly customAdapters: boolean;
   private readonly discoverTimeoutMs: number;
   private readonly modelCacheTtlMs: number;
-  private readonly toolKeepaliveMs: number;
   private readonly sessions: ExternalHarnessSessionStore;
   private readonly threadContexts = new Map<string, HarnessThreadContext>();
   private detectedList: DetectedHarness[] = [];
@@ -188,7 +185,6 @@ export class ExternalHarnessRegistry {
     ];
     this.discoverTimeoutMs = options.discoverTimeoutMs ?? DEFAULT_DISCOVER_TIMEOUT_MS;
     this.modelCacheTtlMs = options.modelCacheTtlMs ?? DEFAULT_MODEL_CACHE_TTL_MS;
-    this.toolKeepaliveMs = options.toolKeepaliveMs ?? DEFAULT_TOOL_KEEPALIVE_MS;
     this.sessions = new ExternalHarnessSessionStore(options.dataRoot);
   }
 
@@ -278,6 +274,14 @@ export class ExternalHarnessRegistry {
   /** Delete persisted external harness session bindings for a removed Eta thread. */
   async deleteThread(threadId: string): Promise<void> {
     await this.sessions.deleteThread(threadId);
+  }
+
+  /**
+   * Whether a model runs as a local CLI that owns its whole turn. ACP reports nothing while the model
+   * writes a tool call's arguments, so hosts must not time out its silence or resend its prompt.
+   */
+  ownsTurn(model: Model<Api>): boolean {
+    return model.api.startsWith(HARNESS_API_PREFIX);
   }
 
   /** Create `pi-ai` `Provider` registrations for every currently detected local harness. */
@@ -468,14 +472,6 @@ export class ExternalHarnessRegistry {
 
         stream.push({ type: "start", partial });
 
-        // CLIs run their own tools and stay silent until a command exits. Report that activity so the
-        // host's idle timeout still catches a stalled model but does not kill a long-running command.
-        const keepalive = setInterval(() => {
-          if (options?.signal?.aborted) return;
-          if (![...toolSlots.values()].some((slot) => !slot.closed)) return;
-          void options?.onProviderStreamEvent?.({ type: "harness_tool_running" }, model);
-        }, this.toolKeepaliveMs);
-
         try {
           const headerSession = options?.headers?.["x-opencode-session"];
           const rawSessionId = options?.sessionId;
@@ -631,7 +627,6 @@ export class ExternalHarnessRegistry {
             error: partial,
           });
         } finally {
-          clearInterval(keepalive);
           stream.end();
         }
       })();

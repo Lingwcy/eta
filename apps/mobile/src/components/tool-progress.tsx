@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { memo, useMemo, useState } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { Check, ChevronDown, ChevronUp } from "lucide-react-native";
 import {
@@ -11,7 +11,7 @@ import type { BotSnapshot } from "../bot/contracts.ts";
 import { useI18n } from "../i18n/index.ts";
 import { colors } from "../theme.ts";
 
-export function ToolProgress({
+export const ToolProgress = memo(function ToolProgress({
   turns,
   snapshot,
   tools,
@@ -97,7 +97,7 @@ export function ToolProgress({
       )}
     </View>
   );
-}
+});
 
 const styles = StyleSheet.create({
   wrap: {
