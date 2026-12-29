@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { constants } from "node:fs";
 import { open, readdir, realpath } from "node:fs/promises";
 import { basename, dirname, join, resolve } from "node:path";
 import { Schema } from "effect";
@@ -11,15 +12,19 @@ const Metadata = Schema.Struct({
   compatibility: Schema.optionalKey(Schema.String),
 });
 
-/** Bound file reads before parsing so one oversized skill does not exhaust the catalog scan. */
+/** Bound file reads before parsing so one oversized or non-regular skill cannot hang or exhaust the catalog scan. */
 async function readSkill(path: string, metadataOnly = false) {
-  const file = await open(path, "r");
+  const openFlags =
+    constants.O_RDONLY | (process.platform === "win32" ? 0 : (constants.O_NONBLOCK ?? 0));
+  const file = await open(path, openFlags);
   try {
+    const info = await file.stat();
+    if (!info.isFile()) throw new Error("SKILL.md must be a regular file");
     const limit = metadataOnly ? 64 * 1024 : 256 * 1024;
     const buffer = Buffer.alloc(limit + 1);
     let bytes = 0;
     while (bytes < buffer.length) {
-      const chunk = await file.read(buffer, bytes, Math.min(4096, buffer.length - bytes), null);
+      const chunk = await file.read(buffer, bytes, Math.min(4096, buffer.length - bytes), bytes);
       if (!chunk.bytesRead) break;
       bytes += chunk.bytesRead;
       if (metadataOnly) {

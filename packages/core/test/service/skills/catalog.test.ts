@@ -1,4 +1,6 @@
+import { execFile } from "node:child_process";
 import { mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
+import { promisify } from "node:util";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, test } from "vite-plus/test";
@@ -140,3 +142,20 @@ test.each([
 ])("malformed metadata is rejected before registration", (content) => {
   expect(() => parseSkill(content, "review")).toThrow();
 });
+
+test.skipIf(process.platform === "win32")(
+  "rejects FIFO and directory SKILL.md entries without hanging discovery",
+  async () => {
+    const { root, skill } = await fixture();
+    await skill("user", "valid");
+    const pipeDir = join(root, "user", "pipe-skill");
+    await mkdir(pipeDir, { recursive: true });
+    await promisify(execFile)("mkfifo", [join(pipeDir, "SKILL.md")]);
+    await mkdir(join(root, "user", "dir-skill", "SKILL.md"), { recursive: true });
+
+    const catalog = await discoverSkills([{ path: join(root, "user"), source: "user" }]);
+    expect(catalog.skills.map((s) => s.name)).toEqual(["valid"]);
+    expect(catalog.issues).toHaveLength(2);
+    expect(catalog.issues.every((issue) => issue.message.includes("regular file"))).toBe(true);
+  },
+);
