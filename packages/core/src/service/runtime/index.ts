@@ -49,9 +49,10 @@ import {
   runtimeCodemode,
   RuntimeCodemodeSandbox,
 } from "./codemode.ts";
-import { defaultAgentMode } from "../../shared/runtime-settings.ts";
+import { defaultAgentMode, defaultApprovalReviewerMode } from "../../shared/runtime-settings.ts";
 import { pathToFileURL } from "node:url";
 import { createComputerRuntime } from "../../computer/runtime.ts";
+import { createBrowserRuntime } from "../../browser/runtime.ts";
 import { createComputeExtension } from "../../compute/extension.ts";
 import { FileChangeService } from "../file-changes/index.ts";
 import { WebSearchService } from "../websearch/index.ts";
@@ -144,6 +145,7 @@ export class RuntimeRegistryService extends Context.Service<
         let harness: Harness | undefined;
         let runtimeRecord: ThreadRuntime | undefined;
         let computer: Awaited<ReturnType<typeof createComputerRuntime>> | undefined;
+        let browser: Awaited<ReturnType<typeof createBrowserRuntime>> | undefined;
         let unregisterHarnessThread: (() => void) | undefined;
         let settingsDelivery = Promise.resolve();
         let unsubscribeSettings: (() => void) | undefined;
@@ -478,6 +480,22 @@ export class RuntimeRegistryService extends Context.Service<
             excludedChildTools.push(...(computer.extension.tools ?? []));
             orchestratorTools.push(...(computer.extension.tools ?? []));
           }
+          // A remote thread has no approval flow, and its localhost is not this machine's.
+          if (environment.browser && !validatedSsh) {
+            browser = await createBrowserRuntime({
+              harness,
+              service: environment.browser,
+              cwd: ref.metadata.cwd,
+              directory: join(scratchRoot, "browser"),
+              automaticReview: async () =>
+                ((await Effect.runPromise(preferences.read)).approvalReviewer?.mode ??
+                  defaultApprovalReviewerMode) === "auto",
+              images: async () => !(await Effect.runPromise(preferences.read)).blockImages,
+            });
+            registry.install(browser.extension);
+            excludedChildTools.push(...(browser.extension.tools ?? []));
+            orchestratorTools.push(...(browser.extension.tools ?? []));
+          }
           if (environment.compute) {
             const computeExtension = createComputeExtension(environment.compute.manager);
             registry.install(computeExtension);
@@ -664,6 +682,7 @@ export class RuntimeRegistryService extends Context.Service<
             approvals.cancelExternal();
             await closeAll([
               () => computer?.close(),
+              () => browser?.close(),
               () => unsubscribeSettings?.(),
               () => unsubscribePlugins?.(),
               () => settingsDelivery,
@@ -700,6 +719,7 @@ export class RuntimeRegistryService extends Context.Service<
               () => unsubscribePlugins?.(),
               () => settingsDelivery,
               () => computer?.close(),
+              () => browser?.close(),
               () =>
                 harness ? harness.close(BACKGROUND_CONTEXT) : storage.close(BACKGROUND_CONTEXT),
               () => unregisterHarnessThread?.(),

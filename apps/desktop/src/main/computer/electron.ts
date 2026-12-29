@@ -1,20 +1,18 @@
-import { app, desktopCapturer, systemPreferences, shell } from "electron";
+import { desktopCapturer, systemPreferences, shell } from "electron";
 import { release } from "node:os";
 import { join } from "node:path";
 import { ComputerService } from "@eta/computer-use/service";
 import { createMacComputerAdapter } from "@eta/computer-use/mac/adapter";
 import type { DesktopComputer } from "./capability.ts";
 import { accessSync, constants } from "node:fs";
+import { overlayDirectory } from "./overlay-directory.ts";
 import { createComputerOverlayProcess } from "./overlay-process.ts";
 import { createAccessibilityBridge } from "@eta/computer-use/mac/accessibility";
 
 /** Settings grant access; unsupported platforms never load the native macOS module. */
 export function createElectronComputer(): DesktopComputer | undefined {
   if (process.platform !== "darwin") return undefined;
-  const directory =
-    typeof __dirname === "string"
-      ? __dirname.replace(/app\.asar(?=[/\\])/, "app.asar.unpacked")
-      : join(app.getAppPath(), "dist", "electron");
+  const directory = overlayDirectory();
   const accessibilityBinary = join(directory, "computer-native", "eta-accessibility");
   let overlay: ReturnType<typeof createComputerOverlayProcess> | undefined;
   const adapter = createMacComputerAdapter({

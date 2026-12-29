@@ -6,7 +6,7 @@ const native = vi.hoisted(() => ({
   views: [] as unknown[],
   sessions: new Map<string, PermissionSession>(),
 }));
-class PermissionSession {
+class PermissionSession extends EventEmitter {
   check: Parameters<Session["setPermissionCheckHandler"]>[0] = null;
   request: Parameters<Session["setPermissionRequestHandler"]>[0] = null;
   device: Parameters<Session["setDevicePermissionHandler"]>[0] = null;
@@ -46,6 +46,7 @@ vi.mock("electron", () => ({
     setVisible(value: boolean) {
       this.visible = value;
     }
+    setBorderRadius() {}
     setBounds(value: { x: number; y: number; width: number; height: number }) {
       this.bounds = value;
     }

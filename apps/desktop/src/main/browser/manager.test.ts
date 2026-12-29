@@ -50,6 +50,13 @@ class Page implements BrowserPage {
   visible(value: boolean) {
     this.visibleState = value;
   }
+  debug = () => Promise.reject(new Error("not debugged"));
+  captureFrame = () => Promise.reject(new Error("not debugged"));
+  processId = () => 1;
+  present = () => 1;
+  interceptDownloads = () => () => {};
+  interceptPopups = () => () => {};
+  placement = () => ({ bounds: { x: 0, y: 0, width: 100, height: 100 }, focused: true });
   capture = async () => `preview:${this.state().url}`;
   close() {
     this.closed = true;
@@ -285,3 +292,42 @@ test.each(["back", "forward"] as const)(
     }
   },
 );
+
+test("an agent's tab stays in the background and exists only once the window lists it", async () => {
+  const { manager, pages, events } = setup();
+  await manager.command({ type: "create", id: "user", url: "https://one.test" });
+  const opening = manager.openInBackground("https://two.test/", new AbortController().signal);
+  const event = events.find((item) => item.type === "open")!;
+  expect(event).toMatchObject({ url: "https://two.test/", background: { id: expect.any(String) } });
+  const { id } = (event as { background: { id: string } }).background;
+  await manager.command({ type: "create", id, url: "https://two.test/" });
+  expect(await opening).toBe(id);
+  // The agent decides when to load; adoption must not start a second navigation.
+  expect(pages.get(id)!.history).toEqual([]);
+  expect(pages.get(id)!.visibleState).toBe(false);
+  manager.closeTab(id);
+  expect(pages.get(id)!.closed).toBe(true);
+  expect(events.at(-1)).toEqual({ type: "close", id });
+});
+
+test("a background tab the window never lists, or a cancelled one, is removed", async () => {
+  vi.useFakeTimers();
+  try {
+    const { manager, pages } = setup();
+    const ignored = expect(
+      manager.openInBackground("https://a.test/", new AbortController().signal),
+    ).rejects.toThrow();
+    await vi.advanceTimersByTimeAsync(5000);
+    await ignored;
+    const controller = new AbortController();
+    const cancelled = expect(
+      manager.openInBackground("https://b.test/", controller.signal),
+    ).rejects.toThrow("stop");
+    controller.abort(new Error("stop"));
+    await cancelled;
+    expect([...pages.values()].map((page) => page.closed)).toEqual([true, true]);
+    expect(manager.ids()).toEqual([]);
+  } finally {
+    vi.useRealTimers();
+  }
+});

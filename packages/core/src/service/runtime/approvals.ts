@@ -19,6 +19,7 @@ import { activeRootRun, runGrant } from "./approval-doc.ts";
 import type { Approval } from "./approval-doc.ts";
 import { createReviewTask } from "./review.ts";
 import { gitMetadataScope } from "../git/metadata.ts";
+import { approvedOrigins, browserApprovalReason } from "../../browser/approvals.ts";
 import { restrictedApplication } from "@eta/computer-use/policy";
 import type { GitMetadataScope } from "../git/metadata.ts";
 import type { ReviewOptions } from "./review.ts";
@@ -229,6 +230,20 @@ export function createSandboxApprovals(
       requiresUser: userOnly,
     };
   };
+  const automaticReview = async () => reviewTask !== undefined && (await reviewerMode()) === "auto";
+  /** Browser access widens which sites a run may use, never the files or commands it can reach. */
+  const browserScope = (
+    call: ToolCall,
+    mode: "read-only" | "workspace-write",
+    run: { rootRunId?: number; revision: number; automatic: boolean } & {
+      state: Parameters<typeof approvedOrigins>[0];
+    },
+  ): Awaited<ReturnType<typeof classify>> => {
+    const reason = browserApprovalReason(call.arguments, mode, approvedOrigins(run.state, run));
+    return reason
+      ? { reason, readableRoots: [], writableRoots: [], networkAccess: false, requiresUser: false }
+      : undefined;
+  };
   /** Scopes that automatic review may never grant: Git metadata outside the workspace, or the whole home. */
   const requiresUser = async (scope: { readableRoots: string[]; writableRoots: string[] }) => {
     const home = await canonicalRoot(homedir());
@@ -278,9 +293,17 @@ export function createSandboxApprovals(
             const sandbox = await api.snapshot(SandboxDoc, context);
             if (sandbox?.mode === "danger-full-access") return;
             const mode = sandbox?.mode ?? "workspace-write";
-            const scope = await classify(call, mode);
-            if (!scope) return;
             const state = await api.snapshot(ApprovalsDoc, context);
+            const scope =
+              call.name === "browser"
+                ? browserScope(call, mode, {
+                    state,
+                    rootRunId,
+                    revision: sandbox?.revision ?? 0,
+                    automatic: await automaticReview(),
+                  })
+                : await classify(call, mode);
+            if (!scope) return;
             const previous = state?.requests.findLast(
               (request) => request.toolTaskId === String(api.taskId),
             );
@@ -319,7 +342,7 @@ export function createSandboxApprovals(
               ...fields,
               ...(reusable && rootRunId !== undefined ? { reusable: true } : {}),
             };
-            const automatic = reviewTask && (await reviewerMode()) === "auto";
+            const automatic = await automaticReview();
             const checkAdmission = async (tx: Tx) => {
               if (
                 (await activeRootRun(tx)) !== rootRunId ||
@@ -386,7 +409,7 @@ export function createSandboxApprovals(
                     : denialStreak(doc.requests, String(api.conversationId)) >= REVIEW_DENIAL_LIMIT
                       ? ("circuit-breaker" as const)
                       : undefined;
-                if (automatic && !skippedReason)
+                if (reviewTask && automatic && !skippedReason)
                   await tx.createTask(
                     reviewTask,
                     { requestId: id },

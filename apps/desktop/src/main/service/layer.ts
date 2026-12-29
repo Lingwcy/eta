@@ -23,6 +23,7 @@ export function desktopServices(
   compute?: CoreEnvironment["compute"],
   harnesses: ExternalHarnessRegistry = new ExternalHarnessRegistry({ dataRoot }),
   plugins?: CoreEnvironment["plugins"],
+  browser?: CoreEnvironment["browser"],
 ) {
   const worker =
     typeof __dirname === "string"
@@ -34,6 +35,7 @@ export function desktopServices(
         userAgent: "eta-desktop",
         computer,
         compute,
+        browser,
         plugins,
         harnesses,
         sshExecutionEnvironment: (binding, cwd) =>

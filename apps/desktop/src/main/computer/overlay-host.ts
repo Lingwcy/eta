@@ -1,5 +1,5 @@
 import { app } from "electron";
-import type { ComputerActivity } from "@eta/computer-use/presentation";
+import type { OverlayActivity } from "./overlay-activity.ts";
 import { dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { mainI18n } from "../i18n.ts";
@@ -26,7 +26,7 @@ export function startComputerOverlayHost() {
     if (process.connected) process.send?.(message, () => {});
   };
   process.on("message", (message) => {
-    const value = message as { event: ComputerActivity; locale: string };
+    const value = message as { event: OverlayActivity; locale: string };
     work = work
       .then(async () => {
         if (closed || !overlay) return;

@@ -34,6 +34,13 @@ class Page implements BrowserPage {
   visible(value: boolean) {
     this.shown = value;
   }
+  debug = () => Promise.reject(new Error("not debugged"));
+  captureFrame = () => Promise.reject(new Error("not debugged"));
+  placement = () => ({ bounds: { x: 0, y: 0, width: 1, height: 1 }, focused: false });
+  interceptPopups = () => () => {};
+  processId = () => 1;
+  present = () => 1;
+  interceptDownloads = () => () => {};
   capture = async () => undefined;
   close() {
     this.closed = true;

@@ -27,6 +27,7 @@
     "@earendil-works/pi-ai": "1.11.0",
     "@earendil-works/pi-codemode": "1.5.2",
     "@eta/agent": "workspace:*",
+    "@eta/browser-use": "workspace:*",
     "@eta/compute": "workspace:*",
     "@eta/computer-use": "workspace:*",
     "@eta/harness": "workspace:*",

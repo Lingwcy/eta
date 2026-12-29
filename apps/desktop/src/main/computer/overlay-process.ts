@@ -3,13 +3,14 @@ import { mkdtempSync } from "node:fs";
 import { rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { ComputerActivity } from "@eta/computer-use/presentation";
+import type { OverlayActivity } from "./overlay-activity.ts";
 import { mainI18n } from "../i18n.ts";
 
 /** An accessory process owns presentation so Space policy never transforms the main app. */
 export function createComputerOverlayProcess(
   directory: string,
-  stop: (id: string) => Promise<void>,
+  /** `failed` means that the preview itself was lost, not that the user pressed stop. */
+  stop: (id: string, reason: "user" | "failed") => Promise<void>,
 ) {
   type Child = ReturnType<typeof spawn>;
   let current:
@@ -17,8 +18,8 @@ export function createComputerOverlayProcess(
         id: string;
         child: Child;
         ready: boolean;
-        queued: ComputerActivity[];
-        send(event: ComputerActivity): void;
+        queued: OverlayActivity[];
+        send(event: OverlayActivity): void;
       }
     | undefined;
   const retire = () => {
@@ -31,7 +32,7 @@ export function createComputerOverlayProcess(
     deadline.unref();
     previous.child.once("exit", () => clearTimeout(deadline));
   };
-  const update = (event: ComputerActivity) => {
+  const update = (event: OverlayActivity) => {
     if (event.type === "end") {
       if (current?.id === event.id) retire();
       return;
@@ -52,8 +53,8 @@ export function createComputerOverlayProcess(
         id: event.id,
         child,
         ready: false,
-        queued: [] as ComputerActivity[],
-        send(activity: ComputerActivity) {
+        queued: [] as OverlayActivity[],
+        send(activity: OverlayActivity) {
           if (current !== admission || !child.connected) return;
           child.send({ event: activity, locale: mainI18n.language }, (error) => {
             if (error) fail();
@@ -61,15 +62,15 @@ export function createComputerOverlayProcess(
         },
       };
       current = admission;
-      const fail = () => {
+      const fail = (reason: "user" | "failed" = "failed") => {
         if (current === admission) {
           retire();
-          void stop(admission.id).catch((error) =>
+          void stop(admission.id, reason).catch((error) =>
             console.error("Computer presentation cleanup failed", error),
           );
         }
       };
-      const startup = setTimeout(fail, 8000);
+      const startup = setTimeout(() => fail(), 8000);
       startup.unref();
       child.once("exit", () => clearTimeout(startup));
       child.on("message", (message) => {
@@ -78,7 +79,7 @@ export function createComputerOverlayProcess(
           clearTimeout(startup);
           admission.ready = true;
           for (const activity of admission.queued.splice(0)) admission.send(activity);
-        } else if (message === "stop") fail();
+        } else if (message === "stop") fail("user");
       });
       child.on("error", () => {
         clearTimeout(startup);

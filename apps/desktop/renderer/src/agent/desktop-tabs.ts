@@ -174,6 +174,15 @@ export class DesktopTabs {
     return this.add({ id: this.makeId(), kind: "browser", url, title: "" });
   }
 
+  /** List a page an agent opened, without leaving what the user is looking at. */
+  addBackgroundBrowser(id: string, url: string) {
+    if (this.state.tabs.some((tab) => tab.id === id)) return;
+    this.publish({
+      ...this.state,
+      tabs: [...this.state.tabs, { id, kind: "browser", url, title: "" }],
+    });
+  }
+
   openSettings(category?: string) {
     const existing = this.state.tabs.find((tab) => tab.kind === "settings");
     if (existing) {

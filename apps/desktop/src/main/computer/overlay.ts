@@ -1,7 +1,7 @@
 import { BrowserWindow, ipcMain, screen, systemPreferences } from "electron";
 import { join } from "node:path";
-import type { ComputerActivity, ComputerPointer } from "@eta/computer-use/presentation";
-import type { ComputerImage, DisplayLayout } from "@eta/computer-use/protocol";
+import type { OverlayActivity, OverlayImage, OverlayPointer } from "./overlay-activity.ts";
+import type { DisplayLayout } from "@eta/computer-use/protocol";
 import { t } from "../i18n.ts";
 import {
   computerOverlayDocument,
@@ -19,11 +19,11 @@ export type ComputerOverlayState = {
   title: string;
   waiting: string;
   stopLabel: string;
-  image?: ComputerImage;
+  image?: OverlayImage;
   imageVersion: number;
   windowId?: number;
   bounds?: DisplayLayout["bounds"];
-  pointer?: ComputerPointer;
+  pointer?: OverlayPointer;
   pointerSequence: number;
 };
 
@@ -37,6 +37,7 @@ export function createComputerOverlay(directory: string, stop: (id: string) => P
   let pointerHeld = false;
   let glide: { x: number; y: number; timer?: ReturnType<typeof setInterval> } | undefined;
   let registered = false;
+  let label: "computerOverlay" | "browserOverlay" = "computerOverlay";
   const owns = (window: BrowserWindow, id: string) =>
     state?.id === id && (window === preview || window === cursor) && !window.isDestroyed();
   const send = (window: BrowserWindow | undefined, image = false) => {
@@ -198,15 +199,16 @@ export function createComputerOverlay(directory: string, stop: (id: string) => P
       );
     return window;
   }
-  const update = (event: ComputerActivity) => {
+  const update = (event: OverlayActivity) => {
     try {
       if (event.type === "start") {
         clear();
+        label = event.surface === "browser" ? "browserOverlay" : "computerOverlay";
         state = {
           id: event.id,
-          title: t("native:computerOverlay.active"),
-          waiting: t("native:computerOverlay.waiting"),
-          stopLabel: t("native:computerOverlay.stop"),
+          title: t(`native:${label}.active`),
+          waiting: t(`native:${label}.waiting`),
+          stopLabel: t(`native:${label}.stop`),
           imageVersion: 0,
           pointerSequence: 0,
         };
@@ -231,8 +233,8 @@ export function createComputerOverlay(directory: string, stop: (id: string) => P
           ...state,
           windowId: event.target.windowId,
           bounds: event.target.bounds,
-          title: `${t("native:computerOverlay.active")} · ${event.target.windowTitle || event.target.app}`,
-          waiting: t("native:computerOverlay.waiting"),
+          title: `${t(`native:${label}.active`)} · ${event.target.windowTitle || event.target.app}`,
+          waiting: t(`native:${label}.waiting`),
           ...(changed
             ? { image: undefined, imageVersion: state.imageVersion + 1, pointer: undefined }
             : {}),
@@ -245,7 +247,7 @@ export function createComputerOverlay(directory: string, stop: (id: string) => P
           ...state,
           image: undefined,
           imageVersion: state.imageVersion + 1,
-          waiting: t("native:computerOverlay.unavailable"),
+          waiting: t(`native:${label}.unavailable`),
         };
       } else {
         state = { ...state, pointer: event.pointer, pointerSequence: state.pointerSequence + 1 };

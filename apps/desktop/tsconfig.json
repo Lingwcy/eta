@@ -12,6 +12,7 @@
     "customConditions": ["source"]
   },
   "include": [
+    "scripts/browser-use/main.ts",
     "src",
     "renderer/src",
     "scripts/dev-runner.ts",

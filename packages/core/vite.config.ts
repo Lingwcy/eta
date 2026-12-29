@@ -17,6 +17,10 @@ export default defineConfig({
         replacement: `${fileURLToPath(new URL("./src/", import.meta.url))}$1.ts`,
       },
       {
+        find: /^@eta\/browser-use\/(.+)$/,
+        replacement: `${fileURLToPath(new URL("../browser-use/src/", import.meta.url))}$1.ts`,
+      },
+      {
         find: /^@eta\/compute$/,
         replacement: fileURLToPath(new URL("../compute/src/index.ts", import.meta.url)),
       },
@@ -47,6 +51,7 @@ export default defineConfig({
     resolve: { conditions: [] },
     noExternal: [
       "@eta/agent",
+      "@eta/browser-use",
       "@eta/compute",
       "@eta/harness",
       "@eta/ssh",

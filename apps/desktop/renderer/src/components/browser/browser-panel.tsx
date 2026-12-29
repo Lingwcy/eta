@@ -11,11 +11,34 @@ import {
   RotateCw,
   X,
 } from "lucide-react";
+import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
+import { RunningIndicator } from "@/components/ui/running-indicator";
 import { ToastNotice } from "@/components/ui/toast";
 import type { BrowserTab, DesktopTabs } from "@/agent/desktop-tabs";
 import { useBrowserPage } from "@/browser/use-browser-page";
 import type { BrowserClient, BrowserViewState } from "@/browser/client";
+
+type Screen = NonNullable<BrowserViewState["page"]>["screen"] & {};
+
+const deviceStyle = ({ x, y, width, height, radius }: Screen, edge = 0) => ({
+  left: x - edge,
+  top: y - edge,
+  width: width + 2 * edge,
+  height: height + 2 * edge,
+  borderRadius: radius + edge,
+});
+
+/** Drawn around the native page, which covers everything inside its own bounds. */
+function DeviceEdge({ screen }: { screen: Screen }) {
+  return (
+    <div
+      aria-hidden
+      className="absolute border border-border bg-surface-subtle shadow-lg"
+      style={deviceStyle(screen, 8)}
+    />
+  );
+}
 
 export function BrowserPanel({
   tab,
@@ -92,6 +115,17 @@ export function BrowserPanel({
             className="min-w-0 flex-1 bg-transparent text-[13px] text-strong outline-none"
           />
         </form>
+        {page?.agent && (
+          <div className="flex shrink-0 items-center gap-2">
+            <div role="status" className="flex items-center gap-1.5 text-xs text-muted">
+              <RunningIndicator active={visible} />
+              {t("browser:browserPanel.agentActive")}
+            </div>
+            <Button variant="secondary" size="compact" onClick={() => command("interrupt")}>
+              {t("browser:browserPanel.stopAgent")}
+            </Button>
+          </div>
+        )}
       </div>
       <ToastNotice
         message={error}
@@ -102,8 +136,14 @@ export function BrowserPanel({
       <div ref={viewport} className="relative min-h-0 flex-1 overflow-hidden">
         {tab.url ? (
           <>
+            {page?.screen && <DeviceEdge screen={page.screen} />}
             {page?.preview && (
-              <img src={page.preview} alt="" className="absolute inset-0 size-full object-fill" />
+              <img
+                src={page.preview}
+                alt=""
+                className={cn("absolute object-fill", !page.screen && "inset-0 size-full")}
+                style={page.screen && deviceStyle(page.screen)}
+              />
             )}
             {!ready && (
               <div className="flex h-full items-center justify-center text-sm text-muted">

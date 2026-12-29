@@ -50,6 +50,16 @@ const packAliases = {
   ),
   "@eta/ssh$": fileURLToPath(new URL("../../packages/ssh/src/index.ts", import.meta.url)),
   ...Object.fromEntries(
+    globSync("packages/browser-use/src/**/*.ts", {
+      cwd: fileURLToPath(new URL("../../", import.meta.url)),
+    })
+      .map((path) => path.replaceAll("\\", "/"))
+      .map((path) => [
+        `@eta/browser-use/${path.replace("packages/browser-use/src/", "").replace(/\.ts$/, "")}$`,
+        fileURLToPath(new URL(`../../${path}`, import.meta.url)),
+      ]),
+  ),
+  ...Object.fromEntries(
     globSync("packages/computer-use/src/**/*.ts", {
       cwd: fileURLToPath(new URL("../../", import.meta.url)),
     })
@@ -110,6 +120,10 @@ export default defineConfig({
       {
         find: /^@eta\/core\/(.+)$/,
         replacement: `${fileURLToPath(new URL("../../packages/core/src/", import.meta.url))}$1.ts`,
+      },
+      {
+        find: /^@eta\/browser-use\/(.+)$/,
+        replacement: `${fileURLToPath(new URL("../../packages/browser-use/src/", import.meta.url))}$1.ts`,
       },
       {
         find: /^@eta\/compute$/,
@@ -176,6 +190,7 @@ export default defineConfig({
     noExternal: [
       "@eta/agent",
       "@eta/core",
+      "@eta/browser-use",
       "@eta/compute",
       "@eta/computer-use",
       "@eta/harness",
@@ -217,6 +232,8 @@ export default defineConfig({
           "@eta/core/**",
           "@eta/compute",
           "@eta/compute/**",
+          "@eta/browser-use",
+          "@eta/browser-use/**",
           "@eta/computer-use",
           "@eta/computer-use/**",
           "@eta/harness",

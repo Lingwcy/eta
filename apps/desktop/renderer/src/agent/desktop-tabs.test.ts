@@ -289,3 +289,12 @@ test("a draft switches execution environments even before a project is selected"
   tabs.updateConversation(id, { environment: "local", workspaceId: null });
   expect(tabs.activeTab).toMatchObject({ environment: "local", workspaceId: null });
 });
+
+test("an agent's browser tab is listed once without leaving the current tab", () => {
+  const tabs = new DesktopTabs();
+  const active = tabs.activeTab.id;
+  tabs.addBackgroundBrowser("page", "http://localhost:3000/");
+  tabs.addBackgroundBrowser("page", "http://localhost:3000/");
+  expect(tabs.getSnapshot().tabs.filter((tab) => tab.id === "page")).toHaveLength(1);
+  expect(tabs.activeTab.id).toBe(active);
+});

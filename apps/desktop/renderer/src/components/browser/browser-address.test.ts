@@ -66,6 +66,13 @@ beforeEach(async () => {
         bounds() {},
         visible() {},
         close() {},
+        debug: () => Promise.reject(new Error("not debugged")),
+        captureFrame: () => Promise.reject(new Error("not debugged")),
+        placement: () => ({ bounds: { x: 0, y: 0, width: 1, height: 1 }, focused: false }),
+        interceptPopups: () => () => {},
+        processId: () => 1,
+        present: () => 1,
+        interceptDownloads: () => () => {},
         capture: async () => undefined,
       };
       pages.set(id, page);
@@ -240,3 +247,16 @@ test.each(
     expect(field.value).toBe(input);
   },
 );
+
+test("a tab controlled by an agent says so and offers a stop until control ends", async () => {
+  const id = await open("navigate");
+  const button = () =>
+    [...document.querySelectorAll("button")].find((b) => b.textContent === "Stop");
+  expect(button()).toBeUndefined();
+  const interrupt = vi.fn(() => manager.control(id, undefined));
+  await act(async () => manager.control(id, interrupt));
+  expect(document.querySelector("[role=status]")?.textContent).toContain("Eta is using this page");
+  await act(async () => button()!.click());
+  expect(interrupt).toHaveBeenCalledOnce();
+  expect(button()).toBeUndefined();
+});

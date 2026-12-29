@@ -1,3 +1,10 @@
+import { randomUUID } from "node:crypto";
+import type {
+  BrowserCapture,
+  BrowserDownload,
+  BrowserTab,
+  CdpTransport,
+} from "@eta/browser-use/protocol";
 import { LocalizedError } from "../../shared/i18n/messages.ts";
 import { browserAddress } from "../../browser/protocol.ts";
 import type {
@@ -17,17 +24,40 @@ export interface BrowserPage {
   bounds(value: BrowserBounds): void;
   visible(value: boolean): void;
   capture(): Promise<string | undefined>;
+  /** Connect the DevTools protocol of this page only. */
+  debug(): Promise<CdpTransport>;
+  /** Encoder of the last painted frame. */
+  captureFrame(): Promise<BrowserCapture>;
+  processId(): number;
+  present: BrowserTab["present"];
+  /** Without a returned path the user is asked where to save. */
+  interceptDownloads(listener: (download: BrowserDownload) => string | undefined): () => void;
+  /** Where the page is: on the screen when its tab is shown, and whether its window has focus. */
+  placement(): { bounds: BrowserBounds; focused: boolean };
+  /** Report links to new tabs instead of opening them in front of the user. */
+  interceptPopups(listener: (url: string) => void): () => void;
   close(): void;
 }
+
+/** How long the window may take to show a tab that an agent opened. */
+const ADOPT_TIMEOUT_MS = 5000;
 
 /** Owns native page resources for one window, independent of the selected UI tab. */
 export class BrowserManager {
   private readonly pages = new Map<
     string,
-    { page: BrowserPage; preview?: string; error?: string; revision: number; capture?: symbol }
+    {
+      page: BrowserPage;
+      preview?: string;
+      error?: string;
+      revision: number;
+      capture?: symbol;
+      interrupt?: () => void;
+    }
   >();
   private activeId?: string;
   private disposed = false;
+  private readonly adoptions = new Map<string, () => void>();
 
   constructor(
     private readonly createPage: (id: string, changed: () => void) => BrowserPage,
@@ -41,6 +71,7 @@ export class BrowserManager {
       ...record.page.state(),
       ...(record.error ? { error: record.error } : {}),
       ...(record.preview ? { preview: record.preview } : {}),
+      ...(record.interrupt ? { agent: true } : {}),
     };
   }
 
@@ -58,8 +89,9 @@ export class BrowserManager {
         const page = this.createPage(id, () => this.changed(id));
         this.pages.set(id, { page, revision: 0 });
         page.visible(false);
-        this.load(id, url);
+        void this.load(id, url);
       }
+      this.adoptions.get(id)?.();
       return this.snapshot(id);
     }
     const record = this.pages.get(id);
@@ -70,7 +102,7 @@ export class BrowserManager {
     const { page } = record;
     switch (command.type) {
       case "navigate":
-        this.load(id, browserAddress(command.url));
+        void this.load(id, browserAddress(command.url));
         break;
       case "back":
         if (page.state().canGoBack) {
@@ -90,6 +122,9 @@ export class BrowserManager {
         break;
       case "stop":
         page.stop();
+        break;
+      case "interrupt":
+        record.interrupt?.();
         break;
       case "show": {
         if (this.activeId && this.activeId !== id)
@@ -144,6 +179,82 @@ export class BrowserManager {
     }
   }
 
+  /** Mark a tab as controlled by an agent, with the way to end exactly that control. */
+  control(id: string, interrupt: (() => void) | undefined) {
+    const record = this.pages.get(id);
+    if (!record) return;
+    record.interrupt = interrupt;
+    this.changed(id);
+  }
+
+  /** Select a tab in the window. The user stays in whatever application they are using. */
+  focus(id: string) {
+    if (this.pages.has(id) && !this.disposed) this.emit({ type: "focus", id });
+  }
+
+  isActive(id: string) {
+    return this.activeId === id;
+  }
+
+  ids() {
+    return [...this.pages.keys()];
+  }
+
+  page(id: string) {
+    return this.pages.get(id)?.page;
+  }
+
+  /**
+   * Add an empty background tab for an agent. The window lists it before anything loads, so the
+   * user can always see and close what an agent has open.
+   */
+  async openInBackground(url: string, signal: AbortSignal) {
+    if (this.disposed) throw new LocalizedError("errors:manager.theBrowserWindowIsClosed");
+    signal.throwIfAborted();
+    const id = randomUUID();
+    const page = this.createPage(id, () => this.changed(id));
+    this.pages.set(id, { page, revision: 0 });
+    page.visible(false);
+    let stop!: () => void;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      await new Promise<void>((resolve, reject) => {
+        stop = () => reject(signal.reason as Error);
+        signal.addEventListener("abort", stop, { once: true });
+        timer = setTimeout(
+          () => reject(new LocalizedError("errors:windows.theBrowserWindowIsUnavailable")),
+          ADOPT_TIMEOUT_MS,
+        );
+        this.adoptions.set(id, resolve);
+        this.emit({ type: "open", url, background: { id } });
+      });
+      if (this.page(id) !== page) throw new LocalizedError("errors:manager.theBrowserTabIsClosed");
+      return id;
+    } catch (error) {
+      this.closeTab(id);
+      throw error;
+    } finally {
+      clearTimeout(timer);
+      signal.removeEventListener("abort", stop);
+      this.adoptions.delete(id);
+    }
+  }
+
+  /** Close a page together with its tab in the window. */
+  closeTab(id: string) {
+    const page = this.page(id);
+    this.pages.delete(id);
+    if (this.activeId === id) this.activeId = undefined;
+    page?.close();
+    if (!this.disposed) this.emit({ type: "close", id });
+  }
+
+  /** Load for an agent, which needs the failure itself; the tab shows it as for any other load. */
+  async navigate(id: string, url: string) {
+    if (!this.pages.has(id)) throw new LocalizedError("errors:manager.theBrowserTabIsClosed");
+    await this.load(id, browserAddress(url));
+  }
+
   private beginNavigation(id: string) {
     const record = this.pages.get(id)!;
     record.error = undefined;
@@ -153,13 +264,15 @@ export class BrowserManager {
   private load(id: string, url: string) {
     const record = this.pages.get(id)!;
     const revision = this.beginNavigation(id);
-    void record.page.load(url).catch((error: unknown) => {
+    const loaded = record.page.load(url);
+    loaded.catch((error: unknown) => {
       if (this.pages.get(id) !== record || this.disposed || revision !== record.revision) return;
       // ERR_ABORTED is expected when the next navigation overtakes an earlier load.
       if (error instanceof Error && error.message.includes("ERR_ABORTED")) return;
       record.error = "网页暂时无法打开，请检查网址或重试";
       this.changed(id);
     });
+    return loaded;
   }
 
   /** Close all open pages while keeping the manager usable after a window reload. */

@@ -6,6 +6,7 @@ import { app, BrowserWindow, dialog, shell } from "electron";
 import { t, errorMessage } from "./i18n.ts";
 import type { WebContents } from "electron";
 import { createWindowBrowser } from "./browser/electron.ts";
+import { createBrowserHost } from "./browser/agent.ts";
 import type { BrowserManager } from "./browser/manager.ts";
 
 export function applicationIconPath() {
@@ -188,5 +189,14 @@ export function createDesktopWindows(
       current.webContents.send("eta:appearance-changed", snapshot);
     }
   };
-  return { open: openWindow, browserFor, updateAppearance, dispose };
+  const browserHost = createBrowserHost({
+    all: () => browserManagers(),
+    preferred: () => {
+      const focused = BrowserWindow.getFocusedWindow() ?? window;
+      const id = focused && !focused.isDestroyed() ? focused.webContents.id : undefined;
+      return (id === undefined ? undefined : browsers.get(id)) ?? browsers.values().next().value;
+    },
+  });
+  const browserManagers = () => [...browsers.values()];
+  return { open: openWindow, browserFor, browserHost, browserManagers, updateAppearance, dispose };
 }
