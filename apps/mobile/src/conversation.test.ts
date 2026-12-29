@@ -4,6 +4,7 @@ import {
   buildToolIndex,
   conversationRows,
   conversationTurns,
+  sameAssistantReplyView,
   textContent,
   getToolSummary,
   isWaitingForReply,
@@ -513,4 +514,94 @@ test("native tool cards use the live and persisted ACP results without protocol 
     result: { isError: true, content: "missing" },
   });
   expect(failed?.type === "tool" && failed.part.arguments).toEqual({ path: "a" });
+});
+
+test("reuses transcript tool index and nested codemode decoding across streaming ticks", () => {
+  let indexScans = 0;
+  let callsReads = 0;
+  const details = {
+    get calls() {
+      callsReads++;
+      return [{ id: 1, name: "read", args: '{"path":"a.ts"}', status: "ok" as const }];
+    },
+  };
+  const settledMsg: BotMessage = {
+    role: "toolResult",
+    toolName: "codemode",
+    toolCallId: "cm-1",
+    content: [],
+    details,
+  };
+  const assistantMsg: BotMessage = {
+    role: "assistant",
+    content: [
+      { type: "toolCall", id: "cm-1", name: "codemode", arguments: {} },
+      { type: "text", text: "Done." },
+    ],
+    stopReason: "stop",
+  };
+  const transcript: BotSnapshot["transcript"] = [
+    {
+      id: "a1",
+      get message() {
+        indexScans++;
+        return assistantMsg;
+      },
+    },
+    { id: "r1", message: settledMsg },
+  ];
+
+  let prevView: ReturnType<typeof buildAssistantReplyView> | undefined;
+  for (let tick = 0; tick < 15; tick++) {
+    const snap: BotSnapshot = {
+      ...thread.snapshot,
+      transcript,
+      toolIntents: { "cm-1": "Run helper" },
+      operation: {
+        id: "run",
+        status: "running",
+        runningTools: [],
+        streamingMessage: {
+          role: "assistant",
+          content: [{ type: "text", text: `Stream token ${tick}` }],
+        },
+      },
+    };
+    const index = buildToolIndex(snap);
+    const view = buildAssistantReplyView([assistantMsg], snap, index);
+    expect(view.steps[0]?.type === "tool" && view.steps[0].nested).toHaveLength(1);
+    if (prevView) {
+      expect(sameAssistantReplyView(prevView, view)).toBe(true);
+    }
+    prevView = view;
+  }
+
+  // Transcript was scanned once and historical codemode details were decoded once across all 15 ticks.
+  expect(indexScans).toBe(1);
+  expect(callsReads).toBe(1);
+
+  // Live runningTools still override the cached nested preview immediately.
+  const liveSnap: BotSnapshot = {
+    ...thread.snapshot,
+    transcript,
+    operation: {
+      id: "run",
+      status: "running",
+      runningTools: [
+        {
+          toolCallId: "cm-1/c1",
+          parentToolCallId: "cm-1",
+          toolName: "read",
+          args: { path: "b.ts" },
+          status: "running",
+        },
+      ],
+    },
+  };
+  const liveView = buildAssistantReplyView([assistantMsg], liveSnap, buildToolIndex(liveSnap));
+  expect(sameAssistantReplyView(prevView!, liveView)).toBe(false);
+  expect(liveView.steps[0]?.type === "tool" && liveView.steps[0].nested[0]).toMatchObject({
+    id: "cm-1/c1",
+    status: "running",
+  });
 });

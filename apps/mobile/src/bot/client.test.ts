@@ -480,3 +480,119 @@ test("watch reconnects with localized status on null or malformed JSON SSE frame
     });
   }
 });
+
+test("snapshot-delta preserves unchanged transcript references and still rejects invalid delta payloads", async () => {
+  const { thread } = await import("./fixtures.test-support.ts");
+  const baseSnapshot = {
+    contextTokens: 10,
+    snapshot: {
+      ...thread.snapshot,
+      transcript: [
+        { id: "u1", message: { role: "user" as const, content: "Hello" } },
+        {
+          id: "a1",
+          message: {
+            role: "assistant" as const,
+            content: [{ type: "text" as const, text: "Earlier reply" }],
+            stopReason: "stop",
+          },
+        },
+      ],
+    },
+  };
+  const { transcript: _ignored, ...snapshotMeta } = baseSnapshot.snapshot;
+  const noopDelta = {
+    version: 1,
+    base: 0,
+    revision: 1,
+    contextTokens: 12,
+    snapshot: {
+      ...snapshotMeta,
+      operation: {
+        id: "op-1",
+        status: "running",
+        runningTools: [],
+        streamingMessage: {
+          role: "assistant",
+          content: [{ type: "text", text: "Token 1" }],
+        },
+      },
+    },
+    transcript: { prefix: 2, suffix: 0, insert: [] },
+  };
+  const appendDelta = {
+    version: 1,
+    base: 1,
+    revision: 2,
+    contextTokens: 15,
+    snapshot: {
+      ...snapshotMeta,
+      operation: null,
+    },
+    transcript: {
+      prefix: 2,
+      suffix: 0,
+      insert: [
+        {
+          id: "a2",
+          message: { role: "assistant", content: [{ type: "text", text: "Token 1 done" }] },
+        },
+      ],
+    },
+  };
+  const invalidInsertDelta = {
+    version: 1,
+    base: 2,
+    revision: 3,
+    contextTokens: 16,
+    snapshot: snapshotMeta,
+    transcript: {
+      prefix: 3,
+      suffix: 0,
+      insert: [{ id: "bad", message: { role: "invalid-role", content: "x" } }],
+    },
+  };
+
+  const encoder = new TextEncoder();
+  const received: Array<import("./contracts.ts").SnapshotResponse> = [];
+  const statuses: Array<{ message?: string; fatal?: boolean }> = [];
+  const controller = new AbortController();
+
+  const client = new BotClient({ url: "https://bot", token: "secret" }, async () => {
+    const frames = [
+      `event: snapshot\ndata: ${JSON.stringify(baseSnapshot)}\n\n`,
+      `event: snapshot-delta\ndata: ${JSON.stringify(noopDelta)}\n\n`,
+      `event: snapshot-delta\ndata: ${JSON.stringify(appendDelta)}\n\n`,
+      `event: snapshot-delta\ndata: ${JSON.stringify(invalidInsertDelta)}\n\n`,
+    ];
+    return new Response(
+      new ReadableStream<Uint8Array>({
+        start(stream) {
+          for (const frame of frames) stream.enqueue(encoder.encode(frame));
+          stream.close();
+        },
+      }),
+      { headers: { "content-type": "text/event-stream" } },
+    );
+  });
+
+  await client.watch(
+    "thread",
+    controller.signal,
+    (value) => received.push(value),
+    (message, fatal) => statuses.push({ message, fatal }),
+  );
+
+  expect(received).toHaveLength(3);
+  // Pure streaming delta reuses the exact transcript array reference.
+  expect(received[1]!.snapshot.transcript).toBe(received[0]!.snapshot.transcript);
+  // Appending delta preserves object identity of every unchanged historical entry.
+  expect(received[2]!.snapshot.transcript).toHaveLength(3);
+  expect(received[2]!.snapshot.transcript[0]).toBe(received[0]!.snapshot.transcript[0]);
+  expect(received[2]!.snapshot.transcript[1]).toBe(received[0]!.snapshot.transcript[1]);
+  // Invalid insert entry still triggers a fatal InvalidResponse error.
+  expect(statuses).toContainEqual({
+    message: "Incompatible Bot live stream format",
+    fatal: true,
+  });
+});
