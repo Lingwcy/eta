@@ -453,3 +453,31 @@ test.skipIf(process.platform !== "linux" && process.platform !== "darwin")(
     }
   },
 );
+
+test("closed binary and directory readers return clean errors without crashing the worker", async () => {
+  const { env } = await fixture("danger-full-access");
+  const binary = getOrThrow(await env.openBinaryReader("read.txt", undefined, context));
+  await binary.close(context);
+  expect(await binary.info(context)).toMatchObject({
+    ok: false,
+    error: { message: "Reader is closed" },
+  });
+  expect(await binary.read(0, 4, context)).toMatchObject({
+    ok: false,
+    error: { message: "Reader is closed" },
+  });
+  expect(await binary.scanLines({ startLine: 0 }, context)).toMatchObject({
+    ok: false,
+    error: { message: "Reader is closed" },
+  });
+
+  const dir = getOrThrow(await env.openDirReader(".", context));
+  await dir.close(context);
+  expect(await dir.next(1, context)).toMatchObject({
+    ok: false,
+    error: { message: "Reader is closed" },
+  });
+
+  // Worker remains healthy and usable after closed-reader errors.
+  expect(getOrThrow(await env.readTextFile("read.txt", context))).toBe("first\nsecond\n");
+});

@@ -7,7 +7,12 @@ import type { CatalogState } from "../../shared/catalog.ts";
 import { CatalogService } from "../catalog/index.ts";
 import { CoreError } from "../errors.ts";
 import { ScheduleGateService } from "./gate.ts";
-import { scheduleDraft, scheduleFingerprint, type ScheduleDraft } from "./management.ts";
+import {
+  scheduleDraft,
+  scheduleFingerprint,
+  setOwnRecordEntry,
+  type ScheduleDraft,
+} from "./management.ts";
 import { ScheduleStoreService } from "./store.ts";
 
 /** Catalog success is the authority; unarchive never reactivates the paused schedules. */
@@ -48,7 +53,12 @@ export function finishScheduleLifecycle(
       request.state === "pending" &&
       !Object.hasOwn(state.lifecycleIntents, id)
     )
-      state.requests[id] = { ...request, state: "rejected", reason: action, finishedAt: now };
+      setOwnRecordEntry(state.requests, id, {
+        ...request,
+        state: "rejected",
+        reason: action,
+        finishedAt: now,
+      });
   }
 }
 

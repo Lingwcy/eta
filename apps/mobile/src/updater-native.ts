@@ -22,6 +22,7 @@ interface NativeApkInstaller {
 }
 
 const nativeInstaller = NativeModules.EtaApkInstaller as NativeApkInstaller | undefined;
+const MAX_CHECKSUM_TEXT_BYTES = 64 * 1024;
 
 export function createNativeUpdaterAdapter(): UpdaterAdapter {
   const platform = Platform.OS === "android" ? "android" : Platform.OS === "ios" ? "ios" : "web";
@@ -58,9 +59,20 @@ export function createNativeUpdaterAdapter(): UpdaterAdapter {
       return data as GitHubRelease[];
     },
     async fetchText(url, signal) {
-      const response = await fetch(url, { signal });
+      const safeUrl = parseHttpsUrl(url);
+      if (!safeUrl) throw new Error("Unsupported non-HTTPS checksum URL");
+      const response = await fetch(safeUrl, { signal });
       if (!response.ok) throw new Error(`HTTP ${response.status}`);
-      return response.text();
+      const contentLength = Number(response.headers?.get("content-length"));
+      if (Number.isFinite(contentLength) && contentLength > MAX_CHECKSUM_TEXT_BYTES) {
+        void response.body?.cancel().catch(() => {});
+        throw new Error("Checksum response too large");
+      }
+      const text = await response.text();
+      if (new TextEncoder().encode(text).length > MAX_CHECKSUM_TEXT_BYTES) {
+        throw new Error("Checksum response too large");
+      }
+      return text;
     },
     async getInstalledVersion() {
       if (platform === "android" && nativeInstaller) {

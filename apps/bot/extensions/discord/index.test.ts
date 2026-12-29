@@ -1119,3 +1119,77 @@ test.each(
   },
   10_000,
 );
+
+test("backfill isolates failing channels so healthy channels still recover and thread names never split surrogate pairs", async () => {
+  const { app, port, provider, finished } = await fixture();
+  provider.setResponses([
+    fauxAssistantMessage("First reply"),
+    fauxAssistantMessage("Second reply"),
+  ]);
+  // Put an emoji spanning UTF-16 code units 79..80 so naive slice(0, 80) would leave a lone high surrogate.
+  const emojiContent = `issue: ${"a".repeat(72)}🚀 trailing text`;
+  const names: string[] = [];
+  const originalEnsure = port.ensureThread.bind(port);
+  port.ensureThread = (async (source: DiscordMessage, name?: string) => {
+    if (name !== undefined) names.push(name);
+    return originalEnsure(source);
+  }) as typeof port.ensureThread;
+  await port.emit(message("400", emojiContent));
+  await finished(app, "400");
+  expect(names).toHaveLength(1);
+  expect(names[0]!.isWellFormed()).toBe(true);
+  expect(names[0]!.length).toBeLessThanOrEqual(87);
+
+  // One inaccessible channel/thread during backfill must not starve subsequent healthy channels.
+  const threadId = app.discord!.store.issue("400")!.discordThreadId!;
+  port.messages.set(threadId, [message("401", "missed followup", threadId)]);
+  const originalHistory = port.history.bind(port);
+  port.history = async (channelId, options) => {
+    if (channelId === "10") throw new Error("Missing Access");
+    return originalHistory(channelId, options);
+  };
+  await expect(app.discord!.backfill()).rejects.toThrow("Missing Access");
+  await finished(app, "401");
+  expect(app.discord!.store.input("401")?.state).toBe("done");
+});
+
+test("a superseded reopen does not re-queue blocked inputs after a concurrent stop", async () => {
+  const { app, port, provider, finished } = await fixture();
+  provider.setResponses([fauxAssistantMessage("Initial reply")]);
+  await port.emit(message("500", "issue: initial"));
+  await finished(app, "500");
+  const issue = app.discord!.store.issue("500")!;
+  await app.discord!.control("500", "close");
+
+  // Seed a blocked input on the closed issue to verify reopen cannot re-queue it if superseded by stop.
+  app.discord!.store.accept(message("501", "blocked followup", issue.discordThreadId!), "500");
+  app.discord!.store.updateInput("501", { state: "blocked", error: "needs review" });
+
+  const archiveGate = Promise.withResolvers<void>();
+  const originalArchive = port.archive.bind(port);
+  let archiveEntered = false;
+  port.archive = async (threadId, archived) => {
+    if (!archived) {
+      archiveEntered = true;
+      await archiveGate.promise;
+    }
+    return originalArchive(threadId, archived);
+  };
+
+  const reopenPromise = app.discord!.control("500", "reopen");
+  try {
+    await expect.poll(() => archiveEntered).toBe(true);
+    const stopPromise = app.discord!.control("500", "stop");
+    await stopPromise;
+    expect(app.discord!.store.issue("500")?.state).toBe("stopped");
+    expect(app.discord!.store.input("501")?.state).toBe("cancelled");
+
+    archiveGate.resolve();
+    await reopenPromise;
+    expect(app.discord!.store.issue("500")?.state).toBe("stopped");
+    expect(app.discord!.store.input("501")?.state).toBe("cancelled");
+  } finally {
+    archiveGate.resolve();
+    await reopenPromise.catch(() => {});
+  }
+});

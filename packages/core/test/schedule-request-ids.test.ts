@@ -50,8 +50,33 @@ const cases = (["write", "propose", "decide", "run"] as const).flatMap((action) 
 );
 
 test("missing schedule requests do not resolve inherited object properties", async () => {
-  const { core } = await fixture();
+  const { core, threadId } = await fixture();
   for (const requestId of ids) expect(await core.scheduleRequest({ requestId })).toBeUndefined();
+  const futureRule = { type: "once" as const, at: Date.now() + 3_600_000 };
+  for (const inheritedId of ids) {
+    await expect(
+      core.approveScheduleProposal({
+        requestId: `approve-${inheritedId}`,
+        proposalId: inheritedId,
+        contentFingerprint: "fingerprint",
+      }),
+    ).rejects.toMatchObject({ code: "NotFound" });
+    const pauseProposal = await core.proposeScheduleChange({
+      threadId,
+      requestId: `pause-${inheritedId}`,
+      sourceIdentity: "fixture:proposal",
+      change: { action: "pause", scheduleId: inheritedId, expectedRevision: 1 },
+    });
+    expect(pauseProposal.state).toBe("rejected");
+    const replaceProposal = await core.proposeScheduleChange({
+      threadId,
+      requestId: `replace-${inheritedId}`,
+      sourceIdentity: "fixture:proposal",
+      replaces: { proposalId: inheritedId, contentFingerprint: "fingerprint" },
+      change: { action: "create", name: "Review", prompt: "Review", rule: futureRule },
+    });
+    expect(replaceProposal.state).toBe("rejected");
+  }
 });
 
 test.each(cases)(

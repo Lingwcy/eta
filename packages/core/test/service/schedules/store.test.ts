@@ -9,6 +9,7 @@ import {
   decodeScheduleStore,
   emptyScheduleStore,
 } from "@eta/core/service/schedules/store";
+import { decideScheduleProposal, scheduleDraft } from "@eta/core/service/schedules/management";
 import type { Schedule } from "@eta/core/shared/schedules";
 
 const cleanups: Array<() => Promise<void>> = [];
@@ -170,6 +171,38 @@ test("rejects approval and lifecycle states without the matching atomic request 
     decisionRequestId: "approve",
   };
   expect(() => decodeScheduleStore({ ...state, proposals: { proposal } })).toThrow();
+  expect(() =>
+    decodeScheduleStore({
+      ...state,
+      requests: {
+        req: {
+          requestId: "req",
+          threadId: "thread",
+          fingerprint: "hash",
+          proposalId: "toString",
+          state: "pending",
+          createdAt: 0,
+        },
+      },
+    }),
+  ).toThrow();
+  for (const inheritedId of ["toString", "constructor", "__proto__"]) {
+    const draft = scheduleDraft(emptyScheduleStore());
+    expect(() =>
+      decideScheduleProposal(
+        draft,
+        {
+          proposalId: inheritedId,
+          contentFingerprint: "hash",
+          requestId: `decide-${inheritedId}`,
+        },
+        true,
+        { projects: [], workspaces: [], threads: [] },
+        1,
+      ),
+    ).toThrow("待确认提案不存在");
+    expect(Object.keys(draft.requests)).toEqual([]);
+  }
   expect(() =>
     decodeScheduleStore({
       ...state,

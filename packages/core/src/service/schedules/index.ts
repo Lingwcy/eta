@@ -22,6 +22,7 @@ import {
   runScheduleNow,
   scheduleDraft,
   getScheduleRequest,
+  ownRecordEntry,
   type ScheduleWriteInput,
   type ScheduleProposeInput,
   type ScheduleDecisionInput,
@@ -149,7 +150,7 @@ export class ScheduleService extends Context.Service<
       ) {
         const input = yield* decodeDecision(raw).pipe(Effect.mapError(inputError));
         const saved = yield* store.read;
-        const proposal = saved.proposals[input.proposalId];
+        const proposal = ownRecordEntry(saved.proposals, input.proposalId);
         const prior = getScheduleRequest(saved, input.requestId);
         const threadId = prior?.threadId ?? proposal?.threadId;
         if (!threadId)

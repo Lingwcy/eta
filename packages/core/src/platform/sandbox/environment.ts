@@ -250,25 +250,41 @@ export class SandboxedExecutionEnv implements ExecutionEnv {
     try {
       const message = await new Promise<WorkerMessage>((resolve) => {
         this.pending.set(id, { resolve, context, output });
-        this.child.send(
-          {
-            ...request,
+        try {
+          this.child.send(
+            {
+              ...request,
+              id,
+              ...(request.path && request.method !== "exec"
+                ? { path: expandHome(request.path) }
+                : {}),
+              ...(request.destination ? { destination: expandHome(request.destination) } : {}),
+              ...(request.options?.cwd
+                ? { options: { ...request.options, cwd: expandHome(request.options.cwd) } }
+                : {}),
+            },
+            (error) => {
+              if (error) {
+                this.pending.delete(id);
+                resolve({
+                  id,
+                  event: "result",
+                  error: { code: "unknown", message: error.message },
+                });
+              }
+            },
+          );
+        } catch (error) {
+          this.pending.delete(id);
+          resolve({
             id,
-            ...(request.path && request.method !== "exec"
-              ? { path: expandHome(request.path) }
-              : {}),
-            ...(request.destination ? { destination: expandHome(request.destination) } : {}),
-            ...(request.options?.cwd
-              ? { options: { ...request.options, cwd: expandHome(request.options.cwd) } }
-              : {}),
-          },
-          (error) => {
-            if (error) {
-              this.pending.delete(id);
-              resolve({ id, event: "result", error: { code: "unknown", message: error.message } });
-            }
-          },
-        );
+            event: "result",
+            error: {
+              code: "unknown",
+              message: error instanceof Error ? error.message : String(error),
+            },
+          });
+        }
       });
       if (message.error && onChange) this.watchers.delete(id);
       return message.error ? err(new RemoteFileError(message.error)) : ok(message.value as T);
