@@ -3,6 +3,15 @@ import type { Message } from "discord.js";
 import type { DiscordMessage, DiscordPort } from "./types.ts";
 import { DeliveryError } from "./types.ts";
 
+function truncateCodePoints(text: string, maxUnits: number) {
+  let result = "";
+  for (const character of text) {
+    if (result.length + character.length > maxUnits) break;
+    result += character;
+  }
+  return result;
+}
+
 function messageValue(message: Message): DiscordMessage {
   if (!message.guildId) throw new Error("Discord guild message required.");
   return {
@@ -89,7 +98,12 @@ export class DiscordSdk implements DiscordPort {
     if (channel?.type !== ChannelType.GuildText || channel.guildId !== source.guildId)
       throw new Error("A configured Discord text channel is required.");
     const message = await channel.messages.fetch(source.id);
-    return (await message.startThread({ name: name.slice(0, 100), autoArchiveDuration: 1440 })).id;
+    return (
+      await message.startThread({
+        name: truncateCodePoints(name, 100),
+        autoArchiveDuration: 1440,
+      })
+    ).id;
   }
   async history(channelId: string, options: Parameters<DiscordPort["history"]>[1]) {
     const messages = await (
