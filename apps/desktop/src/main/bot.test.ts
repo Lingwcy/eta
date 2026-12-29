@@ -2076,3 +2076,147 @@ test("an older cloud Bot cannot silently discard streaming input mode", async ()
     await bot.disconnect();
   }
 });
+
+test("malformed SSE error and schedule frames do not crash observers or tear down the schedule stream", async () => {
+  const { bot, request, prefix } = await connect(true, ["schedules"]);
+  const original = request.getMockImplementation()!;
+  let scheduleConnections = 0;
+  let scheduleFetches = 0;
+  const threadErrors: string[] = [];
+  let scheduleController: ReadableStreamDefaultController<Uint8Array> | undefined;
+  let threadErrorStage = 0;
+  request.mockImplementation(async (input, init) => {
+    const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+    if (url.endsWith("/v1/schedules/events")) {
+      scheduleConnections++;
+      return new Response(
+        new ReadableStream<Uint8Array>({
+          start(controller) {
+            scheduleController = controller;
+          },
+        }),
+      );
+    }
+    if (url.endsWith("/v1/schedules")) {
+      scheduleFetches++;
+      return Response.json({
+        revision: 5,
+        schedules: [],
+        proposals: [],
+        requests: [],
+        lifecycleIntents: [],
+      });
+    }
+    if (url.endsWith("/v1/threads/thread/events")) {
+      const payload =
+        threadErrorStage++ === 0
+          ? "event: error\ndata: null\n\n"
+          : "event: error\ndata: not-json\n\n";
+      return new Response(
+        new ReadableStream<Uint8Array>({
+          start(controller) {
+            controller.enqueue(new TextEncoder().encode(payload));
+          },
+        }),
+      );
+    }
+    return original(input, init);
+  });
+  const changed = vi.fn();
+  const stopSchedules = bot.subscribeSchedules(changed);
+  const stopThread = await bot.subscribeThread(
+    prefix + "thread",
+    () => {},
+    (message) => {
+      threadErrors.push(message);
+    },
+  );
+  try {
+    await vi.waitFor(() => expect(scheduleController).toBeDefined());
+    const encode = new TextEncoder();
+    scheduleController!.enqueue(encode.encode("event: schedules\ndata: null\n\n"));
+    scheduleController!.enqueue(encode.encode("event: schedules\ndata: {bad-json\n\n"));
+    scheduleController!.enqueue(encode.encode('event: schedules\ndata: {"revision":5}\n\n'));
+
+    await vi.waitFor(() => expect(scheduleFetches).toBe(1));
+    expect(scheduleConnections).toBe(1);
+    expect(changed).toHaveBeenCalledTimes(1);
+
+    await vi.waitFor(() => expect(threadErrors.length).toBeGreaterThanOrEqual(1));
+    expect(threadErrors[0]).toBe("Bot 连接失败");
+    expect(threadErrors[0]).not.toContain("Cannot read properties");
+  } finally {
+    stopThread();
+    stopSchedules();
+    bot.close();
+  }
+});
+
+test("a forced schedule refresh recovers after an in-flight schedule read fails and surfaces non-receipt 409 conflicts", async () => {
+  const { bot, request, prefix } = await connect(true, ["schedules"]);
+  const original = request.getMockImplementation()!;
+  let scheduleFetches = 0;
+  const firstRead = Promise.withResolvers<Response>();
+  let scheduleController: ReadableStreamDefaultController<Uint8Array> | undefined;
+  request.mockImplementation(async (input, init) => {
+    const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+    if (url.endsWith("/v1/schedules/events")) {
+      return new Response(
+        new ReadableStream<Uint8Array>({
+          start(controller) {
+            scheduleController = controller;
+          },
+        }),
+      );
+    }
+    if (url.endsWith("/v1/schedules")) {
+      scheduleFetches++;
+      if (scheduleFetches === 1) return firstRead.promise;
+      return Response.json({
+        revision: 3,
+        schedules: [],
+        proposals: [],
+        requests: [],
+        lifecycleIntents: [],
+      });
+    }
+    if (url.endsWith("/v1/schedules/sched-1/run")) {
+      return Response.json(
+        { error: { code: "Conflict", message: "Schedule revision is stale." } },
+        { status: 409 },
+      );
+    }
+    return original(input, init);
+  });
+  const changed = vi.fn();
+  const stop = bot.subscribeSchedules(changed);
+  try {
+    await vi.waitFor(() => expect(scheduleController).toBeDefined());
+    const initialSnapshot = bot.scheduleSnapshot();
+    await vi.waitFor(() => expect(scheduleFetches).toBe(1));
+
+    // A live schedule event arrives while the initial read is in flight, then the initial read fails.
+    scheduleController!.enqueue(
+      new TextEncoder().encode('event: schedules\ndata: {"revision":3}\n\n'),
+    );
+    firstRead.resolve(Response.json({ error: { message: "Temporary outage" } }, { status: 503 }));
+    await initialSnapshot;
+
+    await vi.waitFor(() => expect(scheduleFetches).toBe(2));
+    const recovered = await bot.scheduleSnapshot();
+    expect(recovered?.environment.status).toBe("connected");
+    expect(recovered?.data.revision).toBe(3);
+
+    await expect(
+      bot.runSchedule({
+        threadId: prefix + "thread",
+        scheduleId: prefix + "sched-1",
+        requestId: "req-409",
+        expectedRevision: 1,
+      }),
+    ).rejects.toThrow("Schedule revision is stale.");
+  } finally {
+    stop();
+    bot.close();
+  }
+});
