@@ -1,5 +1,14 @@
 import { commitWrites } from "@eta/agent/testing";
-import { mkdir, mkdtemp, readFile, readdir, rm, writeFile, access } from "node:fs/promises";
+import {
+  mkdir,
+  mkdtemp,
+  readFile,
+  readdir,
+  rm,
+  symlink,
+  writeFile,
+  access,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { execFile } from "node:child_process";
 import { closeSync, constants, openSync } from "node:fs";
@@ -510,4 +519,73 @@ test("a full session history quota still applies writes and reports a bounded un
     reason: "too-large",
   });
   expect(await readdir(directory)).toHaveLength(2000);
+}, 30000);
+
+test("dangling symlinks in file-changes do not break quota calculation, corrupt JSON reports StorageCorrupt, and missing legacy patches return not-recorded", async () => {
+  const f = await fixture();
+  const metadata = await f.core.threadMetadata(f.thread.id);
+  const directory = join(metadata.sessionRef.metadata.path, "file-changes");
+  await mkdir(directory, { recursive: true });
+  await symlink(join(directory, "missing-target.json"), join(directory, `${"a".repeat(64)}.json`));
+
+  f.provider.setResponses([
+    tool("write", { path: "resilient.ts", content: "recorded despite dangling symlink\n" }),
+    fauxAssistantMessage("Done"),
+  ]);
+  const [reference] = references(await f.run());
+  expect(reference?.status).toBe("recorded");
+  expect(
+    await f.core.fileChangeDiff({ threadId: f.thread.id, changeId: reference!.id }),
+  ).toMatchObject({ status: "ready", patch: expect.stringContaining("+recorded despite") });
+
+  // Corrupt artifact JSON reports StorageCorrupt consistently with size/encoding errors.
+  const corruptId = "b".repeat(64);
+  await writeFile(join(directory, `${corruptId}.json`), "{invalid-json");
+  await expect(
+    f.core.fileChangeDiff({ threadId: f.thread.id, changeId: corruptId }),
+  ).rejects.toMatchObject({ code: "StorageCorrupt" });
+
+  // Overflow legacy indices reject with InvalidInput; edit toolResults without patch return not-recorded.
+  await expect(
+    f.core.fileChangeDiff({ threadId: f.thread.id, changeId: "legacy:99999999999999999999:0" }),
+  ).rejects.toMatchObject({ code: "InvalidInput" });
+
+  await f.core.close();
+  const storage = await openNodeJsonlStorage(metadata.sessionRef.metadata.path, BACKGROUND_CONTEXT);
+  const entryId = await storage.mintId<EntryId>();
+  try {
+    await commitWrites(
+      storage,
+      [
+        {
+          type: "entry",
+          value: {
+            id: entryId,
+            conversationId: ROOT_CONVERSATION_ID,
+            kind: "pi.tool-result",
+            data: { diagnostics: [] },
+            model: [
+              {
+                role: "toolResult",
+                toolCallId: "edit-without-patch",
+                toolName: "edit",
+                content: [{ type: "text", text: "Edited" }],
+                details: { fileChange: { id: "abc", path: "a.ts", status: "recorded" } },
+                isError: false,
+                timestamp: 1,
+              },
+            ],
+          },
+        },
+      ],
+      BACKGROUND_CONTEXT,
+    );
+  } finally {
+    await storage.close(BACKGROUND_CONTEXT);
+  }
+
+  const reopened = await f.open();
+  expect(
+    await reopened.fileChangeDiff({ threadId: f.thread.id, changeId: `legacy:${entryId}:0` }),
+  ).toEqual({ status: "unavailable", reason: "not-recorded" });
 }, 30000);

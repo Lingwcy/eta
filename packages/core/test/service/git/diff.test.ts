@@ -375,3 +375,25 @@ test("core.filemode=false ignores physical executable bits but retains staged mo
   expect(await patch(cwd, "file.txt", "all")).toContain("new mode 100755");
   expect(await patch(cwd, "file.txt", "unstaged")).not.toContain("old mode");
 });
+
+test("renamed file paths with $ replacement tokens preserve exact diff headers and rename lines", async () => {
+  const { cwd } = await fixture();
+  const oldRel = "routes/$&.ts";
+  const newRel = "routes/$$-$'.ts";
+  await mkdir(join(cwd, "routes"), { recursive: true });
+  await writeFile(join(cwd, oldRel), "line1\nline2\nline3\nline4\nline5\n");
+  await git(cwd, "add", oldRel);
+  await git(cwd, "commit", "-m", "add route");
+
+  await git(cwd, "mv", oldRel, newRel);
+  await writeFile(join(cwd, newRel), "line1\nline2\nline3\nline4\nline5-updated\n");
+  await git(cwd, "add", newRel);
+
+  const output = await patch(cwd, newRel, "staged");
+  const lines = output.split("\n");
+  expect(lines[0]).toBe('diff --git "a/routes/$&.ts" "b/routes/$$-$\'.ts"');
+  expect(lines[1]).toBe('rename from "routes/$&.ts"');
+  expect(lines[2]).toBe('rename to "routes/$$-$\'.ts"');
+  expect(output).toContain("-line5\n+line5-updated");
+  expect(output.match(/^diff --git /gm)).toHaveLength(1);
+});

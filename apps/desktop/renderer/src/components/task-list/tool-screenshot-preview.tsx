@@ -55,7 +55,7 @@ export function ToolScreenshotPreview({
             type="button"
             onClick={() => setPreviewIndex(index)}
             aria-label={t("chat:toolScreenshot.preview")}
-            className="group relative block max-w-full cursor-zoom-in overflow-hidden rounded-[10px] border border-border/80 bg-surface-subtle/60 p-0 text-left shadow-[0_1px_2px_rgba(0,0,0,0.05)] transition-[border-color,box-shadow] duration-150 hover:border-border-strong hover:shadow-[0_4px_12px_rgba(0,0,0,0.08)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--task-focus) motion-reduce:transition-none"
+            className="group relative block max-w-full cursor-zoom-in overflow-hidden rounded-[10px] bg-surface-subtle/60 p-0 text-left shadow-[0_1px_2px_rgba(0,0,0,0.06)] transition-shadow duration-150 hover:shadow-[0_6px_18px_rgba(0,0,0,0.12)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--task-focus) motion-reduce:transition-none"
           >
             <img
               src={`data:${image.mimeType};base64,${image.data}`}
@@ -64,7 +64,7 @@ export function ToolScreenshotPreview({
             />
             <span
               aria-hidden="true"
-              className="pointer-events-none absolute top-2 right-2 flex size-6 items-center justify-center rounded-md border border-white/15 bg-black/55 text-white opacity-0 backdrop-blur-xs transition-opacity duration-150 group-hover:opacity-100 group-focus-visible:opacity-100 motion-reduce:transition-none"
+              className="pointer-events-none absolute top-2 right-2 flex size-6 items-center justify-center rounded-md bg-black/55 text-white opacity-0 backdrop-blur-xs transition-opacity duration-150 group-hover:opacity-100 group-focus-visible:opacity-100 motion-reduce:transition-none"
             >
               <Maximize2 size={12} />
             </span>
@@ -95,7 +95,7 @@ export function ToolScreenshotPreview({
                 <X size={14} aria-hidden="true" />
               </DialogClose>
             </div>
-            <div className="overflow-hidden rounded-[8px] border border-border/70 bg-surface-subtle/50">
+            <div className="overflow-hidden rounded-[8px] bg-surface-subtle/50">
               <img
                 src={`data:${preview.mimeType};base64,${preview.data}`}
                 alt={alt}
