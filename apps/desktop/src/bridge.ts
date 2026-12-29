@@ -129,6 +129,7 @@ export interface AgentBridge {
 
 export interface DesktopLibrary {
   bot?: BotState;
+  runningThreadIds?: readonly string[];
   projects: ReadonlyArray<ProjectMetadata>;
   workspaces: ReadonlyArray<WorkspaceMetadata>;
   threads: ReadonlyArray<ThreadMetadata>;
@@ -198,6 +199,9 @@ export interface DesktopBridge extends AgentBridge {
   removeBotCredential(providerId: string): Promise<void>;
   connectBot(connection: BotConnection): Promise<BotState>;
   disconnectBot(): Promise<BotState>;
+  mobile(
+    command: import("./shared/mobile.ts").MobileCommand,
+  ): Promise<import("./shared/mobile.ts").MobileStatus>;
   reconnectBot(): Promise<BotState>;
   subagent(id: string, command: SubagentCommand): Promise<readonly SubagentSummary[]>;
   skills(cwd?: string, workspaceId?: string): Promise<SkillCatalog>;

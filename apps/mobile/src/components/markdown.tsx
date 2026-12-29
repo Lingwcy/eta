@@ -96,15 +96,15 @@ const monoFont = Platform.OS === "ios" ? "Menlo" : "monospace";
 const markdownStyles = StyleSheet.create({
   body: {
     color: colors.text,
-    fontSize: 15.5,
-    lineHeight: 24,
+    fontSize: 17,
+    lineHeight: 26,
   },
   paragraph: {
     marginTop: 0,
     marginBottom: 10,
     color: colors.text,
-    fontSize: 15.5,
-    lineHeight: 24,
+    fontSize: 17,
+    lineHeight: 26,
   },
   heading1: {
     color: colors.text,
@@ -124,7 +124,7 @@ const markdownStyles = StyleSheet.create({
   },
   heading3: {
     color: colors.text,
-    fontSize: 15.5,
+    fontSize: 17,
     lineHeight: 22,
     fontWeight: "600",
     marginTop: 10,
@@ -133,8 +133,7 @@ const markdownStyles = StyleSheet.create({
   strong: { fontWeight: "600", color: colors.text },
   em: { fontStyle: "italic", color: colors.text },
   link: {
-    color: colors.ink,
-    textDecorationLine: "underline",
+    color: colors.link,
   },
   blockquote: {
     backgroundColor: colors.surfaceSubtle,
@@ -147,11 +146,11 @@ const markdownStyles = StyleSheet.create({
   },
   code_inline: {
     backgroundColor: colors.softCode,
-    color: colors.text,
+    color: "#A6B9DF",
     borderRadius: radii.xs,
     paddingHorizontal: 5,
     paddingVertical: 1,
-    fontSize: 13,
+    fontSize: 15,
     fontFamily: monoFont,
   },
   code_block: {
@@ -190,13 +189,13 @@ const markdownStyles = StyleSheet.create({
   bullet_list_icon: {
     color: colors.tertiary,
     fontSize: 15,
-    lineHeight: 24,
+    lineHeight: 26,
     marginRight: 8,
   },
   ordered_list_icon: {
     color: colors.secondary,
     fontSize: 14,
-    lineHeight: 24,
+    lineHeight: 26,
     fontWeight: "500",
     marginRight: 8,
   },
@@ -283,7 +282,7 @@ const thinkingMarkdownStyles = StyleSheet.create({
   },
   code_inline: {
     backgroundColor: colors.softCode,
-    color: colors.text,
+    color: "#A6B9DF",
     borderRadius: 4,
     paddingHorizontal: 4,
     paddingVertical: 0.5,

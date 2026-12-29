@@ -36,6 +36,7 @@ export class RunSupervisorService extends Context.Service<
     resume(runtime: ThreadRuntime): Effect.Effect<void, CoreError>;
     stop(runtime: ThreadRuntime): Effect.Effect<void, CoreError>;
     compact(runtime: ThreadRuntime): Effect.Effect<void, CoreError>;
+    runningSessionIds(): ReadonlySet<string>;
     subscribe(listener: () => void): () => void;
     blockedReason(runtime: ThreadRuntime): Effect.Effect<string | undefined, CoreError>;
   }
@@ -239,6 +240,8 @@ export class RunSupervisorService extends Context.Service<
         executions.set(runtime, execution);
       };
       return RunSupervisorService.of({
+        runningSessionIds: () =>
+          new Set(Array.from(executions.keys(), (runtime) => runtime.ref.metadata.id)),
         subscribe: (listener) => {
           listeners.add(listener);
           return () => {

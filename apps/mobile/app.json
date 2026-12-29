@@ -6,11 +6,15 @@
     "scheme": "eta-mobile",
     "version": "0.1.1",
     "orientation": "portrait",
-    "userInterfaceStyle": "light",
+    "userInterfaceStyle": "dark",
     "platforms": ["ios", "android"],
     "ios": {
       "supportsTablet": true,
-      "bundleIdentifier": "com.eta.mobile"
+      "bundleIdentifier": "com.eta.mobile",
+      "infoPlist": {
+        "NSLocalNetworkUsageDescription": "允许 Eta 连接你配对的电脑并同步会话。",
+        "NSAppTransportSecurity": { "NSAllowsLocalNetworking": true }
+      }
     },
     "android": {
       "package": "com.eta.mobile",
@@ -25,10 +29,19 @@
       "expo-router",
       "expo-secure-store",
       "./plugins/with-apk-installer.cjs",
+      "./plugins/with-desktop-channel.cjs",
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "允许 Eta 扫描电脑上的配对二维码。",
+          "microphonePermission": false,
+          "recordAudioAndroid": false
+        }
+      ],
       [
         "expo-splash-screen",
         {
-          "backgroundColor": "#FFFFFF",
+          "backgroundColor": "#09090A",
           "image": "./assets/splash-icon.png",
           "imageWidth": 108,
           "resizeMode": "contain"
@@ -37,8 +50,8 @@
       [
         "expo-image-picker",
         {
-          "photosPermission": "允许 Eta 读取你选择的图片，用于发送给 Bot。",
-          "cameraPermission": false,
+          "photosPermission": "允许 Eta 读取你选择的图片，用于发送到当前会话。",
+          "cameraPermission": "允许 Eta 扫描电脑上的配对二维码。",
           "microphonePermission": false
         }
       ]

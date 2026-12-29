@@ -5,10 +5,8 @@ import type { BotSnapshot } from "../bot/contracts.ts";
 import { useI18n } from "../i18n/index.ts";
 import { colors } from "../ui.tsx";
 
-/** Muted grey designed for the white canvas (#FFFFFF). */
-const mutedOnCanvas = "#71717A";
-/** colors.danger on dangerSoft stays high-contrast. */
-const errorTextColor = "#B91C1C";
+const mutedOnCanvas = colors.muted;
+const errorTextColor = colors.danger;
 
 export type TaskTone = "running" | "warning" | "danger" | "done" | "idle";
 
@@ -38,7 +36,7 @@ export function taskTone(snapshot?: BotSnapshot): TaskTone {
 
 const toneColors: Record<TaskTone, string> = {
   running: colors.ink ?? colors.text,
-  warning: "#D97706",
+  warning: colors.warning,
   danger: colors.danger,
   done: colors.success,
   idle: colors.muted,
@@ -231,9 +229,9 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
     paddingVertical: 10,
     borderRadius: 12,
-    backgroundColor: "#FFFBEB",
+    backgroundColor: colors.warningSoft,
     borderWidth: 1,
-    borderColor: "#FDE68A",
+    borderColor: colors.border,
     flexDirection: "row",
     alignItems: "center",
     gap: 10,
@@ -247,7 +245,7 @@ const styles = StyleSheet.create({
     borderRadius: 10,
     backgroundColor: colors.surface,
     borderWidth: 1,
-    borderColor: "#FCD34D",
+    borderColor: colors.border,
     alignItems: "center",
     justifyContent: "center",
   },

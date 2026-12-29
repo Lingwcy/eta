@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { getMessages } from "../i18n/index.ts";
 import {
+  rootGroup,
   AdmissionSchema,
   WithdrawnInputSchema,
   ConnectionSchema,
@@ -13,7 +14,8 @@ import {
   ThreadSchema,
 } from "./contracts.ts";
 import type { Configuration, Connection, ImageAttachment } from "./contracts.ts";
-import { delay, readEvents } from "./stream.ts";
+import type { DesktopChannel } from "../desktop/channel.ts";
+import { delay, readEvents, type ServerEvent } from "./stream.ts";
 
 export class BotError extends Error {
   constructor(
@@ -34,7 +36,9 @@ export function normalizeConnection(input: Connection): Connection {
     throw new Error(getMessages().errors.invalidUrl);
   }
   if (
-    !["http:", "https:"].includes(url.protocol) ||
+    (parsed.desktop
+      ? url.protocol !== "ws:" || url.pathname !== "/"
+      : !["http:", "https:"].includes(url.protocol)) ||
     url.username ||
     url.password ||
     url.search ||
@@ -42,7 +46,7 @@ export function normalizeConnection(input: Connection): Connection {
   )
     throw new Error(getMessages().errors.invalidUrl);
   if (!parsed.token.trim()) throw new Error(getMessages().errors.missingToken);
-  return { url: url.href.replace(/\/+$/, ""), token: parsed.token.trim() };
+  return { ...parsed, url: url.href.replace(/\/+$/, ""), token: parsed.token.trim() };
 }
 
 export class BotClient {
@@ -51,8 +55,10 @@ export class BotClient {
     connection: Connection,
     private readonly fetcher: typeof fetch,
     private readonly timeoutMs = 15000,
+    private readonly channel?: DesktopChannel,
   ) {
     this.connection = normalizeConnection(connection);
+    if (this.connection.desktop && !channel) throw new Error(getMessages().errors.invalidUrl);
   }
 
   private async response(
@@ -106,8 +112,11 @@ export class BotClient {
     if (signal?.aborted) controller.abort();
     const timer = setTimeout(abort, this.timeoutMs);
     try {
-      const response = await this.response(path, body, controller.signal);
-      const parsed = schema.safeParse(await response.json());
+      const value =
+        this.connection.desktop && this.channel
+          ? await this.channel(this.connection, path, body, controller.signal)
+          : await (await this.response(path, body, controller.signal)).json();
+      const parsed = schema.safeParse(value);
       if (!parsed.success)
         throw new BotError(getMessages().errors.invalidResponse, "InvalidResponse");
       return parsed.data;
@@ -121,8 +130,39 @@ export class BotClient {
     }
   }
 
-  library(signal?: AbortSignal) {
-    return this.request("/v1/library", LibrarySchema, undefined, signal);
+  get cacheKey() {
+    return this.connection.desktop
+      ? `desktop:${this.connection.desktop.hostId}`
+      : this.connection.url;
+  }
+  async watchLibrary(signal: AbortSignal, changed: () => void, failed: (error: Error) => void) {
+    if (!this.connection.desktop || !this.channel) return;
+    let attempt = 0;
+    while (!signal.aborted) {
+      try {
+        await this.channel(
+          this.connection,
+          "/v1/library/events",
+          undefined,
+          signal,
+          ({ event }) => {
+            if (signal.aborted) return;
+            attempt = 0;
+            if (event === "changed") changed();
+          },
+        );
+      } catch (error) {
+        if (signal.aborted) return;
+        failed(error instanceof Error ? error : new Error(getMessages().errors.networkError));
+        if (error instanceof BotError && error.status === 401) return;
+      }
+      await delay(Math.min(1000 * 2 ** attempt++, 30000), signal);
+    }
+  }
+  async library(signal?: AbortSignal) {
+    const library = await this.request("/v1/library", LibrarySchema, undefined, signal);
+    if (this.connection.desktop) library.workspaces.unshift(rootGroup);
+    return library;
   }
   project(name: string, requestId: string) {
     return this.request("/v1/projects", ProjectSchema, { name, requestId });
@@ -133,7 +173,7 @@ export class BotClient {
   open(id: string, signal?: AbortSignal) {
     return this.request(this.route(id), OpenThreadSchema, undefined, signal);
   }
-  create(workspaceId: string, requestId: string, configuration: Configuration) {
+  create(workspaceId: string | null, requestId: string, configuration: Configuration) {
     return this.request("/v1/threads", OpenThreadSchema, { workspaceId, requestId, configuration });
   }
   send(
@@ -224,87 +264,94 @@ export class BotClient {
       try {
         let lastSnapshot: z.infer<typeof SnapshotResponseSchema> | undefined;
         let revision = 0;
-        const response = await this.response(
-          this.route(id) + "/events",
-          undefined,
-          alive.signal,
-          true,
-        );
-        if (!response.body) throw new Error(getMessages().errors.streamMissingBody);
-        await readEvents(
-          response.body,
-          ({ event, data }) => {
-            if (alive.signal.aborted) return;
-            // Any frame, including a heartbeat, proves the transport is still delivering.
-            arm();
-            if (event === "snapshot") {
-              const parsed = SnapshotResponseSchema.safeParse(JSON.parse(data));
-              if (!parsed.success)
-                throw new BotError(getMessages().errors.streamIncompatible, "InvalidResponse");
-              lastSnapshot = parsed.data;
-              revision = 0;
-              attempt = 0;
-              snapshot(parsed.data);
-              status();
+        const receive = ({ event, data }: ServerEvent) => {
+          if (alive.signal.aborted) return;
+          // Any frame, including a heartbeat, proves the transport is still delivering.
+          arm();
+          if (event === "snapshot") {
+            const parsed = SnapshotResponseSchema.safeParse(JSON.parse(data));
+            if (!parsed.success)
+              throw new BotError(
+                this.connection.desktop
+                  ? getMessages().errors.invalidResponse
+                  : getMessages().errors.streamIncompatible,
+                "InvalidResponse",
+              );
+            lastSnapshot = parsed.data;
+            revision = 0;
+            attempt = 0;
+            snapshot(parsed.data);
+            status();
+          }
+          if (event === "snapshot-delta") {
+            const raw = JSON.parse(data) as {
+              version?: unknown;
+              base?: unknown;
+              revision?: unknown;
+              contextTokens?: unknown;
+              snapshot?: unknown;
+              transcript?: { prefix?: unknown; suffix?: unknown; insert?: unknown };
+            };
+            const previous = lastSnapshot?.snapshot.transcript;
+            const change = raw?.transcript;
+            if (
+              !previous ||
+              raw.version !== 1 ||
+              raw.base !== revision ||
+              raw.revision !== revision + 1 ||
+              typeof raw.snapshot !== "object" ||
+              raw.snapshot === null ||
+              Array.isArray(raw.snapshot) ||
+              !change ||
+              typeof change.prefix !== "number" ||
+              typeof change.suffix !== "number" ||
+              !Number.isSafeInteger(change.prefix) ||
+              !Number.isSafeInteger(change.suffix) ||
+              change.prefix < 0 ||
+              change.suffix < 0 ||
+              change.prefix + change.suffix > previous.length ||
+              !Array.isArray(change.insert)
+            ) {
+              throw new Error(getMessages().errors.streamLostReconnecting);
             }
-            if (event === "snapshot-delta") {
-              const raw = JSON.parse(data) as {
-                version?: unknown;
-                base?: unknown;
-                revision?: unknown;
-                contextTokens?: unknown;
-                snapshot?: unknown;
-                transcript?: { prefix?: unknown; suffix?: unknown; insert?: unknown };
-              };
-              const previous = lastSnapshot?.snapshot.transcript;
-              const change = raw?.transcript;
-              if (
-                !previous ||
-                raw.version !== 1 ||
-                raw.base !== revision ||
-                raw.revision !== revision + 1 ||
-                typeof raw.snapshot !== "object" ||
-                raw.snapshot === null ||
-                Array.isArray(raw.snapshot) ||
-                !change ||
-                typeof change.prefix !== "number" ||
-                typeof change.suffix !== "number" ||
-                !Number.isSafeInteger(change.prefix) ||
-                !Number.isSafeInteger(change.suffix) ||
-                change.prefix < 0 ||
-                change.suffix < 0 ||
-                change.prefix + change.suffix > previous.length ||
-                !Array.isArray(change.insert)
-              ) {
-                throw new Error(getMessages().errors.streamLostReconnecting);
-              }
-              const merged = {
-                contextTokens: raw.contextTokens,
-                snapshot: {
-                  ...(raw.snapshot as Record<string, unknown>),
-                  transcript: [
-                    ...previous.slice(0, change.prefix),
-                    ...change.insert,
-                    ...previous.slice(previous.length - change.suffix),
-                  ],
-                },
-              };
-              const parsed = SnapshotResponseSchema.safeParse(merged);
-              if (!parsed.success)
-                throw new BotError(getMessages().errors.streamIncompatible, "InvalidResponse");
-              lastSnapshot = parsed.data;
-              revision = raw.revision;
-              attempt = 0;
-              snapshot(parsed.data);
-              status();
-            }
-            if (event === "error") {
-              const parsed = z.object({ message: z.string() }).parse(JSON.parse(data));
-              throw new Error(parsed.message);
-            }
-          },
-          alive.signal,
-        );
+            const merged = {
+              contextTokens: raw.contextTokens,
+              snapshot: {
+                ...(raw.snapshot as Record<string, unknown>),
+                transcript: [
+                  ...previous.slice(0, change.prefix),
+                  ...change.insert,
+                  ...previous.slice(previous.length - change.suffix),
+                ],
+              },
+            };
+            const parsed = SnapshotResponseSchema.safeParse(merged);
+            if (!parsed.success)
+              throw new BotError(
+                this.connection.desktop
+                  ? getMessages().errors.invalidResponse
+                  : getMessages().errors.streamIncompatible,
+                "InvalidResponse",
+              );
+            lastSnapshot = parsed.data;
+            revision = raw.revision;
+            attempt = 0;
+            snapshot(parsed.data);
+            status();
+          }
+          if (event === "error") {
+            const parsed = z.object({ message: z.string() }).parse(JSON.parse(data));
+            throw new Error(parsed.message);
+          }
+        };
+        const path = this.route(id) + "/events";
+        if (this.connection.desktop && this.channel) {
+          await this.channel(this.connection, path, undefined, alive.signal, receive);
+        } else {
+          const response = await this.response(path, undefined, alive.signal, true);
+          if (!response.body) throw new Error(getMessages().errors.streamMissingBody);
+          await readEvents(response.body, receive, alive.signal);
+        }
         if (!signal.aborted) throw new Error(getMessages().errors.streamLostReconnecting);
       } catch (error) {
         if (signal.aborted) return;

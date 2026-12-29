@@ -1,6 +1,12 @@
 import { z } from "zod";
 import { BotClient, BotError } from "./client.ts";
-import { ConfigurationSchema, ImageAttachmentSchema, LibrarySchema } from "./contracts.ts";
+import {
+  groupFor,
+  rootGroup,
+  ConfigurationSchema,
+  ImageAttachmentSchema,
+  LibrarySchema,
+} from "./contracts.ts";
 import { getMessages } from "../i18n/index.ts";
 import type {
   BotLibrary,
@@ -54,6 +60,7 @@ export interface MobileState {
   submittedInputs: readonly SubmittedInput[];
   status: "loading" | "disconnected" | "connecting" | "connected" | "reconnecting" | "error";
   url?: string;
+  desktopName?: string;
   error?: string;
   library?: BotLibrary;
   workspaceId?: string;
@@ -113,6 +120,8 @@ export class MobileStore {
   private view = 0;
   private draftIntent = 0;
   private observer?: AbortController;
+  private directory?: AbortController;
+  private dirty?: BotClient;
   private opener?: AbortController;
   private timer?: ReturnType<typeof setInterval>;
   private draftTimer?: ReturnType<typeof setTimeout>;
@@ -180,7 +189,7 @@ export class MobileStore {
     return next;
   }
   private persist() {
-    const url = this.state.url;
+    const url = this.client?.cacheKey;
     const epoch = this.epoch;
     if (!url) return Promise.resolve();
     const cache: MobileCache = {
@@ -211,6 +220,7 @@ export class MobileStore {
   }
   private stopObservation() {
     ++this.view;
+    this.directory?.abort();
     this.observer?.abort();
     this.opener?.abort();
     clearInterval(this.timer);
@@ -275,7 +285,28 @@ export class MobileStore {
   }
   private poll() {
     clearInterval(this.timer);
-    if (this.client && this.state.foreground) {
+    this.directory?.abort();
+    const client = this.client;
+    if (client && this.state.foreground) {
+      if (client.connection.desktop) {
+        const controller = new AbortController();
+        this.directory = controller;
+        void client.watchLibrary(
+          controller.signal,
+          () => {
+            if (controller.signal.aborted) return;
+            if (this.refreshing === client) this.dirty = client;
+            else void this.refresh();
+          },
+          (error) => {
+            if (controller.signal.aborted) return;
+            const revoked = error instanceof BotError && error.status === 401;
+            if (revoked) this.observer?.abort();
+            this.update({ status: revoked ? "error" : "reconnecting", error: error.message });
+          },
+        );
+        return;
+      }
       this.timer = setInterval(() => {
         void this.refresh();
       }, 15000);
@@ -291,10 +322,11 @@ export class MobileStore {
         return;
       }
       this.client = this.makeClient(connection);
-      const url = this.client.connection.url;
-      const cache = await this.storageAction(() => this.storage.cache(url));
+      const { url, desktop } = this.client.connection;
+      const key = this.client.cacheKey;
+      const cache = await this.storageAction(() => this.storage.cache(key));
       if (epoch !== this.epoch) return;
-      this.update({ ...cache, url, status: "reconnecting" });
+      this.update({ ...cache, url, desktopName: desktop?.name, status: "reconnecting" });
       if (cache?.library) {
         const remembered =
           cache.lastConfiguration &&
@@ -305,7 +337,12 @@ export class MobileStore {
           )
             ? cache.lastConfiguration
             : defaultConfiguration(cache.library);
-        this.update({ configuration: remembered });
+        this.update({
+          configuration:
+            desktop && remembered && !cache.threadId
+              ? { ...remembered, sandboxMode: "danger-full-access" }
+              : remembered,
+        });
       }
       if (epoch !== this.epoch) return;
       await this.reconnect();
@@ -327,7 +364,9 @@ export class MobileStore {
     try {
       const library = await candidate.library();
       if (epoch !== this.epoch) return;
-      const cache = await this.storageAction(() => this.storage.cache(candidate.connection.url));
+      if (candidate.connection.desktop && library.desktopAddresses)
+        candidate.connection.desktop.addresses = library.desktopAddresses;
+      const cache = await this.storageAction(() => this.storage.cache(candidate.cacheKey));
       await this.storageAction(async () => {
         if (epoch === this.epoch) await this.storage.saveConnection(candidate.connection);
       });
@@ -336,8 +375,11 @@ export class MobileStore {
       epoch = ++this.epoch;
       this.stopObservation();
       this.client = candidate;
+      const threadId = library.threads.find((value) => value.id === cache?.threadId)?.id;
+      const workspace = library.workspaces.find((value) => value.id === cache?.workspaceId);
       this.update({
         url: candidate.connection.url,
+        desktopName: candidate.connection.desktop?.name,
         status: "connected",
         opening: false,
         error: undefined,
@@ -346,12 +388,11 @@ export class MobileStore {
         draftImages: cache?.draftImages ?? {},
         pending: cache?.pending,
         submittedInputs: [],
-        workspaceId: library.workspaces.some((value) => value.id === cache?.workspaceId)
-          ? cache?.workspaceId
-          : library.workspaces[0]?.id,
-        threadId: library.threads.some((value) => value.id === cache?.threadId)
-          ? cache?.threadId
-          : undefined,
+        workspaceId:
+          candidate.connection.desktop && !threadId && workspace?.kind === "temporary"
+            ? rootGroup.id
+            : (workspace?.id ?? library.workspaces[0]?.id),
+        threadId,
         thread: undefined,
         configuration:
           cache?.lastConfiguration &&
@@ -360,7 +401,9 @@ export class MobileStore {
               m.provider === cache.lastConfiguration?.provider &&
               m.id === cache.lastConfiguration?.modelId,
           )
-            ? cache.lastConfiguration
+            ? candidate.connection.desktop && !threadId
+              ? { ...cache.lastConfiguration, sandboxMode: "danger-full-access" }
+              : cache.lastConfiguration
             : defaultConfiguration(library),
         sending: false,
       });
@@ -393,6 +436,7 @@ export class MobileStore {
     this.update({
       status: "disconnected",
       url: undefined,
+      desktopName: undefined,
       library: undefined,
       threadId: undefined,
       thread: undefined,
@@ -425,14 +469,31 @@ export class MobileStore {
     const epoch = this.epoch;
     this.refreshing = client;
     try {
+      const directory = this.directory;
       const library = await client.library();
       if (epoch !== this.epoch || client !== this.client) return;
+      // Only an authenticated desktop response can extend an existing pairing. Keep the
+      // same client and host cache so open streams and pending admissions retain ownership.
+      const { desktop } = client.connection;
+      const addresses = library.desktopAddresses;
+      if (desktop && addresses && desktop.addresses?.join() !== addresses.join()) {
+        await this.storageAction(async () => {
+          if (epoch !== this.epoch || client !== this.client) return;
+          await this.storage.saveConnection({
+            ...client.connection,
+            desktop: { ...desktop, addresses },
+          });
+        });
+        if (epoch !== this.epoch || client !== this.client) return;
+        desktop.addresses = addresses;
+      }
       const selected = library.threads.find((thread) => thread.id === this.state.threadId);
-      if (this.state.threadId && !selected && !this.state.pending) {
+      const removed = this.state.threadId && !selected && !this.state.pending;
+      if (removed) {
         this.observer?.abort();
         ++this.view;
         ++this.draftIntent;
-        this.update({ threadId: undefined, thread: undefined });
+        this.update({ threadId: undefined, thread: undefined, opening: false });
       }
       if (!library.workspaces.some((workspace) => workspace.id === this.state.workspaceId))
         ++this.draftIntent;
@@ -440,21 +501,48 @@ export class MobileStore {
         library,
         status: "connected",
         error: undefined,
-        workspaceId: library.workspaces.some((workspace) => workspace.id === this.state.workspaceId)
-          ? this.state.workspaceId
-          : library.workspaces[0]?.id,
+        workspaceId:
+          removed && client.connection.desktop
+            ? rootGroup.id
+            : library.workspaces.some((workspace) => workspace.id === this.state.workspaceId)
+              ? this.state.workspaceId
+              : library.workspaces[0]?.id,
         ...(selected && this.state.thread
           ? { thread: { ...this.state.thread, thread: selected } }
           : {}),
-        configuration: this.state.configuration ?? defaultConfiguration(library),
+        configuration:
+          removed && client.connection.desktop
+            ? defaultConfiguration(library)
+            : (this.state.configuration ?? defaultConfiguration(library)),
       });
+      const view = this.view;
       await this.persist();
+      // The initial reconnect can fail offline. The directory stream subsequently
+      // delivers a fresh baseline; resume the selected chat under the same owner.
+      if (
+        client.connection.desktop &&
+        directory &&
+        directory === this.directory &&
+        !directory.signal.aborted &&
+        epoch === this.epoch &&
+        client === this.client &&
+        view === this.view &&
+        selected &&
+        !this.state.sending &&
+        !this.state.opening &&
+        (!this.observer || this.observer.signal.aborted)
+      )
+        await this.loadThread(selected.id);
     } catch (error) {
       if (epoch !== this.epoch || client !== this.client) return;
       this.update({ status: "error", error: message(error) });
       if (error instanceof BotError && error.status === 401) this.observer?.abort();
     } finally {
       if (this.refreshing === client) this.refreshing = undefined;
+      if (this.dirty === client) {
+        this.dirty = undefined;
+        if (client === this.client && epoch === this.epoch) void this.refresh();
+      }
     }
   }
   async open(id: string) {
@@ -523,9 +611,16 @@ export class MobileStore {
       },
     });
   }
-  newThread(workspaceId = this.state.workspaceId) {
+  newThread(target?: string) {
+    let workspaceId = target ?? this.state.workspaceId;
     if (this.state.sending) throw new Error(getMessages().errors.waitSubmit);
-    if (
+    if (this.client?.connection.desktop && this.state.library)
+      workspaceId = groupFor(
+        this.state.library,
+        workspaceId,
+        target === undefined ? this.state.thread?.thread : undefined,
+      );
+    else if (
       this.state.library?.workspaces.find((value) => value.id === workspaceId)?.kind === "temporary"
     )
       workspaceId = undefined;
@@ -540,8 +635,10 @@ export class MobileStore {
       opening: false,
       error: undefined,
       configuration:
-        this.state.configuration ??
-        (this.state.library ? defaultConfiguration(this.state.library) : undefined),
+        this.client?.connection.desktop && this.state.configuration
+          ? { ...this.state.configuration, sandboxMode: "danger-full-access" }
+          : (this.state.configuration ??
+            (this.state.library ? defaultConfiguration(this.state.library) : undefined)),
     });
     this.saveLater();
   }
@@ -674,7 +771,9 @@ export class MobileStore {
       if (epoch !== this.epoch) return;
       if (!pending.threadId) {
         const thread = await client.create(
-          pending.workspaceId,
+          client.connection.desktop && pending.workspaceId === rootGroup.id
+            ? null
+            : pending.workspaceId,
           pending.createId,
           pending.configuration,
         );

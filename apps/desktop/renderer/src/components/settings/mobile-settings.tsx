@@ -1,0 +1,239 @@
+import { useEffect, useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
+import { QrCode, RefreshCw, Smartphone, X } from "lucide-react";
+import { QRCodeSVG } from "qrcode.react";
+import { currentFormatLocale, t } from "@/i18n";
+import { Button } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
+import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
+import { Switch } from "@/components/ui/switch";
+import type { MobileCommand, MobileStatus } from "../../../../src/shared/mobile.ts";
+import { SettingsRow, SettingsSection } from "./settings-section";
+
+export function MobileSettings({ active }: { active: boolean }) {
+  return active ? <MobilePanel /> : null;
+}
+
+function cancel(id: string) {
+  void window.eta.mobile({ action: "cancel-pair", id }).catch(() => {});
+}
+
+function MobilePanel() {
+  useTranslation();
+  const [status, setStatus] = useState<MobileStatus>();
+  const [invitation, setInvitation] = useState<MobileStatus["invitation"]>();
+  const [open, setOpen] = useState(false);
+  // Retire the ticket immediately, but keep the QR in the layout until the dialog exits.
+  const ticket = open ? invitation : undefined;
+  const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const [offline, setOffline] = useState(false);
+  const [expired, setExpired] = useState(false);
+  const revision = useRef(0);
+  const act = async (command: MobileCommand) => {
+    const request = ++revision.current;
+    setBusy(true);
+    setFailed(false);
+    try {
+      const next = await window.eta.mobile(command);
+      if (revision.current !== request) {
+        if (next.invitation) cancel(next.invitation.id);
+        return;
+      }
+      setStatus(next);
+      if (next.invitation) {
+        setExpired(false);
+        setInvitation(next.invitation);
+        setOpen(true);
+      }
+    } catch {
+      if (revision.current === request) setFailed(true);
+    } finally {
+      if (revision.current === request) setBusy(false);
+    }
+  };
+  useEffect(
+    () => () => {
+      ++revision.current;
+    },
+    [],
+  );
+  useEffect(() => {
+    if (ticket) return () => cancel(ticket.id);
+  }, [ticket]);
+  useEffect(() => {
+    if (busy) return;
+    let active = true;
+    let timer: ReturnType<typeof setTimeout>;
+    const refresh = async () => {
+      const request = revision.current;
+      try {
+        const next = await window.eta.mobile({ action: "status" });
+        if (!active || revision.current !== request) return;
+        setStatus(next);
+        setOffline(false);
+        if (ticket && next.invitationId !== ticket.id) {
+          if (ticket.expiresAt <= Date.now() && !next.invitationId) setExpired(true);
+          else setOpen(false);
+        }
+      } catch {
+        if (active && revision.current === request) setOffline(true);
+      } finally {
+        if (active) timer = setTimeout(refresh, ticket ? 1000 : 4000);
+      }
+    };
+    void refresh();
+    return () => {
+      active = false;
+      clearTimeout(timer);
+    };
+  }, [busy, ticket]);
+  const missing =
+    status?.configured.filter(
+      (address) => !status.interfaces.some((item) => item.address === address),
+    ) ?? [];
+  const networks = [
+    ...(status?.interfaces ?? []),
+    ...missing.map((address) => ({ address, name: "", tailscale: address.startsWith("100.") })),
+  ];
+  const pair = () => void act({ action: "pair" });
+  const error = (failed || offline) && (
+    <p role="alert" className="mt-2 text-xs text-danger-text-600">
+      {t("settings:mobile.error")}
+    </p>
+  );
+  return (
+    <>
+      <SettingsSection title={t("settings:mobile.connection")}>
+        {networks.map(({ address, name, tailscale }) => {
+          const label = tailscale ? "Tailscale" : t("settings:mobile.lan");
+          const enabled = status!.configured.includes(address);
+          const unavailable = enabled && (!name || !status!.listening.includes(address));
+          return (
+            <SettingsRow
+              key={address}
+              title={label}
+              description={
+                <>
+                  {address}:{status!.port}
+                  {name && ` · ${name}`}
+                  {unavailable && ` · ${t("settings:mobile.unavailable")}`}
+                </>
+              }
+            >
+              <Switch
+                aria-label={`${label} ${address}`}
+                checked={enabled}
+                disabled={busy}
+                onCheckedChange={(checked) =>
+                  void act({ action: checked ? "enable" : "disable", address })
+                }
+              />
+            </SettingsRow>
+          );
+        })}
+        {status && !networks.length && (
+          <SettingsRow title={t("settings:mobile.noNetwork")}>{null}</SettingsRow>
+        )}
+      </SettingsSection>
+      <p className="mt-2 text-xs/5 text-subtle">{t("settings:mobile.networks")}</p>
+      {!ticket && error}
+      <section className="mt-8">
+        <div className="mb-2.5 flex items-center justify-between gap-3">
+          <h3 className="text-sm font-medium text-heading">{t("settings:mobile.devices")}</h3>
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={busy || !status?.listening.length}
+            onClick={pair}
+          >
+            <QrCode size={14} />
+            {t("settings:mobile.pair")}
+          </Button>
+        </div>
+        <Card>
+          {status && !status.devices.length && (
+            <p className="py-4 text-center text-xs text-subtle">
+              {status.listening.length ? t("settings:mobile.empty") : t("settings:mobile.off")}
+            </p>
+          )}
+          {status?.devices.map((device) => (
+            <div key={device.id} className="flex items-center gap-3 py-3">
+              <Smartphone size={18} className="shrink-0 text-subtle" />
+              <div className="min-w-0 flex-1">
+                <p className="truncate text-[13px] font-medium text-heading">{device.name}</p>
+                <div className="mt-0.5 flex items-center gap-1.5 text-xs text-subtle">
+                  <span
+                    className={`size-1.5 rounded-full ${device.online ? "bg-green-500" : "bg-contrast/25"}`}
+                  />
+                  {device.online ? t("settings:mobile.online") : t("settings:mobile.offline")} ·{" "}
+                  {new Date(device.pairedAt).toLocaleString(currentFormatLocale(), {
+                    dateStyle: "medium",
+                    timeStyle: "short",
+                  })}
+                </div>
+              </div>
+              <Button
+                variant="ghost-muted"
+                size="sm"
+                disabled={busy}
+                onClick={() => void act({ action: "revoke", id: device.id })}
+              >
+                {t("settings:mobile.remove")}
+              </Button>
+            </div>
+          ))}
+        </Card>
+        <p className="mt-2 text-xs/5 text-subtle">{t("settings:mobile.access")}</p>
+      </section>
+      <Dialog
+        open={open}
+        onOpenChange={(next) => {
+          if (!next && !busy) setOpen(false);
+        }}
+        onOpenChangeComplete={(visible) => {
+          if (!visible && !open) setInvitation(undefined);
+        }}
+      >
+        <DialogContent variant="compact-form">
+          <div className="flex items-center justify-between gap-2">
+            <DialogTitle className="text-sm font-semibold text-heading">
+              {t("settings:mobile.pair")}
+            </DialogTitle>
+            <Button
+              variant="ghost-muted"
+              size="icon-xs"
+              aria-label={t("settings:mobile.close")}
+              disabled={busy}
+              onClick={() => setOpen(false)}
+            >
+              <X size={16} />
+            </Button>
+          </div>
+          <div className="flex flex-col items-center gap-5 pt-3 pb-5 text-center">
+            <p className="text-[13px]/5 text-heading">{t("settings:mobile.scan")}</p>
+            {expired ? (
+              <p role="status" className="text-sm text-subtle">
+                {t("settings:mobile.expired")}
+              </p>
+            ) : (
+              invitation && (
+                <div className="rounded-xl bg-white p-2 shadow-sm">
+                  <QRCodeSVG value={invitation.code} size={220} marginSize={4} level="M" />
+                </div>
+              )
+            )}
+            {!expired && <p className="text-xs/5 text-subtle">{t("settings:mobile.expiry")}</p>}
+            {error}
+          </div>
+          <div className="flex justify-center border-t border-border-soft pt-3">
+            <Button variant="ghost-muted" size="compact" disabled={busy} onClick={pair}>
+              <RefreshCw size={13} />
+              {t("settings:mobile.regenerate")}
+            </Button>
+          </div>
+        </DialogContent>
+      </Dialog>
+    </>
+  );
+}
