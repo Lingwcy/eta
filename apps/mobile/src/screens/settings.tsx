@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { lazy, Suspense, useState } from "react";
 import { useRouter } from "expo-router";
 import {
   Alert,
@@ -34,6 +34,8 @@ import { useMobile, useUpdater } from "../provider.tsx";
 import { getMessages, localeLabels, SUPPORTED_LOCALES, useI18n } from "../i18n/index.ts";
 import { colors, radii, useAction } from "../ui.tsx";
 import type { UpdateSnapshot } from "../updater.ts";
+
+const Scanner = lazy(() => import("../desktop/scanner.tsx"));
 
 function describeUpdateStatus(update: UpdateSnapshot, m: ReturnType<typeof useI18n>["m"]) {
   const { state } = update;
@@ -71,6 +73,7 @@ export function SettingsScreen({ onboarding = false }: { onboarding?: boolean })
   const { updater, update } = useUpdater();
   const { m, locale, setLocale } = useI18n();
   const router = useRouter();
+  const [scanning, setScanning] = useState(false);
   const [wizardOpen, setWizardOpen] = useState(false);
   const [url, setUrl] = useState(state.url ?? "");
   const [token, setToken] = useState("");
@@ -106,11 +109,29 @@ export function SettingsScreen({ onboarding = false }: { onboarding?: boolean })
       },
     ]);
 
+  if (scanning)
+    return (
+      <Suspense fallback={null}>
+        <Scanner
+          close={() => setScanning(false)}
+          connect={async (connection) => {
+            await store.connect(connection);
+            setScanning(false);
+            setWizardOpen(false);
+            setUrl("");
+            setToken("");
+            if (!onboarding && router.canGoBack()) router.back();
+          }}
+        />
+      </Suspense>
+    );
+
   if (onboarding || !state.url || wizardOpen) {
     return (
       <OnboardingWizard
-        initialUrl={state.url ?? url}
-        initialStep={wizardOpen && state.url ? 1 : 0}
+        onDesktop={() => setScanning(true)}
+        initialUrl={state.desktopName ? "" : (state.url ?? url)}
+        initialStep={wizardOpen && state.url && !state.desktopName ? 1 : 0}
         error={state.error}
         busy={busy || state.sending}
         onClose={!onboarding && state.url ? () => setWizardOpen(false) : undefined}
@@ -144,7 +165,7 @@ export function SettingsScreen({ onboarding = false }: { onboarding?: boolean })
           </SpringPressable>
 
           <Text numberOfLines={1} style={styles.headerTitle}>
-            {m.settings.title}
+            {state.desktopName ? m.desktop.settings : m.settings.title}
           </Text>
 
           <SpringPressable
@@ -174,8 +195,10 @@ export function SettingsScreen({ onboarding = false }: { onboarding?: boolean })
                   <View style={[styles.statusDot, { backgroundColor: status.color }]} />
                   <Text style={styles.statusTitle}>{status.label}</Text>
                 </View>
-                <Text numberOfLines={1} selectable style={styles.statusUrl}>
-                  {state.url}
+                <Text numberOfLines={state.desktopName ? 2 : 1} selectable style={styles.statusUrl}>
+                  {state.desktopName
+                    ? `${state.desktopName} · ${state.library?.desktopAddresses?.join(" / ") ?? state.url}`
+                    : state.url}
                 </Text>
               </View>
             </View>
@@ -219,106 +242,123 @@ export function SettingsScreen({ onboarding = false }: { onboarding?: boolean })
             </View>
           </FadeSlideIn>
 
-          <Text style={styles.sectionLabel}>{m.settings.replaceSectionTitle}</Text>
+          <SpringPressable
+            style={styles.submitBtn}
+            disabled={blocked}
+            accessibilityRole="button"
+            accessibilityLabel={m.desktop.connect}
+            onPress={() => setScanning(true)}
+          >
+            <Text style={styles.submitText}>{m.desktop.connect}</Text>
+          </SpringPressable>
+          {state.desktopName && state.error && (
+            <Text accessibilityRole="alert" style={styles.errorText}>
+              {state.error}
+            </Text>
+          )}
+          {!state.desktopName && (
+            <>
+              <Text style={styles.sectionLabel}>{m.settings.replaceSectionTitle}</Text>
 
-          <View style={styles.formCard}>
-            <View style={[styles.fieldBox, urlFocused && styles.fieldBoxFocused]}>
-              <Text style={styles.fieldLabel}>BOT URL</Text>
-              <TextInput
-                accessibilityLabel={m.onboarding.urlInputLabel}
-                value={url}
-                onChangeText={setUrl}
-                onFocus={() => setUrlFocused(true)}
-                onBlur={() => setUrlFocused(false)}
-                autoCapitalize="none"
-                autoCorrect={false}
-                keyboardType="url"
-                placeholder="https://bot.example.com"
-                placeholderTextColor={colors.caption}
-                selectionColor={colors.ink}
-                style={styles.input}
-              />
-              <View style={styles.schemeRow}>
-                {(["https://", "http://"] as const).map((scheme) => {
-                  const active = url.trim().toLowerCase().startsWith(scheme);
-                  return (
+              <View style={styles.formCard}>
+                <View style={[styles.fieldBox, urlFocused && styles.fieldBoxFocused]}>
+                  <Text style={styles.fieldLabel}>BOT URL</Text>
+                  <TextInput
+                    accessibilityLabel={m.onboarding.urlInputLabel}
+                    value={url}
+                    onChangeText={setUrl}
+                    onFocus={() => setUrlFocused(true)}
+                    onBlur={() => setUrlFocused(false)}
+                    autoCapitalize="none"
+                    autoCorrect={false}
+                    keyboardType="url"
+                    placeholder="https://bot.example.com"
+                    placeholderTextColor={colors.caption}
+                    selectionColor={colors.ink}
+                    style={styles.input}
+                  />
+                  <View style={styles.schemeRow}>
+                    {(["https://", "http://"] as const).map((scheme) => {
+                      const active = url.trim().toLowerCase().startsWith(scheme);
+                      return (
+                        <Pressable
+                          key={scheme}
+                          accessibilityRole="button"
+                          accessibilityLabel={m.onboarding.useSchemeLabel(scheme)}
+                          onPress={() => setUrl(withScheme(url, scheme))}
+                          style={({ pressed }) => [
+                            styles.schemeChip,
+                            active && styles.schemeChipActive,
+                            pressed && styles.pressedSoft,
+                          ]}
+                        >
+                          <Text style={[styles.schemeText, active && styles.schemeTextActive]}>
+                            {scheme}
+                          </Text>
+                        </Pressable>
+                      );
+                    })}
+                  </View>
+                </View>
+
+                <View style={[styles.fieldBox, tokenFocused && styles.fieldBoxFocused]}>
+                  <View style={styles.fieldLabelRow}>
+                    <Text style={styles.fieldLabel}>ACCESS TOKEN</Text>
                     <Pressable
-                      key={scheme}
                       accessibilityRole="button"
-                      accessibilityLabel={m.onboarding.useSchemeLabel(scheme)}
-                      onPress={() => setUrl(withScheme(url, scheme))}
-                      style={({ pressed }) => [
-                        styles.schemeChip,
-                        active && styles.schemeChipActive,
-                        pressed && styles.pressedSoft,
-                      ]}
+                      accessibilityLabel={
+                        visible ? m.onboarding.hideTokenLabel : m.onboarding.showTokenLabel
+                      }
+                      hitSlop={8}
+                      onPress={() => setVisible((prev) => !prev)}
+                      style={styles.eyeBtn}
                     >
-                      <Text style={[styles.schemeText, active && styles.schemeTextActive]}>
-                        {scheme}
-                      </Text>
+                      {visible ? (
+                        <EyeOff size={15} strokeWidth={1.9} color={colors.muted} />
+                      ) : (
+                        <Eye size={15} strokeWidth={1.9} color={colors.muted} />
+                      )}
                     </Pressable>
-                  );
-                })}
-              </View>
-            </View>
+                  </View>
+                  <TextInput
+                    accessibilityLabel={m.onboarding.tokenInputLabel}
+                    value={token}
+                    onChangeText={setToken}
+                    onFocus={() => setTokenFocused(true)}
+                    onBlur={() => setTokenFocused(false)}
+                    autoCapitalize="none"
+                    autoCorrect={false}
+                    secureTextEntry={!visible}
+                    placeholder={m.settings.tokenUpdatePlaceholder}
+                    placeholderTextColor={colors.caption}
+                    selectionColor={colors.ink}
+                    style={styles.input}
+                  />
+                </View>
 
-            <View style={[styles.fieldBox, tokenFocused && styles.fieldBoxFocused]}>
-              <View style={styles.fieldLabelRow}>
-                <Text style={styles.fieldLabel}>ACCESS TOKEN</Text>
-                <Pressable
+                {state.error ? (
+                  <Text accessibilityRole="alert" style={styles.errorText}>
+                    {state.error}
+                  </Text>
+                ) : null}
+
+                <SpringPressable
+                  scaleTo={0.97}
                   accessibilityRole="button"
-                  accessibilityLabel={
-                    visible ? m.onboarding.hideTokenLabel : m.onboarding.showTokenLabel
-                  }
-                  hitSlop={8}
-                  onPress={() => setVisible((prev) => !prev)}
-                  style={styles.eyeBtn}
+                  accessibilityLabel={m.settings.verifyConnect}
+                  disabled={!canConnect}
+                  onPress={() => {
+                    void connect();
+                  }}
+                  style={[styles.submitBtn, !canConnect && styles.submitBtnDisabled]}
                 >
-                  {visible ? (
-                    <EyeOff size={15} strokeWidth={1.9} color={colors.muted} />
-                  ) : (
-                    <Eye size={15} strokeWidth={1.9} color={colors.muted} />
-                  )}
-                </Pressable>
+                  <Text style={[styles.submitText, !canConnect && styles.submitTextDisabled]}>
+                    {busy ? m.settings.verifying : m.settings.verifyConnect}
+                  </Text>
+                </SpringPressable>
               </View>
-              <TextInput
-                accessibilityLabel={m.onboarding.tokenInputLabel}
-                value={token}
-                onChangeText={setToken}
-                onFocus={() => setTokenFocused(true)}
-                onBlur={() => setTokenFocused(false)}
-                autoCapitalize="none"
-                autoCorrect={false}
-                secureTextEntry={!visible}
-                placeholder={m.settings.tokenUpdatePlaceholder}
-                placeholderTextColor={colors.caption}
-                selectionColor={colors.ink}
-                style={styles.input}
-              />
-            </View>
-
-            {state.error ? (
-              <Text accessibilityRole="alert" style={styles.errorText}>
-                {state.error}
-              </Text>
-            ) : null}
-
-            <SpringPressable
-              scaleTo={0.97}
-              accessibilityRole="button"
-              accessibilityLabel={m.settings.verifyConnect}
-              disabled={!canConnect}
-              onPress={() => {
-                void connect();
-              }}
-              style={[styles.submitBtn, !canConnect && styles.submitBtnDisabled]}
-            >
-              <Text style={[styles.submitText, !canConnect && styles.submitTextDisabled]}>
-                {busy ? m.settings.verifying : m.settings.verifyConnect}
-              </Text>
-            </SpringPressable>
-          </View>
-
+            </>
+          )}
           <Text style={styles.sectionLabel}>{m.settings.languageSectionTitle}</Text>
           <View
             style={styles.langCard}

@@ -158,7 +158,7 @@ const styles = StyleSheet.create({
     gap: 6,
   },
   userText: {
-    fontSize: 15.5,
+    fontSize: 16.5,
     lineHeight: 23,
     color: colors.text,
   },

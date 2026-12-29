@@ -38,7 +38,7 @@ function AppShell() {
       style={{ flex: 1, backgroundColor: colors.background }}
       onLayout={() => setLayoutReady(true)}
     >
-      <StatusBar style="dark" />
+      <StatusBar style="light" />
       <Stack
         screenOptions={{
           headerShown: false,
@@ -46,6 +46,7 @@ function AppShell() {
         }}
       >
         <Stack.Screen name="index" />
+        <Stack.Screen name="chat" />
         <Stack.Screen name="settings" options={{ presentation: "modal" }} />
       </Stack>
     </View>

@@ -65,6 +65,15 @@ const Command = Schema.Union([
   Schema.Struct({ type: Schema.Literal("bot-remove-credential"), providerId: Id }),
   Schema.Struct({ type: Schema.Literal("bot-connect"), connection: BotConnectionSchema }),
   Schema.Struct({ type: Schema.Literal("bot-disconnect") }),
+  Schema.Struct({
+    type: Schema.Literal("mobile"),
+    command: Schema.Union([
+      Schema.Struct({ action: Schema.Literals(["status", "pair"]) }),
+      Schema.Struct({ action: Schema.Literal("enable"), address: Id }),
+      Schema.Struct({ action: Schema.Literal("disable"), address: Schema.optionalKey(Id) }),
+      Schema.Struct({ action: Schema.Literals(["revoke", "cancel-pair"]), id: Id }),
+    ]),
+  }),
   Schema.Struct({ type: Schema.Literal("bot-reconnect") }),
   Schema.Struct({
     type: Schema.Literal("subagent"),
@@ -402,6 +411,8 @@ export async function dispatchCommand(application: DesktopApplication, raw: unkn
       return application.connectBot(command.connection);
     case "bot-disconnect":
       return application.disconnectBot();
+    case "mobile":
+      return application.mobile(command.command);
     case "bot-reconnect":
       return application.reconnectBot();
     case "subagent":

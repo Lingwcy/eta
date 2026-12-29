@@ -2,7 +2,7 @@ import { useState } from "react";
 import { Image, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import {
   ArrowUp,
-  ChevronDown,
+  SlidersHorizontal,
   Lock,
   Plus,
   Shield,
@@ -41,6 +41,8 @@ export interface ComposerInputProps {
   sandboxModeLabel?: string;
   contextTokens?: number;
   placeholder?: string;
+  compact?: boolean;
+  progress?: React.ReactNode;
 }
 
 function PermissionIcon({ mode }: { mode?: NonNullable<BotSnapshot["sandbox"]>["mode"] }) {
@@ -74,6 +76,9 @@ export function ComposerInput({
   sandboxMode = "danger-full-access",
   sandboxModeLabel,
   placeholder,
+  compact = false,
+  progress,
+  thinkingLevelLabel,
 }: ComposerInputProps) {
   const { m } = useI18n();
   const resolvedSandboxLabel =
@@ -81,10 +86,11 @@ export function ComposerInput({
   const resolvedPlaceholder = placeholder ?? m.composer.defaultPlaceholder;
   const [inputHeight, setInputHeight] = useState(36);
   const showStop = running && (!allowSubmitWhileRunning || (!value.trim() && !images.length));
-  const expanded = value.length > 0 || images.length > 0 || inputHeight > 42;
+  const expanded = !compact || value.length > 0 || images.length > 0;
 
   return (
-    <View style={styles.wrapper}>
+    <View style={[styles.wrapper, !compact && styles.newChat]}>
+      {progress}
       {!!images.length && (
         <ScrollView
           horizontal
@@ -108,7 +114,7 @@ export function ComposerInput({
                 style={styles.removeImage}
                 hitSlop={6}
               >
-                <X size={11} strokeWidth={2.5} color={colors.surface} />
+                <X size={11} strokeWidth={2.5} color={colors.text} />
               </SpringPressable>
             </View>
           ))}
@@ -124,7 +130,7 @@ export function ComposerInput({
           multiline
           placeholder={resolvedPlaceholder}
           placeholderTextColor={colors.caption}
-          selectionColor={colors.ink}
+          selectionColor={colors.accent}
           style={[
             styles.textarea,
             expanded ? styles.textareaExpanded : styles.textareaCompact,
@@ -155,50 +161,69 @@ export function ComposerInput({
                   (disabled || pickingImages || images.length >= 4) && styles.disabled,
                 ]}
               >
-                <Plus size={18} strokeWidth={2} color={colors.text} />
+                <Plus size={20} strokeWidth={2} color={colors.text} />
               </SpringPressable>
             )}
           </View>
 
           <View style={styles.right}>
-            <SpringPressable
-              accessibilityRole="button"
-              accessibilityLabel={m.composer.modelAndThinkingLabel}
-              hitSlop={4}
-              disabled={disabled || running}
-              onPress={onOpenConfiguration}
-              style={({ pressed }) => [
-                styles.modelTrigger,
-                pressed && !disabled && !running && styles.modelTriggerPressed,
-                (disabled || running) && styles.disabled,
-              ]}
-            >
-              {modelProvider ? (
-                <ProviderMark id={modelProvider} size={13} color={colors.secondary} />
-              ) : null}
-              <Text numberOfLines={1} ellipsizeMode="tail" style={styles.modelLabel}>
-                {modelName ?? m.composer.selectModel}
-              </Text>
-              <ChevronDown size={13} strokeWidth={2} color={colors.tertiary} />
-            </SpringPressable>
+            {expanded && (
+              <>
+                <SpringPressable
+                  containerStyle={styles.modelSlot}
+                  accessibilityRole="button"
+                  accessibilityLabel={m.composer.modelAndThinkingLabel}
+                  hitSlop={4}
+                  disabled={disabled || running}
+                  onPress={onOpenConfiguration}
+                  style={({ pressed }) => [
+                    styles.modelTrigger,
+                    pressed && !disabled && !running && styles.modelTriggerPressed,
+                    (disabled || running) && styles.disabled,
+                  ]}
+                >
+                  {modelProvider ? (
+                    <ProviderMark id={modelProvider} size={13} color={colors.secondary} />
+                  ) : null}
+                  <Text numberOfLines={1} ellipsizeMode="tail" style={styles.modelLabel}>
+                    {modelName ?? m.composer.selectModel}
+                  </Text>
+                  {thinkingLevelLabel && (
+                    <Text numberOfLines={1} style={styles.level}>
+                      {thinkingLevelLabel}
+                    </Text>
+                  )}
+                </SpringPressable>
 
-            <SpringPressable
-              scaleTo={0.92}
-              accessibilityRole="button"
-              accessibilityLabel={m.composer.permissionLabel(resolvedSandboxLabel)}
-              hitSlop={4}
-              disabled={disabled || running}
-              onPress={onToggleSandbox ?? onOpenConfiguration}
-              onLongPress={onOpenConfiguration}
-              style={({ pressed }) => [
-                styles.permissionButton,
-                pressed && !disabled && !running && styles.permissionButtonPressed,
-                (disabled || running) && styles.disabled,
-              ]}
-            >
-              <PermissionIcon mode={sandboxMode} />
-            </SpringPressable>
-
+                <SpringPressable
+                  scaleTo={0.92}
+                  accessibilityRole="button"
+                  accessibilityLabel={m.composer.permissionLabel(resolvedSandboxLabel)}
+                  hitSlop={4}
+                  disabled={disabled || running}
+                  onPress={onToggleSandbox ?? onOpenConfiguration}
+                  onLongPress={onOpenConfiguration}
+                  style={({ pressed }) => [
+                    styles.permissionButton,
+                    pressed && !disabled && !running && styles.permissionButtonPressed,
+                    (disabled || running) && styles.disabled,
+                  ]}
+                >
+                  <PermissionIcon mode={sandboxMode} />
+                </SpringPressable>
+              </>
+            )}
+            {!expanded && !showStop && (
+              <SpringPressable
+                accessibilityRole="button"
+                accessibilityLabel={m.composer.modelAndThinkingLabel}
+                disabled={disabled}
+                onPress={onOpenConfiguration}
+                style={styles.permissionButton}
+              >
+                <SlidersHorizontal size={18} color={colors.muted} />
+              </SpringPressable>
+            )}
             {showStop ? (
               <SpringPressable
                 scaleTo={0.91}
@@ -215,7 +240,7 @@ export function ComposerInput({
               >
                 <Square size={11} color={colors.surface} fill={colors.surface} />
               </SpringPressable>
-            ) : (
+            ) : expanded ? (
               <SpringPressable
                 scaleTo={0.91}
                 accessibilityRole="button"
@@ -229,9 +254,13 @@ export function ComposerInput({
                   !canSend && styles.sendDisabled,
                 ]}
               >
-                <ArrowUp size={17} strokeWidth={2.2} color={colors.surface} />
+                <ArrowUp
+                  size={17}
+                  strokeWidth={2.2}
+                  color={canSend ? colors.surface : colors.muted}
+                />
               </SpringPressable>
-            )}
+            ) : null}
           </View>
         </View>
       </View>
@@ -244,8 +273,11 @@ const styles = StyleSheet.create({
     backgroundColor: colors.surface,
     borderRadius: 26,
     borderWidth: 1,
-    borderColor: "#E8E8EC",
-    padding: 7,
+    borderColor: colors.border,
+    padding: 8,
+  },
+  newChat: {
+    backgroundColor: "rgba(26,29,40,0.94)",
   },
   attachments: {
     flexDirection: "row",
@@ -290,16 +322,16 @@ const styles = StyleSheet.create({
   textarea: {
     width: "100%",
     maxHeight: 132,
-    fontSize: 15.5,
-    lineHeight: 21,
+    fontSize: 17,
+    lineHeight: 23,
     color: colors.text,
   },
   textareaCompact: {
     minHeight: 36,
     paddingLeft: 44,
-    paddingRight: 204,
-    paddingTop: 7,
-    paddingBottom: 7,
+    paddingRight: 46,
+    paddingTop: 4,
+    paddingBottom: 4,
   },
   textareaExpanded: {
     minHeight: 40,
@@ -326,7 +358,6 @@ const styles = StyleSheet.create({
     width: 36,
     height: 36,
     borderRadius: 18,
-    backgroundColor: colors.soft,
     alignItems: "center",
     justifyContent: "center",
   },
@@ -336,35 +367,37 @@ const styles = StyleSheet.create({
   right: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 5,
-    flexShrink: 0,
+    gap: 9,
+    marginLeft: 6,
+    flexShrink: 1,
   },
+  modelSlot: { flexShrink: 1 },
+  level: { color: colors.muted, fontSize: 14, fontWeight: "500" },
   modelTrigger: {
+    backgroundColor: colors.soft,
     height: 34,
-    maxWidth: 128,
+    maxWidth: 194,
     flexDirection: "row",
     alignItems: "center",
     gap: 4,
-    paddingHorizontal: 5,
-    borderRadius: 14,
+    paddingHorizontal: 11,
+    borderRadius: 17,
   },
   modelTriggerPressed: {
     backgroundColor: colors.soft,
   },
   modelLabel: {
-    fontSize: 12.5,
-    lineHeight: 17,
+    fontSize: 14.5,
+    lineHeight: 19,
     fontWeight: "500",
-    color: colors.secondary,
+    color: colors.text,
     flexShrink: 1,
   },
   permissionButton: {
     width: 34,
     height: 34,
     borderRadius: 17,
-    backgroundColor: colors.surface,
-    borderWidth: 1,
-    borderColor: "#E8E8EC",
+
     alignItems: "center",
     justifyContent: "center",
   },
@@ -383,7 +416,7 @@ const styles = StyleSheet.create({
     backgroundColor: colors.inkSoft,
   },
   sendDisabled: {
-    backgroundColor: "#D4D4D8",
+    backgroundColor: colors.soft,
   },
   disabled: {
     opacity: 0.4,

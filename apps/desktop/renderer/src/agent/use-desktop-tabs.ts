@@ -22,6 +22,9 @@ export function useDesktopTabs(library: DesktopLibrary | null) {
     activity.subscribeActivities,
     activity.getActivities,
   );
+  useEffect(() => {
+    for (const id of library?.runningThreadIds ?? []) activity.watch(id);
+  }, [library?.runningThreadIds, activity]);
   const initialized = useRef(false);
   useEffect(() => {
     if (!library || initialized.current) return;

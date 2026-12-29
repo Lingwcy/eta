@@ -11,9 +11,18 @@ import {
   Text,
   View,
 } from "react-native";
-import { ArrowDown, Menu, SquarePen } from "lucide-react-native";
+import {
+  ArrowDown,
+  ChevronDown,
+  ChevronLeft,
+  Folder,
+  EllipsisVertical,
+  X,
+} from "lucide-react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useMobile, useUpdater } from "../provider.tsx";
+import { destinations } from "./library-model.ts";
+import { groupFor } from "../bot/contracts.ts";
 import { draftKey } from "../bot/store.ts";
 import {
   buildToolIndex,
@@ -36,7 +45,9 @@ import {
 } from "../components/chat-status.tsx";
 import { ConfigurationSheet } from "../components/configuration.tsx";
 import { ComposerInput } from "../components/composer-input.tsx";
-import { Sidebar } from "../components/sidebar.tsx";
+import { DestinationMenu, ThreadMenu } from "../components/conversation-menu.tsx";
+import { DraftGlow, EtaMark } from "../components/eta-mark.tsx";
+import { ToolProgress } from "../components/tool-progress.tsx";
 import { BrandSplash } from "../components/splash.tsx";
 import { UpdateBanner } from "../components/update-banner.tsx";
 import { FadeSlideIn } from "../motion.tsx";
@@ -48,7 +59,7 @@ export function ChatScreen() {
   const { updater, update } = useUpdater();
   const { m } = useI18n();
   const router = useRouter();
-  const [sidebar, setSidebar] = useState(false);
+  const [menu, setMenu] = useState<"workspace" | "thread">();
   const [configuration, setConfiguration] = useState(false);
   const [away, setAway] = useState(false);
   const [pickingImages, setPickingImages] = useState(false);
@@ -108,7 +119,15 @@ export function ChatScreen() {
   const tools = useMemo(() => (snapshot ? buildToolIndex(snapshot) : undefined), [snapshot]);
   const waitingForReply = isWaitingForReply(snapshot, turns);
   const workspace = state.library?.workspaces.find((value) => value.id === state.workspaceId);
-  const project = state.library?.projects.find((value) => value.id === workspace?.projectId);
+  const group =
+    state.desktopName && state.library
+      ? groupFor(state.library, state.workspaceId, state.thread?.thread)
+      : state.workspaceId;
+  const targets = useMemo(
+    () => (state.library ? destinations(state.library, m) : []),
+    [state.library, m],
+  );
+  const project = targets.find((target) => target.id === group);
   const model = state.library?.models.find(
     (value) =>
       value.id === state.configuration?.modelId && value.provider === state.configuration?.provider,
@@ -181,47 +200,68 @@ export function ChatScreen() {
     </>
   );
 
-  const hasSessionHeader = Boolean(state.thread || turns.length > 0);
-
+  const fresh = !state.threadId;
+  const hour = new Date().getHours();
+  const greeting =
+    hour < 5 || hour >= 18
+      ? m.navigation.evening
+      : hour < 12
+        ? m.navigation.morning
+        : m.navigation.afternoon;
+  const close = () => setMenu(undefined);
+  const back = () => (router.canGoBack() ? router.back() : router.replace("/"));
+  const current =
+    state.thread?.thread ?? state.library?.threads.find((thread) => thread.id === state.threadId);
   return (
     <SafeAreaView style={common.screen}>
+      {fresh && (
+        <View pointerEvents="none" style={StyleSheet.absoluteFill}>
+          <DraftGlow />
+        </View>
+      )}
       <KeyboardAvoidingView
-        style={common.screen}
+        style={styles.layout}
         behavior={Platform.OS === "ios" ? "padding" : "height"}
       >
         <View style={styles.header}>
-          <IconButton
-            ghost
-            icon={Menu}
-            label={m.chat.openSidebarLabel}
-            onPress={() => setSidebar(true)}
-          />
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel={m.chat.selectProjectOrThreadLabel}
-            onPress={() => setSidebar(true)}
-            style={styles.title}
+            accessibilityLabel={fresh ? m.common.close : m.chat.openSidebarLabel}
+            style={styles.circle}
+            hitSlop={5}
+            onPress={back}
           >
-            <Text numberOfLines={1} style={styles.titleText}>
-              {hasSessionHeader
-                ? state.thread?.thread.title || m.chat.newThreadTitle
-                : (project?.name ?? m.chat.selectProjectFallback)}
-            </Text>
-            {hasSessionHeader && project?.name ? (
-              <Text numberOfLines={1} style={styles.project}>
-                {project.name}
-              </Text>
-            ) : null}
+            {fresh ? (
+              <X size={20} color={colors.text} />
+            ) : (
+              <ChevronLeft size={24} color={colors.text} />
+            )}
           </Pressable>
-          <IconButton
-            ghost
-            icon={SquarePen}
-            label={m.chat.newChatLabel}
-            disabled={state.sending}
-            onPress={() => {
-              void run(() => store.newThread());
-            }}
-          />
+          {!fresh && (
+            <>
+              <View style={styles.title}>
+                <Text numberOfLines={1} style={styles.titleText}>
+                  {current?.title || m.sidebar.untitledThread}
+                </Text>
+                {project && (
+                  <Text numberOfLines={1} style={styles.project}>
+                    {project.name}
+                  </Text>
+                )}
+              </View>
+              {current && (
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={m.sidebar.manageThreadLabel(current.title)}
+                  hitSlop={5}
+                  onPress={() => setMenu("thread")}
+                  style={styles.circle}
+                >
+                  <EllipsisVertical size={19} color={colors.text} />
+                </Pressable>
+              )}
+            </>
+          )}
         </View>
         {state.status !== "connected" && (
           <ConnectionBanner
@@ -275,39 +315,37 @@ export function ChatScreen() {
               if (atBottom.current) list.current?.scrollToEnd({ animated: false });
             }}
             ListEmptyComponent={
-              <ChatEmptyState
-                title={
-                  state.opening
-                    ? m.chat.loadingThreadTitle
-                    : state.threadId && !state.thread
-                      ? m.chat.unloadedThreadTitle
-                      : m.chat.welcomeTitle
-                }
-                hint={
-                  !state.library?.models.length
-                    ? m.chat.noModelsHint
-                    : state.thread && !state.opening
-                      ? m.chat.readyThreadHint
-                      : state.threadId
-                        ? m.chat.unloadedThreadHint
-                        : project
-                          ? m.chat.projectTargetHint(project.name)
-                          : m.chat.selectProjectHint
-                }
-              >
-                {state.threadId && !state.thread && !state.opening && (
-                  <Button
-                    compact
-                    secondary
-                    disabled={!connected || busy}
-                    onPress={() => {
-                      void run(() => store.open(state.threadId!));
-                    }}
-                  >
-                    {m.chat.reloadThread}
-                  </Button>
-                )}
-              </ChatEmptyState>
+              fresh ? (
+                <View style={styles.welcome}>
+                  <EtaMark size={74} />
+                  <Text style={styles.greeting}>{greeting}</Text>
+                  <Text style={styles.prompt}>
+                    {!state.library?.models.length ? m.chat.noModelsHint : m.navigation.prompt}
+                  </Text>
+                </View>
+              ) : (
+                <ChatEmptyState
+                  title={
+                    state.opening
+                      ? m.chat.loadingThreadTitle
+                      : state.thread
+                        ? m.chat.newThreadTitle
+                        : m.chat.unloadedThreadTitle
+                  }
+                  hint={state.thread ? m.chat.readyThreadHint : m.chat.unloadedThreadHint}
+                >
+                  {!state.thread && !state.opening && (
+                    <Button
+                      compact
+                      secondary
+                      disabled={!connected || busy}
+                      onPress={() => void run(() => store.open(state.threadId!))}
+                    >
+                      {m.chat.reloadThread}
+                    </Button>
+                  )}
+                </ChatEmptyState>
+              )
             }
             ListFooterComponent={footer}
           />
@@ -340,7 +378,34 @@ export function ChatScreen() {
         )}
         <View style={styles.composerArea}>
           {imageError && <ErrorStrip message={imageError} />}
+          {fresh && (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={m.chat.selectProjectOrThreadLabel}
+              style={styles.destination}
+              disabled={state.sending || !!state.pending}
+              onPress={() => setMenu("workspace")}
+            >
+              <Folder size={15} color={colors.muted} />
+              <Text numberOfLines={1} style={styles.destinationTitle}>
+                {project?.name ?? m.chat.selectProjectFallback}
+              </Text>
+              <ChevronDown size={14} color={colors.muted} />
+            </Pressable>
+          )}
           <ComposerInput
+            compact={!fresh}
+            progress={
+              snapshot &&
+              tools && (
+                <ToolProgress
+                  key={state.threadId}
+                  turns={turns}
+                  tools={tools}
+                  snapshot={snapshot}
+                />
+              )
+            }
             images={images}
             onAddImages={() => {
               void selectImages();
@@ -419,13 +484,21 @@ export function ChatScreen() {
                 ? m.chat.disconnectedPlaceholder
                 : running
                   ? m.chat.runningPlaceholder
-                  : m.chat.defaultPlaceholder
+                  : fresh
+                    ? m.navigation.start
+                    : m.navigation.ask
             }
             contextTokens={state.thread?.contextTokens}
           />
         </View>
       </KeyboardAvoidingView>
-      <Sidebar visible={sidebar} onClose={() => setSidebar(false)} />
+      {menu === "workspace" && fresh && (
+        <DestinationMenu close={close} selected={group} choose={(id) => store.newThread(id)} />
+      )}
+      {menu === "thread" && current && (
+        <ThreadMenu thread={current} close={close} newChat={() => store.newThread()} />
+      )}
+
       {configuration && state.configuration && (
         <ConfigurationSheet
           configuration={state.configuration}
@@ -438,35 +511,60 @@ export function ChatScreen() {
 
 const styles = StyleSheet.create({
   loading: { justifyContent: "center", alignItems: "center" },
+  layout: { flex: 1, maxWidth: 760, width: "100%", alignSelf: "center" },
   header: {
+    height: 56,
     flexDirection: "row",
     alignItems: "center",
-    height: 54,
-    paddingHorizontal: 8,
-    backgroundColor: colors.background,
+    paddingHorizontal: 16,
+    gap: 12,
   },
-  title: {
-    flex: 1,
-    minWidth: 0,
-    marginHorizontal: 6,
+  circle: {
+    width: 38,
+    height: 38,
+    borderRadius: 20,
+    backgroundColor: colors.soft,
+    alignItems: "center",
     justifyContent: "center",
   },
+  title: { flex: 1, minWidth: 0, justifyContent: "center" },
   titleText: {
-    fontSize: 15,
-    lineHeight: 20,
+    fontSize: 17.5,
+    lineHeight: 23,
     fontWeight: "600",
-    letterSpacing: -0.2,
+    letterSpacing: -0.3,
     color: colors.text,
   },
-  project: {
-    fontSize: 11.5,
-    lineHeight: 15,
-    color: colors.muted,
+  project: { fontSize: 13.5, lineHeight: 18, color: colors.muted },
+  welcome: { flex: 1, alignItems: "center", justifyContent: "center", paddingTop: 28 },
+  greeting: {
+    fontSize: 31,
+    lineHeight: 42,
+    letterSpacing: -0.8,
+    fontWeight: "600",
+    color: colors.text,
+    marginTop: 16,
   },
+  prompt: { color: colors.muted, fontSize: 17, lineHeight: 25, marginTop: 7, textAlign: "center" },
+  destination: {
+    alignSelf: "flex-start",
+    maxWidth: "95%",
+    minHeight: 34,
+    paddingHorizontal: 13,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 7,
+    borderRadius: 18,
+    borderColor: colors.border,
+    borderWidth: 1,
+    backgroundColor: "rgba(29,30,37,0.92)",
+    marginBottom: 16,
+  },
+  destinationTitle: { fontSize: 15, fontWeight: "500", color: colors.secondary, flexShrink: 1 },
   transcript: { flex: 1, minHeight: 0 },
   list: { flex: 1 },
   messages: {
-    paddingHorizontal: 18,
+    paddingHorizontal: 16,
     paddingTop: 12,
     paddingBottom: 20,
     maxWidth: 760,
@@ -499,12 +597,11 @@ const styles = StyleSheet.create({
     }),
   },
   composerArea: {
-    paddingHorizontal: 14,
+    paddingHorizontal: 15,
     paddingTop: 4,
-    paddingBottom: Platform.OS === "ios" ? 6 : 10,
+    paddingBottom: 6,
     maxWidth: 760,
     width: "100%",
     alignSelf: "center",
-    backgroundColor: colors.background,
   },
 });

@@ -20,7 +20,24 @@ export const ThinkingLevelSchema = z.enum([
   "max",
 ]);
 export const SandboxModeSchema = z.enum(["read-only", "workspace-write", "danger-full-access"]);
-export const ConnectionSchema = z.object({ url: z.string(), token: z.string().min(1) });
+export const DesktopAddress = z
+  .ipv4()
+  .refine((ip) =>
+    /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.)/.test(ip),
+  );
+const DesktopAddresses = z.array(DesktopAddress).min(1).max(16);
+export const ConnectionSchema = z.object({
+  url: z.string(),
+  token: z.string().min(1),
+  desktop: z
+    .object({
+      id: z.uuid(),
+      hostId: z.uuid(),
+      name: z.string(),
+      addresses: DesktopAddresses.optional(),
+    })
+    .optional(),
+});
 export type Connection = z.infer<typeof ConnectionSchema>;
 export const ModelSchema = z.object({
   id: z.string(),
@@ -50,9 +67,11 @@ export const ThreadSchema = z.object({
   title: z.string(),
   createdAt: z.number(),
   archivedAt: z.number().optional(),
+  running: z.boolean().optional(),
 });
 export type BotThread = z.infer<typeof ThreadSchema>;
 export const LibrarySchema = z.object({
+  desktopAddresses: DesktopAddresses.optional(),
   projects: z.array(ProjectSchema),
   workspaces: z.array(WorkspaceSchema),
   threads: z.array(ThreadSchema),
@@ -221,3 +240,17 @@ export const OperationSchema = AdmissionSchema.extend({
   error: z.string().optional(),
 });
 export const ErrorSchema = z.object({ error: z.object({ code: z.string(), message: z.string() }) });
+
+/** A navigation group only. Core assigns each projectless chat its own execution workspace. */
+export const rootGroup = { id: "desktop:root", kind: "root", projectId: null, cwd: "" };
+export function groupFor(library: BotLibrary, workspaceId?: string, thread?: BotThread) {
+  const workspace = library.workspaces.find((item) => item.id === workspaceId);
+  // Moving a chat changes its sidebar project, not the directory it runs in.
+  if (thread?.projectId === null) return rootGroup.id;
+  if (thread?.projectId && thread.projectId !== workspace?.projectId)
+    return (
+      library.workspaces.find((w) => w.projectId === thread.projectId && w.kind === "project-root")
+        ?.id ?? rootGroup.id
+    );
+  return workspace?.kind === "temporary" ? rootGroup.id : workspaceId;
+}
