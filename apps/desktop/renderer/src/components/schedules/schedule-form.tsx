@@ -9,12 +9,13 @@ import { ScheduleRuleSchema } from "@eta/core/shared/schedules";
 import type { DesktopLibrary } from "../../../../src/bridge.ts";
 import { defaultDesktopSandboxMode } from "../../../../src/shared/settings.ts";
 import type { SchedulesController } from "@/agent/use-schedules";
+import { Alert } from "@/components/ui/alert";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Select } from "@/components/ui/select";
 import { Button } from "@/components/ui/button";
-import { X, ChevronDown, ChevronUp, Monitor, Cloud } from "lucide-react";
-import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
+import { ChevronDown, ChevronUp, Monitor, Cloud } from "lucide-react";
+import { Dialog, DialogContent, DialogFooter, DialogHeader } from "@/components/ui/dialog";
 import { SandboxPicker } from "@/components/input/sandbox-picker";
 import { sandboxModes, type SandboxMode } from "@eta/core/shared/sandbox";
 import { ModelPicker } from "@/components/input/model-picker";
@@ -270,24 +271,20 @@ export function ScheduleForm({
           }}
           className="flex min-h-0 flex-col gap-3 overflow-y-auto text-xs"
         >
-          <div className="flex items-center justify-between">
-            <DialogTitle className="text-base font-medium">
-              {schedule
+          <DialogHeader
+            title={
+              schedule
                 ? t("schedules:scheduleForm.editScheduledTask")
-                : t("schedules:scheduleForm.setUpScheduledTask")}
-            </DialogTitle>
-            <Button
-              variant="ghost"
-              size="icon-xs"
-              aria-label={t("schedules:scheduleForm.closeScheduledTask")}
-              disabled={busy}
-              onClick={onCancel}
-            >
-              <X size={16} />
-            </Button>
-          </div>
-          <label>
-            {t("schedules:scheduleForm.taskTitle")}
+                : t("schedules:scheduleForm.setUpScheduledTask")
+            }
+            closeLabel={t("schedules:scheduleForm.closeScheduledTask")}
+            disabled={busy}
+            onClose={onCancel}
+          />
+          <label className="flex flex-col gap-1.5">
+            <span className="text-xs font-medium text-subtle">
+              {t("schedules:scheduleForm.taskTitle")}
+            </span>
             <Input
               variant="compact"
               value={name}
@@ -295,21 +292,23 @@ export function ScheduleForm({
               disabled={busy}
             />
           </label>
-          <label>
-            {t("schedules:scheduleForm.instructions")}
-            <div className="mt-1 rounded-lg border border-border bg-surface p-2.5 focus-within:border-border-control focus-within:ring-2 focus-within:ring-border">
-              <Textarea
-                variant="compact"
-                value={prompt}
-                onChange={(event) => setPrompt(event.target.value)}
-                disabled={busy}
-              />
-            </div>
+          <label className="flex flex-col gap-1.5">
+            <span className="text-xs font-medium text-subtle">
+              {t("schedules:scheduleForm.instructions")}
+            </span>
+            <Textarea
+              variant="field"
+              value={prompt}
+              onChange={(event) => setPrompt(event.target.value)}
+              disabled={busy}
+            />
           </label>
-          <section className="flex flex-col gap-2 rounded-xl border border-border bg-surface p-2.5">
-            <div className="grid grid-cols-2 items-start gap-3">
-              <label className="flex min-w-0 flex-col gap-1">
-                {t("schedules:scheduleForm.repeat")}
+          <section className="flex flex-col gap-2.5 rounded-[10px] border border-border-soft bg-panel/60 p-3">
+            <div className="grid grid-cols-2 items-start gap-2.5">
+              <label className="flex min-w-0 flex-col gap-1.5">
+                <span className="text-xs font-medium text-subtle">
+                  {t("schedules:scheduleForm.repeat")}
+                </span>
                 <Select
                   size="compact"
                   label={t("schedules:scheduleForm.repeat")}
@@ -325,14 +324,18 @@ export function ScheduleForm({
                 />
               </label>
               {kind === "once" && (
-                <label>
-                  {t("schedules:scheduleForm.localTime")}
+                <label className="flex min-w-0 flex-col gap-1.5">
+                  <span className="text-xs font-medium text-subtle">
+                    {t("schedules:scheduleForm.localTime")}
+                  </span>
                   <ScheduleDatePicker value={at} onChange={setAt} disabled={busy} />
                 </label>
               )}
               {kind === "interval" && (
-                <label>
-                  {t("schedules:scheduleForm.intervalMinutesAtLeast5")}
+                <label className="flex min-w-0 flex-col gap-1.5">
+                  <span className="text-xs font-medium text-subtle">
+                    {t("schedules:scheduleForm.intervalMinutesAtLeast5")}
+                  </span>
                   <Input
                     variant="compact"
                     type="number"
@@ -345,8 +348,10 @@ export function ScheduleForm({
                 </label>
               )}
               {(kind === "daily" || kind === "weekly") && (
-                <label className="flex flex-col gap-1">
-                  {t("schedules:scheduleForm.runTime")}
+                <label className="flex min-w-0 flex-col gap-1.5">
+                  <span className="text-xs font-medium text-subtle">
+                    {t("schedules:scheduleForm.runTime")}
+                  </span>
                   <ScheduleTimePicker value={time} onChange={setTime} disabled={busy} />
                 </label>
               )}
@@ -397,7 +402,7 @@ export function ScheduleForm({
             </CollapsibleTrigger>
             <CollapsibleContent>
               <div className="pt-2">
-                <section className="flex flex-col gap-2 rounded-xl border border-border bg-surface p-2.5">
+                <section className="flex flex-col gap-2.5 rounded-[10px] border border-border-soft bg-panel/60 p-3">
                   <div className="flex items-center justify-between gap-3">
                     <div className="min-w-0 flex-1">
                       {threadId ? (
@@ -459,17 +464,15 @@ export function ScheduleForm({
           </Collapsible>
 
           {!available && (
-            <p>
+            <p className="text-xs/5 text-subtle">
               {(environment?.messageKey
                 ? t(environment.messageKey, { defaultValue: environment.message ?? "" })
                 : environment?.message) ??
                 t("schedules:scheduleForm.loadingTheEnvironmentOrTheWorkspaceIs")}
             </p>
           )}
-          {(error || controller.error) && (
-            <p role="alert">{renderMessage(error ?? controller.error)}</p>
-          )}
-          <div className="flex justify-end gap-2">
+          {(error || controller.error) && <Alert>{renderMessage(error ?? controller.error)}</Alert>}
+          <DialogFooter>
             <Button
               variant="ghost-muted"
               size="compact"
@@ -490,7 +493,7 @@ export function ScheduleForm({
                   ? t("schedules:scheduleForm.save")
                   : t("schedules:scheduleForm.create")}
             </Button>
-          </div>
+          </DialogFooter>
         </form>
       </DialogContent>
     </Dialog>

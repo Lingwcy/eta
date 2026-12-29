@@ -1,9 +1,39 @@
 import { jpegOrientation } from "../images/orientation.ts";
-import type { ImageProcessor } from "../images/types.ts";
-import { DEFAULT_IMAGE_LIMITS } from "../images/types.ts";
+import {
+  DEFAULT_IMAGE_LIMITS,
+  NATIVE_MEDIA_MAX_RAW_BYTES,
+  hasGifMagic,
+  hasMp4Magic,
+  type ImageProcessor,
+} from "../images/types.ts";
 
 /** Photon embeds its WASM in the bundle, so the packaged app needs no external codec files. */
 export const processImage: ImageProcessor = async (bytes, name, options) => {
+  if (hasMp4Magic(bytes)) {
+    if (!options?.preserveNativeMedia) {
+      throw new Error(`当前模型不支持原生视频附件：${name}`);
+    }
+    if (bytes.length > NATIVE_MEDIA_MAX_RAW_BYTES) {
+      throw new Error(`MP4 文件超过 20 MiB：${name}`);
+    }
+    return {
+      type: "image",
+      name,
+      data: Buffer.from(bytes).toString("base64"),
+      mimeType: "video/mp4",
+    };
+  }
+  if (options?.preserveNativeMedia && hasGifMagic(bytes)) {
+    if (bytes.length > NATIVE_MEDIA_MAX_RAW_BYTES) {
+      throw new Error(`GIF 文件超过 20 MiB：${name}`);
+    }
+    return {
+      type: "image",
+      name,
+      data: Buffer.from(bytes).toString("base64"),
+      mimeType: "image/gif",
+    };
+  }
   if (bytes.length > 32 * 1024 * 1024) throw new Error("图片文件超过 32 MiB");
   const { PhotonImage, resize, SamplingFilter } = await import("@cf-wasm/photon/node");
   let image = (() => {

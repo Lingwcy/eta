@@ -11,7 +11,7 @@ import {
 } from "lucide-react-native";
 import { useMobile } from "../provider.tsx";
 import { useI18n } from "../i18n/index.ts";
-import { Button, colors, common, Sheet, useAction } from "../ui.tsx";
+import { Button, colors, common, ListGroup, Sheet, useAction } from "../ui.tsx";
 import type { BotThread } from "../bot/contracts.ts";
 import { destinations } from "../screens/library-model.ts";
 
@@ -36,11 +36,11 @@ export function MenuItem({
       onPress={onPress}
       style={({ pressed }) => [styles.row, pressed && styles.pressed, disabled && styles.disabled]}
     >
-      <Icon size={18} color={colors.secondary} />
-      <Text numberOfLines={1} style={styles.label}>
+      <Icon size={17} strokeWidth={1.85} color={selected ? colors.ink : colors.secondary} />
+      <Text numberOfLines={1} style={[styles.label, selected && styles.labelSelected]}>
         {label}
       </Text>
-      {selected && <Check size={17} color={colors.text} />}
+      {selected && <Check size={16} strokeWidth={2.2} color={colors.accent} />}
     </Pressable>
   );
 }
@@ -70,6 +70,7 @@ export function DestinationMenu({
       onCreate?.();
     });
   };
+  const targets = state.library ? destinations(state.library, m) : [];
   return (
     <Sheet
       visible
@@ -94,27 +95,32 @@ export function DestinationMenu({
         </>
       ) : (
         <>
-          {children}
-          {state.library &&
-            destinations(state.library, m).map((target) => (
-              <MenuItem
-                key={target.id}
-                icon={Cloud}
-                label={target.name}
-                selected={selected === target.id}
-                onPress={() => {
-                  close();
-                  choose(target.id);
-                }}
-              />
-            ))}
+          {children ? <ListGroup>{children}</ListGroup> : null}
+          {targets.length > 0 && (
+            <ListGroup>
+              {targets.map((target) => (
+                <MenuItem
+                  key={target.id}
+                  icon={Cloud}
+                  label={target.name}
+                  selected={selected === target.id}
+                  onPress={() => {
+                    close();
+                    choose(target.id);
+                  }}
+                />
+              ))}
+            </ListGroup>
+          )}
           {!state.desktopName && (
-            <MenuItem
-              icon={Plus}
-              label={m.sidebar.newProjectLabel}
-              disabled={state.status !== "connected" || state.sending}
-              onPress={() => setName("")}
-            />
+            <ListGroup>
+              <MenuItem
+                icon={Plus}
+                label={m.sidebar.newProjectLabel}
+                disabled={state.status !== "connected" || state.sending}
+                onPress={() => setName("")}
+              />
+            </ListGroup>
           )}
         </>
       )}
@@ -168,7 +174,7 @@ export function ThreadMenu({
           </Button>
         </>
       ) : (
-        <>
+        <ListGroup>
           <MenuItem
             icon={SquarePen}
             label={m.sidebar.newChat}
@@ -195,7 +201,7 @@ export function ThreadMenu({
               })
             }
           />
-        </>
+        </ListGroup>
       )}
     </Sheet>
   );
@@ -203,14 +209,14 @@ export function ThreadMenu({
 
 const styles = StyleSheet.create({
   row: {
-    minHeight: 44,
+    minHeight: 46,
     flexDirection: "row",
     alignItems: "center",
     gap: 12,
-    paddingHorizontal: 8,
-    borderRadius: 14,
+    paddingHorizontal: 14,
   },
-  label: { flex: 1, color: colors.text, fontSize: 16 },
-  pressed: { backgroundColor: colors.soft },
+  label: { flex: 1, color: colors.text, fontSize: 15.5, letterSpacing: -0.15 },
+  labelSelected: { fontWeight: "600" },
+  pressed: { backgroundColor: colors.interactiveHover },
   disabled: { opacity: 0.45 },
 });

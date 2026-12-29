@@ -3,6 +3,7 @@ import { t } from "@/i18n";
 import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { SegmentedControl } from "@/components/ui/segmented-control";
+import { Switch } from "@/components/ui/switch";
 import { SettingsSection, SettingsRow } from "./settings-section";
 import { SandboxPicker } from "@/components/input/sandbox-picker";
 import { ModelPicker } from "../input/model-picker";
@@ -55,27 +56,19 @@ function ReviewerSettings({
               })
         }
       >
-        <div className="flex items-center gap-1">
-          <Button
-            variant="outline"
-            size="sm"
-            aria-pressed={mode === "user"}
+        <div className="flex items-center gap-2">
+          <SegmentedControl
+            aria-label={t("settings:permissionSettings.approver")}
+            value={mode}
+            options={[
+              { value: "user", label: t("settings:permissionSettings.me") },
+              { value: "auto", label: t("settings:permissionSettings.automaticReview") },
+            ]}
             disabled={busy}
-            onClick={() => choose("user")}
-          >
-            {t("settings:permissionSettings.me")}
-          </Button>
-          <Button
-            variant="outline"
-            size="sm"
-            aria-pressed={mode === "auto"}
-            disabled={busy}
-            onClick={() => choose("auto")}
-          >
-            {t("settings:permissionSettings.automaticReview")}
-          </Button>
+            onValueChange={choose}
+          />
           {reviewer && (
-            <Button variant="link" size="sm" disabled={busy} onClick={() => onChange(null)}>
+            <Button variant="link" size="compact" disabled={busy} onClick={() => onChange(null)}>
               {t("settings:permissionSettings.resetToDefault")}
             </Button>
           )}
@@ -259,17 +252,12 @@ export function PermissionSettings({
           title={t("settings:permissionSettings.allowTheModelToReadImages")}
           description={t("settings:permissionSettings.whenOffOnlyTextPlaceholdersAreSent")}
         >
-          <Button
-            variant="outline"
-            size="sm"
-            aria-pressed={!blockImages}
+          <Switch
+            aria-label={t("settings:permissionSettings.allowTheModelToReadImages")}
+            checked={!blockImages}
             disabled={busy}
-            onClick={() => onAllowImagesChange(blockImages)}
-          >
-            {blockImages
-              ? t("settings:permissionSettings.off")
-              : t("settings:permissionSettings.on")}
-          </Button>
+            onCheckedChange={onAllowImagesChange}
+          />
         </SettingsRow>
       </SettingsSection>
     </>

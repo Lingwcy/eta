@@ -6,18 +6,31 @@ import type { GitRepositoryInfo } from "@eta/core/shared/git";
 import type { GitHubItem, GitHubKind, GitHubState } from "@eta/core/shared/github";
 import type { GitHubClient } from "@/agent/github-client";
 import { Button } from "@/components/ui/button";
-import { Select } from "@/components/ui/select";
+import {
+  Menu,
+  MenuContent,
+  MenuGroup,
+  MenuGroupLabel,
+  MenuItem,
+  MenuRadioGroup,
+  MenuRadioItem,
+  MenuSeparator,
+  MenuSubmenu,
+  MenuSubmenuTrigger,
+  MenuTrigger,
+} from "@/components/ui/menu";
 import {
   CircleCheck,
   CircleDot,
+  GitBranch,
   GitMerge,
   GitPullRequest,
   GitPullRequestClosed,
   GitPullRequestDraft,
   MoreHorizontal,
+  RefreshCw,
 } from "lucide-react";
 import { InspectorToolbar } from "@/components/inspector/inspector-tabs";
-import { Popover, PopoverTrigger, PopoverContent } from "@/components/ui/popover";
 import { ToastNotice } from "@/components/ui/toast";
 import { cn } from "@/lib/utils";
 
@@ -198,92 +211,106 @@ export function GitHubPanel({
         >
           <span className={kind === "issues" ? "text-heading" : "text-muted"}>Issues</span>
         </Button>
-        <Popover>
-          <PopoverTrigger
+        <Menu>
+          <MenuTrigger
             aria-label={t("inspector:githubPanel.githubListOptions")}
             render={<Button variant="ghost-muted" size="icon-tiny" />}
           >
             <MoreHorizontal size={14} aria-hidden="true" />
-          </PopoverTrigger>
-          <PopoverContent
-            variant="menu"
-            side="bottom"
-            initialFocus={false}
+          </MenuTrigger>
+          <MenuContent
+            align="end"
+            size="auto"
             aria-label={t("inspector:githubPanel.githubListOptions")}
           >
-            <div className="flex flex-col gap-2 px-1 py-1">
-              <p className="px-1 text-xs text-subtle">GitHub · {name}</p>
-              {remotes.length > 0 && (
-                <label className="flex flex-col gap-1 px-1">
-                  <span className="text-[11px] text-subtle">
-                    {t("inspector:githubPanel.browseRepository")}
-                  </span>
-                  <Select
-                    className="w-full"
-                    value={selection?.remote ?? ""}
-                    options={remotes.map((remote) => ({
-                      value: remote.name,
-                      label: `${remote.name} · ${remote.github!.owner}/${remote.github!.repo}`,
-                    }))}
-                    label={t("inspector:githubPanel.remote")}
-                    placeholder={t("inspector:githubPanel.chooseRemote")}
-                    size="compact"
-                    variant="menu"
+            <MenuGroup>
+              <MenuGroupLabel>{t("inspector:githubPanel.githubStateFilter")}</MenuGroupLabel>
+              <MenuRadioGroup
+                aria-label={t("inspector:githubPanel.githubStateFilter")}
+                value={state}
+                onValueChange={(next) =>
+                  setFilters((current) => ({ ...current, [kind]: next as GitHubState }))
+                }
+              >
+                <MenuRadioItem value="open">{t("inspector:githubPanel.open")}</MenuRadioItem>
+                <MenuRadioItem value="closed">
+                  {t("inspector:githubPanel.closedFilter")}
+                </MenuRadioItem>
+                <MenuRadioItem value="all">{t("inspector:githubPanel.all")}</MenuRadioItem>
+              </MenuRadioGroup>
+            </MenuGroup>
+            {remotes.length > 0 ? (
+              <>
+                <MenuSeparator />
+                <MenuSubmenu>
+                  <MenuSubmenuTrigger
+                    aria-label={t("inspector:githubPanel.remote")}
                     disabled={!connected || view.loading}
-                    onValueChange={(remote) => void onRemote(remote)}
-                  />
-                </label>
-              )}
-              {!selection && (
-                <p className="text-xs text-subtle">
-                  {t("inspector:githubPanel.chooseAGithubRepositoryToBrowse")}
-                </p>
-              )}
-              <label className="flex flex-col gap-1 px-1">
-                <span className="text-[11px] text-subtle">
-                  {t("inspector:githubPanel.githubStateFilter")}
-                </span>
-                <Select
-                  className="w-full"
-                  value={state}
-                  options={[
-                    { value: "open", label: t("inspector:githubPanel.open") },
-                    { value: "closed", label: t("inspector:githubPanel.closedFilter") },
-                    { value: "all", label: t("inspector:githubPanel.all") },
-                  ]}
-                  label={t("inspector:githubPanel.githubStateFilter")}
-                  size="compact"
-                  variant="menu"
-                  onValueChange={(next) =>
-                    setFilters((current) => ({ ...current, [kind]: next as GitHubState }))
-                  }
-                />
-              </label>
-              <div className="flex gap-1">
-                <Button
-                  variant="menu"
-                  size="menu-item"
-                  disabled={!connected || view.loading || limited}
-                  onClick={() => {
-                    onRefresh();
-                    if (selection) void client.load(key, { ...query, refresh: true });
-                  }}
-                >
-                  {t("inspector:githubPanel.refresh")}
-                </Button>
-              </div>
-              {page && (
-                <p className="text-[11px] text-subtle">
+                  >
+                    <GitBranch aria-hidden="true" />
+                    <span className="truncate">{t("inspector:githubPanel.browseRepository")}</span>
+                    {selection && (
+                      <span className="ml-auto max-w-20 truncate pl-2 text-[11px] text-muted group-data-highlighted:text-white/80">
+                        {selection.remote}
+                      </span>
+                    )}
+                  </MenuSubmenuTrigger>
+                  <MenuContent submenu size="auto">
+                    <MenuGroup>
+                      <MenuGroupLabel>GitHub · {name}</MenuGroupLabel>
+                      <MenuRadioGroup
+                        value={selection?.remote ?? ""}
+                        onValueChange={(remote) => void onRemote(remote)}
+                      >
+                        {remotes.map((remote) => (
+                          <MenuRadioItem
+                            key={remote.name}
+                            value={remote.name}
+                            disabled={!connected || view.loading}
+                          >
+                            {remote.name} · {remote.github!.owner}/{remote.github!.repo}
+                          </MenuRadioItem>
+                        ))}
+                      </MenuRadioGroup>
+                    </MenuGroup>
+                  </MenuContent>
+                </MenuSubmenu>
+              </>
+            ) : (
+              !selection && (
+                <>
+                  <MenuSeparator />
+                  <p className="px-2 py-1 text-[11px] text-subtle">
+                    {t("inspector:githubPanel.chooseAGithubRepositoryToBrowse")}
+                  </p>
+                </>
+              )
+            )}
+            <MenuSeparator />
+            <MenuItem
+              disabled={!connected || view.loading || limited}
+              onClick={() => {
+                onRefresh();
+                if (selection) void client.load(key, { ...query, refresh: true });
+              }}
+            >
+              <RefreshCw aria-hidden="true" />
+              {t("inspector:githubPanel.refresh")}
+            </MenuItem>
+            {page && (
+              <>
+                <MenuSeparator />
+                <p className="truncate px-2 py-1 text-[11px] tabular-nums text-muted">
                   {page.identity.login
                     ? t("inspector:githubPanel.identity", { login: page.identity.login })
                     : t("inspector:githubPanel.anonymousAccessSignInWithGithubCli")}{" "}
                   · {new Date(page.fetchedAt).toLocaleTimeString(currentFormatLocale())}
                   {page.stale || !connected ? t("inspector:githubPanel.stale") : ""}
                 </p>
-              )}
-            </div>
-          </PopoverContent>
-        </Popover>
+              </>
+            )}
+          </MenuContent>
+        </Menu>
       </InspectorToolbar>
       {!connected && (
         <p role="status" className="text-xs text-subtle">
@@ -321,15 +348,16 @@ export function GitHubPanel({
             ))}
           </div>
           {page.nextCursor && (
-            <Button
-              variant="ghost-muted"
-              size="row-sm"
-              className="justify-center text-subtle"
-              disabled={!connected || view.loading || limited}
-              onClick={() => void client.load(key, { ...query, cursor: page!.nextCursor }, true)}
-            >
-              {t("inspector:githubPanel.loadMore")}
-            </Button>
+            <div className="flex justify-center">
+              <Button
+                variant="ghost-muted"
+                size="compact"
+                disabled={!connected || view.loading || limited}
+                onClick={() => void client.load(key, { ...query, cursor: page!.nextCursor }, true)}
+              >
+                {t("inspector:githubPanel.loadMore")}
+              </Button>
+            </div>
           )}
         </>
       )}

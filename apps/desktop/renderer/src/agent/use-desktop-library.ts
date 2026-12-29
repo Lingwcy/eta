@@ -1,4 +1,11 @@
-import { useCallback, useEffect, useLayoutEffect, useState, useSyncExternalStore } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import { i18n } from "@/i18n";
 import { defaultLocale } from "../../../src/shared/i18n/locales.ts";
 import { DesktopLibraryClient } from "@/desktop/library-client";
@@ -33,16 +40,19 @@ export function useDesktopLibrary() {
     client.connect();
     return () => client.dispose();
   }, [client]);
-  return {
-    ...state,
-    mainModel,
-    selectMainModel,
-    refresh: client.refresh,
-    reload: client.reload,
-    act: client.act,
-    updateSettings: client.updateSettings,
-    clearError: client.clearError,
-  };
+  return useMemo(
+    () => ({
+      ...state,
+      mainModel,
+      selectMainModel,
+      refresh: client.refresh,
+      reload: client.reload,
+      act: client.act,
+      updateSettings: client.updateSettings,
+      clearError: client.clearError,
+    }),
+    [state, mainModel, selectMainModel, client],
+  );
 }
 
 export type DesktopLibraryController = ReturnType<typeof useDesktopLibrary>;

@@ -1,10 +1,9 @@
 import type { ComponentProps, ReactNode } from "react";
-import { Menu } from "@base-ui/react/menu";
 import { MoreHorizontal } from "lucide-react";
 import type { ComputeAccelerator, ComputeSession } from "@eta/compute/types";
 import { t } from "@/i18n";
 import { Button } from "@/components/ui/button";
-import { menuPopupStyle } from "@/components/ui/context-menu";
+import { Menu, MenuContent, MenuTrigger } from "@/components/ui/menu";
 import { Select } from "@/components/ui/select";
 import { cn } from "@/lib/utils";
 
@@ -76,7 +75,7 @@ export function StatusDot({ tone, label }: { tone: StatusTone; label?: string })
   );
 }
 
-/** The `…` row menu used by accounts, runtimes and plugins; items are ContextMenuItem. */
+/** The `…` row menu used by accounts, runtimes and plugins; items are MenuItem. */
 export function ActionMenu({
   label,
   disabled,
@@ -87,25 +86,15 @@ export function ActionMenu({
   children: ReactNode;
 }) {
   return (
-    <Menu.Root>
-      <Menu.Trigger
+    <Menu>
+      <MenuTrigger
         disabled={disabled}
         render={<Button variant="ghost-muted" size="icon-xs" aria-label={label} title={label} />}
       >
         <MoreHorizontal size={15} />
-      </Menu.Trigger>
-      <Menu.Portal>
-        <Menu.Positioner
-          side="bottom"
-          align="end"
-          sideOffset={4}
-          collisionPadding={8}
-          className="z-50"
-        >
-          <Menu.Popup className={cn(menuPopupStyle, "min-w-40")}>{children}</Menu.Popup>
-        </Menu.Positioner>
-      </Menu.Portal>
-    </Menu.Root>
+      </MenuTrigger>
+      <MenuContent>{children}</MenuContent>
+    </Menu>
   );
 }
 
