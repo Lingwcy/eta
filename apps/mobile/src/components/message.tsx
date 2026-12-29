@@ -131,9 +131,11 @@ export function MessageView({
         </View>
       )}
       {view.errors.map((err, index) => (
-        <Text key={index} selectable style={styles.errorText}>
-          {err}
-        </Text>
+        <View key={index} style={styles.errorBox}>
+          <Text selectable style={styles.errorText}>
+            {err}
+          </Text>
+        </View>
       ))}
     </View>
   );
@@ -142,7 +144,7 @@ export function MessageView({
 const styles = StyleSheet.create({
   userContainer: {
     alignItems: "flex-end",
-    marginBottom: 18,
+    marginBottom: 16,
     gap: 8,
   },
   userImages: {
@@ -155,29 +157,29 @@ const styles = StyleSheet.create({
   userImage: {
     width: 210,
     height: 150,
-    borderRadius: 16,
-    backgroundColor: colors.soft,
-    borderWidth: 1,
+    borderRadius: 14,
+    backgroundColor: colors.surfaceGrouped,
+    borderWidth: StyleSheet.hairlineWidth,
     borderColor: colors.border,
   },
   userBubble: {
     maxWidth: "84%",
-    backgroundColor: colors.soft,
-    borderWidth: 1,
-    borderColor: colors.borderSubtle,
+    backgroundColor: colors.surfaceGrouped,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.border,
     borderRadius: radii.lg,
     borderBottomRightRadius: 6,
-    paddingHorizontal: 15,
-    paddingVertical: 10,
+    paddingHorizontal: 13,
+    paddingVertical: 9,
     gap: 6,
   },
   userText: {
-    fontSize: 16.5,
-    lineHeight: 23,
-    color: colors.text,
+    fontSize: 15,
+    lineHeight: 21.5,
+    color: colors.ink,
   },
   assistantTurn: {
-    marginBottom: 20,
+    marginBottom: 18,
     paddingVertical: 2,
   },
   assistantImages: {
@@ -190,8 +192,8 @@ const styles = StyleSheet.create({
     width: 220,
     height: 160,
     borderRadius: radii.md,
-    backgroundColor: colors.soft,
-    borderWidth: 1,
+    backgroundColor: colors.surfaceGrouped,
+    borderWidth: StyleSheet.hairlineWidth,
     borderColor: colors.border,
   },
   answerBody: {
@@ -202,11 +204,19 @@ const styles = StyleSheet.create({
     lineHeight: 18,
     color: colors.tertiary,
   },
+  errorBox: {
+    marginTop: 8,
+    paddingHorizontal: 10,
+    paddingVertical: 7,
+    borderRadius: 10,
+    backgroundColor: colors.dangerSoft,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.dangerBorder,
+  },
   errorText: {
-    marginTop: 6,
     color: colors.danger,
-    fontSize: 13.5,
-    lineHeight: 20,
+    fontSize: 12.5,
+    lineHeight: 18,
   },
 });
 

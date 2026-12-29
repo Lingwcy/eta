@@ -86,82 +86,93 @@ export function StorageSettings({ active }: { active: boolean }) {
     [report, query, sort],
   );
   return (
-    <div className="space-y-4">
+    <div className="space-y-6">
       <ToastNotice message={error} />
-      <div className="flex items-center gap-3">
-        <h2 className="text-sm font-medium text-strong">
-          {t("settings:storageSettings.sessionStorage")}
-        </h2>
-        <span
-          className="text-lg font-semibold tabular-nums text-heading"
-          title={
-            report?.issues.length
-              ? t("settings:storageSettings.onlyIncludesSessionFilesThatCouldBe")
-              : undefined
-          }
-        >
-          {report
-            ? bytes(report.sessionBytes)
-            : busy
-              ? t("settings:storageSettings.calculating")
-              : "—"}
-        </span>
-        <span className="flex-1 text-xs text-subtle">
-          {report && t("settings:storageSettings.sessions", { count: report.sessions.length })}
-        </span>
-        <Button
-          variant="ghost-muted"
-          size="icon-xs"
-          disabled={busy}
-          aria-label={t("settings:storageSettings.refreshSessionStorage")}
-          title={t("settings:storageSettings.refresh")}
-          onClick={() => setRevision((value) => value + 1)}
-        >
-          <RefreshCw size={14} />
-        </Button>
-      </div>
-      {report && (
-        <div className="space-y-1">
-          {[
-            {
-              label: t("settings:storageSettings.sessionDirectory"),
-              path: report.paths.sessions,
-              icon: Folder,
-              target: { kind: "sessions" } as const,
-            },
-            {
-              label: t("settings:storageSettings.modelConfiguration"),
-              path: report.paths.modelConfiguration,
-              icon: SlidersHorizontal,
-              target: { kind: "configuration", id: "settings.json" } as const,
-            },
-            {
-              label: "Catalog",
-              path: report.paths.catalog,
-              icon: ListTree,
-              target: { kind: "configuration", id: "catalog.json" } as const,
-            },
-          ].map(({ label, path, icon: Icon, target }) => (
-            <button
-              key={label}
-              type="button"
-              title={`${path}\n${finder}`}
-              onClick={() => void reveal(target)}
-              className="group flex w-full cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-left text-xs outline-none hover:bg-surface-subtle focus-visible:ring-2 focus-visible:ring-border-strong"
+      <section>
+        <div className="mb-2.5 flex items-center justify-between gap-3">
+          <div className="flex items-baseline gap-2.5">
+            <h2 className="text-sm font-medium text-heading">
+              {t("settings:storageSettings.sessionStorage")}
+            </h2>
+            <span
+              className="text-sm font-semibold tabular-nums text-heading"
+              title={
+                report?.issues.length
+                  ? t("settings:storageSettings.onlyIncludesSessionFilesThatCouldBe")
+                  : undefined
+              }
             >
-              <Icon size={14} className="shrink-0 text-subtle" />
-              <span className="w-16 shrink-0 text-secondary">{label}</span>
-              <span className="min-w-0 flex-1 truncate text-subtle">{path}</span>
-              <ArrowUpRight
-                size={12}
-                className="shrink-0 text-subtle opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100"
-              />
-            </button>
-          ))}
+              {report
+                ? bytes(report.sessionBytes)
+                : busy
+                  ? t("settings:storageSettings.calculating")
+                  : "—"}
+            </span>
+            {report && (
+              <span className="rounded-full bg-contrast/[0.06] px-2 py-px text-[11px] font-medium tabular-nums text-subtle">
+                {t("settings:storageSettings.sessions", { count: report.sessions.length })}
+              </span>
+            )}
+          </div>
+          <Button
+            variant="ghost-muted"
+            size="icon-xs"
+            disabled={busy}
+            aria-label={t("settings:storageSettings.refreshSessionStorage")}
+            title={t("settings:storageSettings.refresh")}
+            onClick={() => setRevision((value) => value + 1)}
+          >
+            <RefreshCw size={14} />
+          </Button>
         </div>
-      )}
-      <div className="overflow-hidden rounded-xl border border-border">
-        <div className="flex items-center gap-2 border-b border-border-soft p-2">
+        {report && (
+          <div className="divide-y divide-border-soft overflow-hidden rounded-xl border border-border bg-surface">
+            {[
+              {
+                label: t("settings:storageSettings.sessionDirectory"),
+                path: report.paths.sessions,
+                icon: Folder,
+                target: { kind: "sessions" } as const,
+              },
+              {
+                label: t("settings:storageSettings.modelConfiguration"),
+                path: report.paths.modelConfiguration,
+                icon: SlidersHorizontal,
+                target: { kind: "configuration", id: "settings.json" } as const,
+              },
+              {
+                label: "Catalog",
+                path: report.paths.catalog,
+                icon: ListTree,
+                target: { kind: "configuration", id: "catalog.json" } as const,
+              },
+            ].map(({ label, path, icon: Icon, target }) => (
+              <button
+                key={label}
+                type="button"
+                title={`${path}\n${finder}`}
+                onClick={() => void reveal(target)}
+                className="group flex w-full cursor-pointer items-center gap-3 px-3 py-2 text-left text-xs outline-none transition-colors hover:bg-surface-soft focus-visible:bg-surface-subtle"
+              >
+                <span className="grid size-6 shrink-0 place-items-center rounded-md border border-border/60 bg-surface-subtle text-muted">
+                  <Icon size={13} aria-hidden="true" />
+                </span>
+                <span className="min-w-20 shrink-0 font-medium text-heading">{label}</span>
+                <span className="min-w-0 flex-1 truncate font-mono text-[11px] text-subtle">
+                  {path}
+                </span>
+                <ArrowUpRight
+                  size={13}
+                  className="shrink-0 text-subtle opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100"
+                  aria-hidden="true"
+                />
+              </button>
+            ))}
+          </div>
+        )}
+      </section>
+      <div className="overflow-hidden rounded-xl border border-border bg-surface">
+        <div className="flex items-center gap-2 border-b border-border-soft bg-surface-subtle/40 px-2.5 py-2">
           <div className="min-w-0 flex-1">
             <SearchInput
               placeholder={t("settings:storageSettings.searchSessionsOrProjects")}
@@ -191,33 +202,42 @@ export function StorageSettings({ active }: { active: boolean }) {
                 setVisibleCount((count) => Math.min(count + batchSize, sessions.length));
             }}
           >
-            <ScrollAreaContent>
-              {sessions.slice(0, visibleCount).map((session) => (
-                <button
-                  key={session.path}
-                  type="button"
-                  disabled={session.bytes === null}
-                  title={finder}
-                  aria-label={t("settings:storageSettings.revealSession", {
-                    action: finder,
-                    title: session.title || t("settings:storageSettings.unnamedSession"),
-                  })}
-                  onClick={() => void reveal({ kind: "session", id: session.id })}
-                  className="flex w-full cursor-pointer items-center gap-4 border-b border-border-soft px-3 py-2.5 text-left outline-none last:border-0 hover:bg-surface-soft focus-visible:bg-surface-subtle disabled:cursor-default"
-                >
-                  <span className="min-w-0 flex-1">
-                    <span className="block truncate text-[13px] text-heading">
-                      {session.title || t("settings:storageSettings.unnamedSession")}
+            <ScrollAreaContent gutter="overlay">
+              <div className="divide-y divide-border-soft">
+                {sessions.slice(0, visibleCount).map((session) => (
+                  <button
+                    key={session.path}
+                    type="button"
+                    disabled={session.bytes === null}
+                    title={finder}
+                    aria-label={t("settings:storageSettings.revealSession", {
+                      action: finder,
+                      title: session.title || t("settings:storageSettings.unnamedSession"),
+                    })}
+                    onClick={() => void reveal({ kind: "session", id: session.id })}
+                    className="group flex w-full cursor-pointer items-center gap-4 px-3.5 py-2.5 text-left outline-none transition-colors hover:bg-surface-soft focus-visible:bg-surface-subtle disabled:cursor-default"
+                  >
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate text-[13px] font-medium text-heading">
+                        {session.title || t("settings:storageSettings.unnamedSession")}
+                      </span>
+                      <span className="mt-0.5 block truncate text-xs text-subtle">
+                        {session.project ?? t("settings:storageSettings.noProject")}
+                      </span>
                     </span>
-                    <span className="mt-0.5 block truncate text-xs text-subtle">
-                      {session.project ?? t("settings:storageSettings.noProject")}
+                    <span className="flex shrink-0 items-center gap-1.5">
+                      <span className="rounded-md bg-contrast/[0.04] px-1.5 py-0.5 text-[11px] font-medium tabular-nums text-subtle">
+                        {bytes(session.bytes)}
+                      </span>
+                      <ArrowUpRight
+                        size={12}
+                        className="text-subtle opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100"
+                        aria-hidden="true"
+                      />
                     </span>
-                  </span>
-                  <span className="shrink-0 text-xs tabular-nums text-subtle">
-                    {bytes(session.bytes)}
-                  </span>
-                </button>
-              ))}
+                  </button>
+                ))}
+              </div>
               {!sessions.length && (
                 <p className="py-8 text-center text-xs text-subtle">
                   {busy && !report
