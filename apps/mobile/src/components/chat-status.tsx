@@ -92,9 +92,11 @@ export function ConnectionBanner({
   const { m } = useI18n();
   return (
     <View role="alert" style={styles.banner}>
-      <AlertTriangle size={16} color={toneColors.warning} />
+      <View style={styles.warnBadge}>
+        <AlertTriangle size={13} strokeWidth={2} color={toneColors.warning} />
+      </View>
       <View style={styles.bannerText}>
-        <Text style={styles.bannerTitle}>
+        <Text numberOfLines={1} style={styles.bannerTitle}>
           {reconnecting ? m.status.reconnectingBot : m.status.botUnavailable}
         </Text>
         <Text numberOfLines={1} style={styles.bannerDetail}>
@@ -122,7 +124,7 @@ export function ConnectionBanner({
         onPress={onSettings}
         style={({ pressed }) => [styles.bannerGhost, pressed && styles.pressed]}
       >
-        <SlidersHorizontal size={16} color={colors.muted} />
+        <SlidersHorizontal size={13} strokeWidth={1.9} color={colors.secondary} />
       </Pressable>
     </View>
   );
@@ -132,7 +134,9 @@ export function ConnectionBanner({
 export function ErrorStrip({ message }: { message: string }) {
   return (
     <View role="alert" style={styles.error}>
-      <AlertTriangle size={16} color={colors.danger} />
+      <View style={styles.errorBadge}>
+        <AlertTriangle size={13} strokeWidth={2} color={colors.danger} />
+      </View>
       <Text numberOfLines={2} style={styles.errorText}>
         {message}
       </Text>
@@ -159,9 +163,11 @@ export function PendingNotice({
   const { m } = useI18n();
   return (
     <View style={styles.pending}>
-      <CloudOff size={16} color={colors.muted} />
+      <View style={styles.neutralBadge}>
+        <CloudOff size={13} strokeWidth={1.9} color={colors.secondary} />
+      </View>
       <View style={styles.pendingText}>
-        <Text style={styles.pendingTitle}>
+        <Text numberOfLines={1} style={styles.pendingTitle}>
           {sending ? m.status.submittingPending : m.status.unconfirmedPending}
         </Text>
         <Text numberOfLines={1} style={styles.pendingDetail}>
@@ -181,7 +187,7 @@ export function PendingNotice({
             (!connected || busy) && styles.disabled,
           ]}
         >
-          <RefreshCw size={14} color={colors.text} />
+          <RefreshCw size={12} strokeWidth={2} color={colors.ink} />
           <Text style={styles.pendingActionText}>{m.common.retry}</Text>
         </Pressable>
       )}
@@ -217,86 +223,119 @@ const styles = StyleSheet.create({
   task: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 6,
+    gap: 7,
     marginTop: 2,
-    marginBottom: 10,
+    marginBottom: 8,
   },
   taskDot: { width: 6, height: 6, borderRadius: 3 },
-  taskText: { flex: 1, fontSize: 14, lineHeight: 17, color: mutedOnCanvas },
-  banner: {
-    marginHorizontal: 16,
-    marginBottom: 10,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-    borderRadius: 12,
+  taskText: { flex: 1, fontSize: 12.5, lineHeight: 17, color: colors.secondary },
+  warnBadge: {
+    width: 26,
+    height: 26,
+    borderRadius: 8,
     backgroundColor: colors.warningSoft,
-    borderWidth: 1,
-    borderColor: colors.border,
-    flexDirection: "row",
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.warningBorder,
     alignItems: "center",
-    gap: 10,
+    justifyContent: "center",
   },
-  bannerText: { flex: 1, minWidth: 0 },
-  bannerTitle: { fontSize: 14, fontWeight: "600", color: colors.text },
-  bannerDetail: { marginTop: 1, fontSize: 13, color: colors.muted },
-  bannerAction: {
-    height: 36,
-    paddingHorizontal: 14,
-    borderRadius: 10,
-    backgroundColor: colors.surface,
-    borderWidth: 1,
+  errorBadge: {
+    width: 24,
+    height: 24,
+    borderRadius: 7,
+    backgroundColor: colors.dangerSoft,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.dangerBorder,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  neutralBadge: {
+    width: 26,
+    height: 26,
+    borderRadius: 8,
+    backgroundColor: colors.surfaceGrouped,
+    borderWidth: StyleSheet.hairlineWidth,
     borderColor: colors.border,
     alignItems: "center",
     justifyContent: "center",
   },
-  bannerActionText: { fontSize: 13, fontWeight: "600", color: colors.text },
+  banner: {
+    marginHorizontal: 14,
+    marginBottom: 8,
+    paddingHorizontal: 11,
+    paddingVertical: 9,
+    borderRadius: 13,
+    backgroundColor: colors.warningSoft,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.warningBorder,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 9,
+  },
+  bannerText: { flex: 1, minWidth: 0 },
+  bannerTitle: { fontSize: 13, fontWeight: "600", color: colors.ink },
+  bannerDetail: { marginTop: 1, fontSize: 11.5, color: colors.secondary },
+  bannerAction: {
+    height: 28,
+    paddingHorizontal: 11,
+    borderRadius: 999,
+    backgroundColor: colors.ink,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  bannerActionText: { fontSize: 12, fontWeight: "600", color: colors.surface },
   bannerGhost: {
-    width: 36,
-    height: 36,
-    borderRadius: 10,
+    width: 28,
+    height: 28,
+    borderRadius: 14,
+    backgroundColor: colors.surfaceGrouped,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.border,
     alignItems: "center",
     justifyContent: "center",
   },
   error: {
-    marginHorizontal: 16,
-    marginBottom: 10,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-    borderRadius: 12,
+    marginHorizontal: 14,
+    marginBottom: 8,
+    paddingHorizontal: 11,
+    paddingVertical: 9,
+    borderRadius: 13,
     backgroundColor: colors.dangerSoft,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.dangerBorder,
     flexDirection: "row",
     alignItems: "center",
-    gap: 10,
+    gap: 9,
   },
-  errorText: { flex: 1, fontSize: 14, lineHeight: 17, color: errorTextColor },
+  errorText: { flex: 1, fontSize: 12.5, lineHeight: 17.5, color: errorTextColor },
   pending: {
-    marginHorizontal: 16,
-    marginBottom: 10,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-    borderRadius: 12,
-    backgroundColor: colors.surface,
-    borderWidth: 1,
+    marginHorizontal: 14,
+    marginBottom: 8,
+    paddingHorizontal: 11,
+    paddingVertical: 9,
+    borderRadius: 13,
+    backgroundColor: colors.surfaceElevated,
+    borderWidth: StyleSheet.hairlineWidth,
     borderColor: colors.border,
     flexDirection: "row",
     alignItems: "center",
-    gap: 10,
+    gap: 9,
   },
   pendingText: { flex: 1, minWidth: 0 },
-  pendingTitle: { fontSize: 14, fontWeight: "600", color: colors.text },
-  pendingDetail: { marginTop: 1, fontSize: 13, color: colors.muted },
+  pendingTitle: { fontSize: 13, fontWeight: "600", color: colors.ink },
+  pendingDetail: { marginTop: 1, fontSize: 11.5, color: colors.muted },
   pendingAction: {
-    height: 36,
+    height: 28,
     flexDirection: "row",
     alignItems: "center",
-    gap: 4,
-    paddingHorizontal: 12,
-    borderRadius: 10,
-    backgroundColor: colors.soft,
-    borderWidth: 1,
+    gap: 5,
+    paddingHorizontal: 10,
+    borderRadius: 999,
+    backgroundColor: colors.surfaceGrouped,
+    borderWidth: StyleSheet.hairlineWidth,
     borderColor: colors.border,
   },
-  pendingActionText: { fontSize: 13, fontWeight: "500", color: colors.text },
+  pendingActionText: { fontSize: 12, fontWeight: "600", color: colors.ink },
   pressed: { opacity: 0.75 },
   disabled: { opacity: 0.45 },
 });

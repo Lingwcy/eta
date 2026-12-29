@@ -67,45 +67,52 @@ export function UpdateBanner({
 
   return (
     <View style={styles.banner}>
-      <View style={styles.left}>
-        <View style={styles.iconWrap}>
-          <ArrowDownToLine size={14} strokeWidth={2} color={colors.ink} />
-        </View>
-        <Text numberOfLines={1} style={styles.title}>
-          {title}
-        </Text>
-      </View>
-
-      <View style={styles.actions}>
-        <SpringPressable
-          scaleTo={0.95}
-          accessibilityRole="button"
-          accessibilityLabel={actionLabel}
-          onPress={onAction}
-          style={[styles.actionBtn, state.status === "downloading" && styles.actionBtnSecondary]}
-        >
-          <Text
-            style={[
-              styles.actionText,
-              state.status === "downloading" && styles.actionTextSecondary,
-            ]}
-          >
-            {actionLabel}
+      <View style={styles.row}>
+        <View style={styles.left}>
+          <View style={styles.iconWrap}>
+            <ArrowDownToLine size={13} strokeWidth={2} color={colors.ink} />
+          </View>
+          <Text numberOfLines={1} style={styles.title}>
+            {title}
           </Text>
-        </SpringPressable>
+        </View>
 
-        {canDismiss && (
-          <Pressable
+        <View style={styles.actions}>
+          <SpringPressable
+            scaleTo={0.95}
             accessibilityRole="button"
-            accessibilityLabel={m.updates.dismissBannerLabel}
-            hitSlop={8}
-            onPress={() => updater.dismissBanner()}
-            style={({ pressed }) => [styles.dismissBtn, pressed && styles.dismissPressed]}
+            accessibilityLabel={actionLabel}
+            onPress={onAction}
+            style={[styles.actionBtn, state.status === "downloading" && styles.actionBtnSecondary]}
           >
-            <X size={14} strokeWidth={2} color={colors.muted} />
-          </Pressable>
-        )}
+            <Text
+              style={[
+                styles.actionText,
+                state.status === "downloading" && styles.actionTextSecondary,
+              ]}
+            >
+              {actionLabel}
+            </Text>
+          </SpringPressable>
+
+          {canDismiss && (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={m.updates.dismissBannerLabel}
+              hitSlop={8}
+              onPress={() => updater.dismissBanner()}
+              style={({ pressed }) => [styles.dismissBtn, pressed && styles.dismissPressed]}
+            >
+              <X size={13} strokeWidth={2} color={colors.muted} />
+            </Pressable>
+          )}
+        </View>
       </View>
+      {state.status === "downloading" && (
+        <View style={styles.progressTrack}>
+          <View style={[styles.progressFill, { width: `${Math.max(4, state.percent)}%` }]} />
+        </View>
+      )}
     </View>
   );
 }
@@ -115,12 +122,15 @@ const styles = StyleSheet.create({
     marginHorizontal: 14,
     marginTop: 6,
     marginBottom: 4,
+    borderRadius: radii.md,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.border,
+    backgroundColor: colors.surfaceElevated,
+    overflow: "hidden",
+  },
+  row: {
     paddingHorizontal: 10,
     paddingVertical: 8,
-    borderRadius: radii.md,
-    borderWidth: 1,
-    borderColor: colors.border,
-    backgroundColor: colors.soft,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
@@ -128,6 +138,7 @@ const styles = StyleSheet.create({
   },
   left: {
     flex: 1,
+    minWidth: 0,
     flexDirection: "row",
     alignItems: "center",
     gap: 8,
@@ -136,8 +147,8 @@ const styles = StyleSheet.create({
     width: 24,
     height: 24,
     borderRadius: 12,
-    backgroundColor: colors.surface,
-    borderWidth: 1,
+    backgroundColor: colors.surfaceGrouped,
+    borderWidth: StyleSheet.hairlineWidth,
     borderColor: colors.border,
     alignItems: "center",
     justifyContent: "center",
@@ -154,7 +165,7 @@ const styles = StyleSheet.create({
     gap: 6,
   },
   actionBtn: {
-    minHeight: 28,
+    minHeight: 26,
     paddingHorizontal: 10,
     borderRadius: radii.full,
     backgroundColor: colors.ink,
@@ -162,8 +173,8 @@ const styles = StyleSheet.create({
     justifyContent: "center",
   },
   actionBtnSecondary: {
-    backgroundColor: colors.surface,
-    borderWidth: 1,
+    backgroundColor: colors.surfaceGrouped,
+    borderWidth: StyleSheet.hairlineWidth,
     borderColor: colors.border,
   },
   actionText: {
@@ -177,10 +188,19 @@ const styles = StyleSheet.create({
   dismissBtn: {
     width: 24,
     height: 24,
+    borderRadius: 12,
     alignItems: "center",
     justifyContent: "center",
   },
   dismissPressed: {
     opacity: 0.6,
+  },
+  progressTrack: {
+    height: 2,
+    backgroundColor: colors.soft,
+  },
+  progressFill: {
+    height: "100%",
+    backgroundColor: colors.ink,
   },
 });

@@ -1,7 +1,7 @@
 import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { existsSync, readdirSync, readFileSync, realpathSync } from "node:fs";
-import { chmod, copyFile, mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
+import { chmod, copyFile, mkdir, mkdtemp, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -123,7 +123,20 @@ interface LoadedPlugin {
 interface ActiveTask {
   readonly token: symbol;
   readonly controller: AbortController;
+  readonly done: Promise<void>;
   progress: DesktopPluginTaskProgress;
+}
+
+const MAX_PLUGIN_MARKDOWN_BYTES = 1024 * 1024;
+const MAX_PLUGIN_SKILL_BYTES = 256 * 1024;
+const MAX_PIXI_ARCHIVE_BYTES = 150 * 1024 * 1024;
+
+function isRegularFileSync(filePath: string): boolean {
+  try {
+    return statSync(filePath).isFile();
+  } catch {
+    return false;
+  }
 }
 
 function pixiExecutableName(): string {
@@ -198,26 +211,38 @@ function resolveContainedPath(
   return candidate;
 }
 
-function readOptionalMarkdown(filePath: string, maxChars = 32_768): string | undefined {
-  if (!existsSync(filePath)) return undefined;
+function readOptionalMarkdown(
+  pluginDir: string,
+  relativePath: string,
+  maxChars = 32_768,
+): string | undefined {
+  const safePath = resolveContainedPath(pluginDir, relativePath);
+  if (!safePath) return undefined;
   try {
-    const text = readFileSync(filePath, "utf8").trim();
+    const info = statSync(safePath);
+    if (!info.isFile() || info.size > MAX_PLUGIN_MARKDOWN_BYTES) return undefined;
+    const text = readFileSync(safePath, "utf8").trim();
     return text ? text.slice(0, maxChars) : undefined;
   } catch {
     return undefined;
   }
 }
 
-function collectSkillMarkdown(skillDirs: readonly string[]): { count: number; body: string } {
+function collectSkillMarkdown(
+  pluginDir: string,
+  skillDirs: readonly string[],
+): { count: number; body: string } {
   const sections: string[] = [];
   for (const dir of skillDirs) {
     if (!existsSync(dir)) continue;
     try {
       for (const entry of readdirSync(dir, { withFileTypes: true })) {
         if (!entry.isDirectory()) continue;
-        const skillFile = join(dir, entry.name, "SKILL.md");
-        if (!existsSync(skillFile)) continue;
-        const raw = readFileSync(skillFile, "utf8").trim();
+        const safeSkillFile = resolveContainedPath(pluginDir, join(dir, entry.name, "SKILL.md"));
+        if (!safeSkillFile) continue;
+        const info = statSync(safeSkillFile);
+        if (!info.isFile() || info.size > MAX_PLUGIN_SKILL_BYTES) continue;
+        const raw = readFileSync(safeSkillFile, "utf8").trim();
         if (raw) sections.push(raw);
       }
     } catch {
@@ -313,7 +338,11 @@ function runSpawnedCommand(
       else resolvePromise(output);
     };
     const onAbort = () => {
-      child.kill("SIGTERM");
+      try {
+        child.kill("SIGTERM");
+      } catch {
+        // Ignore if already exited.
+      }
       finish(new Error("Operation cancelled"));
     };
     options.signal?.addEventListener("abort", onAbort, { once: true });
@@ -412,7 +441,7 @@ export class DesktopPluginManager {
       "/usr/local/bin/pixi",
     ].filter((value): value is string => Boolean(value));
     for (const candidate of candidates) {
-      if (existsSync(candidate)) return candidate;
+      if (isRegularFileSync(candidate)) return candidate;
     }
     return undefined;
   }
@@ -424,19 +453,48 @@ export class DesktopPluginManager {
     const archiveName = pixiReleaseArchiveName();
     const url = `https://github.com/prefix-dev/pixi/releases/latest/download/${archiveName}`;
     await mkdir(this.managedBinDir, { recursive: true });
-    const archivePath = join(this.managedBinDir, archiveName);
-
-    const resp = await fetch(url, { signal, redirect: "follow" });
-    if (!resp.ok) {
-      throw new Error(`Failed to download Pixi (${resp.status} ${resp.statusText}) from ${url}`);
-    }
-    const bytes = new Uint8Array(await resp.arrayBuffer());
-    await writeFile(archivePath, bytes);
+    const stageDir = await mkdtemp(join(this.managedBinDir, ".pixi-dl-"));
+    const archivePath = join(stageDir, archiveName);
 
     try {
+      const resp = await fetch(url, { signal, redirect: "follow" });
+      if (!resp.ok) {
+        void resp.body?.cancel().catch(() => {});
+        throw new Error(`Failed to download Pixi (${resp.status} ${resp.statusText}) from ${url}`);
+      }
+      if (resp.url && !resp.url.startsWith("https://")) {
+        void resp.body?.cancel().catch(() => {});
+        throw new Error(`Refused insecure Pixi download redirect: ${resp.url}`);
+      }
+      const declaredLength = Number(resp.headers.get("content-length") ?? "0");
+      if (Number.isFinite(declaredLength) && declaredLength > MAX_PIXI_ARCHIVE_BYTES) {
+        void resp.body?.cancel().catch(() => {});
+        throw new Error("Pixi release archive exceeds maximum allowed size.");
+      }
+      const chunks: Uint8Array[] = [];
+      let totalBytes = 0;
+      if (resp.body) {
+        const reader = resp.body.getReader();
+        try {
+          for (;;) {
+            const part = await reader.read();
+            if (part.done) break;
+            totalBytes += part.value.byteLength;
+            if (totalBytes > MAX_PIXI_ARCHIVE_BYTES) {
+              throw new Error("Pixi release archive exceeds maximum allowed size.");
+            }
+            chunks.push(part.value);
+          }
+        } finally {
+          void reader.cancel().catch(() => {});
+          reader.releaseLock();
+        }
+      }
+      await writeFile(archivePath, Buffer.concat(chunks, totalBytes));
+
       if (archiveName.endsWith(".tar.gz")) {
-        await runSpawnedCommand("tar", ["-xzf", archivePath, "-C", this.managedBinDir], {
-          cwd: this.managedBinDir,
+        await runSpawnedCommand("tar", ["-xzf", archivePath, "-C", stageDir], {
+          cwd: stageDir,
           signal,
         });
       } else {
@@ -448,28 +506,34 @@ export class DesktopPluginManager {
             "Expand-Archive -Force -LiteralPath $env:ETA_PIXI_ARCHIVE -DestinationPath $env:ETA_PIXI_DEST",
           ],
           {
-            cwd: this.managedBinDir,
+            cwd: stageDir,
             env: {
               ...process.env,
               ETA_PIXI_ARCHIVE: archivePath,
-              ETA_PIXI_DEST: this.managedBinDir,
+              ETA_PIXI_DEST: stageDir,
             },
             signal,
           },
         );
       }
-    } finally {
-      await rm(archivePath, { force: true }).catch(() => {});
-    }
 
-    const installedBin = join(this.managedBinDir, pixiExecutableName());
-    if (!existsSync(installedBin)) {
-      throw new Error(`Pixi archive extracted but binary was not found at ${installedBin}`);
+      const extractedBin = resolveContainedPath(stageDir, pixiExecutableName());
+      if (!extractedBin || !isRegularFileSync(extractedBin)) {
+        throw new Error(`Pixi archive extracted but binary was not found in ${stageDir}`);
+      }
+      if (process.platform !== "win32") {
+        await chmod(extractedBin, 0o755);
+      }
+      const installedBin = join(this.managedBinDir, pixiExecutableName());
+      try {
+        await rename(extractedBin, installedBin);
+      } catch (error) {
+        if (!isRegularFileSync(installedBin)) throw error;
+      }
+      return installedBin;
+    } finally {
+      await rm(stageDir, { recursive: true, force: true }).catch(() => {});
     }
-    if (process.platform !== "win32") {
-      await chmod(installedBin, 0o755);
-    }
-    return installedBin;
   }
 
   /** Resolves where this plugin's Pixi runtime lives (existing dev env or writable userData dir). */
@@ -639,8 +703,8 @@ export class DesktopPluginManager {
           descriptionZh: meta?.descriptionZh,
           category: meta?.category,
           tags: rawTags,
-          readme: readOptionalMarkdown(join(pluginDir, "README.md")),
-          readmeZh: readOptionalMarkdown(join(pluginDir, "README.zh-CN.md")),
+          readme: readOptionalMarkdown(pluginDir, "README.md"),
+          readmeZh: readOptionalMarkdown(pluginDir, "README.zh-CN.md"),
           declaredTools,
           deferred: meta?.deferred === true,
           rootDir: pluginDir,
@@ -778,7 +842,7 @@ export class DesktopPluginManager {
         });
       });
 
-      const skills = collectSkillMarkdown(plugin.skillDirs);
+      const skills = collectSkillMarkdown(plugin.rootDir, plugin.skillDirs);
       const extSections = skills.body
         ? [
             section(
@@ -821,7 +885,7 @@ export class DesktopPluginManager {
     const enabled = this.enabledIds.has(plugin.id);
     const loaded = this.loaded.get(plugin.id);
     const error = this.errors.get(plugin.id);
-    const skills = collectSkillMarkdown(plugin.skillDirs);
+    const skills = collectSkillMarkdown(plugin.rootDir, plugin.skillDirs);
     const runtimeLoc = plugin.runtime ? this.resolveRuntimeLocation(plugin) : undefined;
     const runtime: DesktopPluginRuntimeInfo | undefined = plugin.runtime
       ? {
@@ -932,9 +996,11 @@ export class DesktopPluginManager {
     const totalSteps = plugin.runtime.postInstallTask ? 3 : 2;
     const token = Symbol("plugin-install");
     const controller = new AbortController();
+    const done = Promise.withResolvers<void>();
     this.activeTasks.set(pluginId, {
       token,
       controller,
+      done: done.promise,
       progress: {
         kind: "install",
         phase: "downloading-pixi",
@@ -1039,6 +1105,7 @@ export class DesktopPluginManager {
         this.activeTasks.delete(pluginId);
         this.notify();
       }
+      done.resolve();
     }
   }
 
@@ -1058,14 +1125,17 @@ export class DesktopPluginManager {
     const plugin = this.discovered.get(pluginId);
     if (!plugin) throw new Error(`Unknown plugin: ${pluginId}`);
 
-    // Cancel any in-flight install before cleaning up
+    // Cancel any in-flight install and wait for it to stop before removing files.
+    const previousInstall = this.activeTasks.get(pluginId);
     this.cancelSetup(pluginId);
 
     const token = Symbol("plugin-uninstall");
     const controller = new AbortController();
+    const done = Promise.withResolvers<void>();
     this.activeTasks.set(pluginId, {
       token,
       controller,
+      done: done.promise,
       progress: {
         kind: "uninstall",
         phase: "uninstalling",
@@ -1076,6 +1146,9 @@ export class DesktopPluginManager {
     this.notify();
 
     try {
+      if (previousInstall?.progress.kind === "install") {
+        await previousInstall.done;
+      }
       // 1) Disable immediately so open threads unload tools & skill prompt sections
       this.enabledIds.delete(pluginId);
       await this.disposeLoadedPlugin(pluginId);
@@ -1116,6 +1189,7 @@ export class DesktopPluginManager {
       if (this.activeTasks.get(pluginId)?.token === token) {
         this.activeTasks.delete(pluginId);
       }
+      done.resolve();
       this.notify();
     }
   }
