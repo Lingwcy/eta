@@ -222,9 +222,10 @@ class SshBinaryReader implements BinaryReader {
     const script =
       `if [ ! -e ${quoted} ]; then exit ${EXIT_NOT_FOUND}; fi; ` +
       `if [ -d ${quoted} ]; then exit ${EXIT_IS_DIRECTORY}; fi; ` +
+      `if [ ! -r ${quoted} ]; then exit ${EXIT_PERMISSION_DENIED}; fi; ` +
       `if command -v python3 >/dev/null 2>&1; then ` +
       `python3 -c 'import sys; f=open(sys.argv[1],"rb"); f.seek(int(sys.argv[2])); sys.stdout.buffer.write(f.read(int(sys.argv[3])))' ${quoted} ${offset} ${cappedLength}; ` +
-      `else tail -c +${offset + 1} -- ${quoted} | head -c ${cappedLength}; fi`;
+      `else exec 3>&1; rc=$( ( (tail -c +${offset + 1} -- ${quoted}; printf '%s' $? >&4) | head -c ${cappedLength} >&3 ) 4>&1 ); hrc=$?; if [ "$hrc" -ne 0 ]; then exit "$hrc"; fi; if [ "$rc" -ne 0 ] && [ "$rc" -ne 141 ]; then exit "$rc"; fi; fi`;
 
     const res = await this.env.runRemoteHelper(script, context);
     if (!res.ok) return err(res.error);

@@ -2,12 +2,15 @@ import { request as httpRequest } from "node:http";
 import { request as httpsRequest } from "node:https";
 import { ComputeError } from "./types.ts";
 
+export const MAX_HTTP_RESPONSE_BYTES = 16 * 1024 * 1024;
+
 export interface HttpJsonRequest {
   method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
   url: string;
   headers?: Readonly<Record<string, string>>;
   body?: unknown;
   timeoutMs?: number;
+  maxResponseBytes?: number;
   signal?: AbortSignal;
 }
 
@@ -33,6 +36,12 @@ export function normalizeApiBaseUrl(raw: string | undefined, fallback: string): 
       `Unsupported API base URL protocol (${parsed.protocol}); expected http: or https:.`,
     );
   }
+  if (parsed.username || parsed.password) {
+    throw new ComputeError("InvalidInput", "API base URL must not contain embedded credentials.");
+  }
+  if (parsed.search || parsed.hash) {
+    throw new ComputeError("InvalidInput", "API base URL must not contain query or fragment.");
+  }
   return candidate;
 }
 
@@ -47,6 +56,15 @@ export const nodeHttpTransport: HttpTransport = (req) =>
       url = new URL(req.url);
     } catch {
       reject(new ComputeError("InvalidInput", `Invalid request URL: ${req.url}`));
+      return;
+    }
+    if (url.protocol !== "https:" && url.protocol !== "http:") {
+      reject(
+        new ComputeError(
+          "InvalidInput",
+          `Unsupported request URL protocol (${url.protocol}); expected http: or https:.`,
+        ),
+      );
       return;
     }
 
@@ -65,6 +83,12 @@ export const nodeHttpTransport: HttpTransport = (req) =>
 
     const transport = url.protocol === "https:" ? httpsRequest : httpRequest;
     const timeoutMs = req.timeoutMs ?? 20_000;
+    const maxBytes =
+      req.maxResponseBytes !== undefined &&
+      Number.isSafeInteger(req.maxResponseBytes) &&
+      req.maxResponseBytes > 0
+        ? req.maxResponseBytes
+        : MAX_HTTP_RESPONSE_BYTES;
     let settled = false;
 
     const finish = (fn: () => void) => {
@@ -82,10 +106,41 @@ export const nodeHttpTransport: HttpTransport = (req) =>
         headers,
       },
       (res) => {
+        const declared = Number.parseInt(String(res.headers["content-length"] ?? ""), 10);
+        if (Number.isSafeInteger(declared) && declared > maxBytes) {
+          res.destroy();
+          clientReq.destroy();
+          finish(() =>
+            reject(
+              new ComputeError(
+                "CommandFailed",
+                `HTTP response exceeded maximum allowed size (${maxBytes} bytes).`,
+              ),
+            ),
+          );
+          return;
+        }
         const chunks: Buffer[] = [];
-        res.on("data", (chunk: Buffer) => chunks.push(chunk));
+        let totalBytes = 0;
+        res.on("data", (chunk: Buffer) => {
+          totalBytes += chunk.length;
+          if (totalBytes > maxBytes) {
+            res.destroy();
+            clientReq.destroy();
+            finish(() =>
+              reject(
+                new ComputeError(
+                  "CommandFailed",
+                  `HTTP response exceeded maximum allowed size (${maxBytes} bytes).`,
+                ),
+              ),
+            );
+            return;
+          }
+          chunks.push(chunk);
+        });
         res.on("end", () => {
-          const text = Buffer.concat(chunks).toString("utf8");
+          const text = Buffer.concat(chunks, totalBytes).toString("utf8");
           finish(() => resolve({ status: res.statusCode ?? 0, text }));
         });
         res.on("error", (error) => {
@@ -193,12 +248,29 @@ export function buildDirectSshTunnelArgs(options: {
   remotePort: number;
 }): string[] {
   const host = options.host.trim();
-  const username = (options.username?.trim() || "root").replace(/[^\w.-]/g, "");
-  if (!host || !/^[A-Za-z0-9.:_-]+$/.test(host)) {
+  const rawUsername = options.username?.trim();
+  const username = rawUsername === undefined || rawUsername === "" ? "root" : rawUsername;
+  if (!host || host.startsWith("-") || !/^[A-Za-z0-9.:_-]+$/.test(host)) {
     throw new ComputeError("TunnelFailed", `Invalid SSH host: ${JSON.stringify(options.host)}`);
+  }
+  if (!/^[A-Za-z0-9._][A-Za-z0-9._-]*$/.test(username)) {
+    throw new ComputeError(
+      "TunnelFailed",
+      `Invalid SSH username: ${JSON.stringify(options.username)}`,
+    );
   }
   if (!Number.isInteger(options.port) || options.port < 1 || options.port > 65535) {
     throw new ComputeError("TunnelFailed", `Invalid SSH port: ${options.port}`);
+  }
+  if (!Number.isInteger(options.localPort) || options.localPort < 1 || options.localPort > 65535) {
+    throw new ComputeError("TunnelFailed", `Invalid SSH localPort: ${options.localPort}`);
+  }
+  if (
+    !Number.isInteger(options.remotePort) ||
+    options.remotePort < 1 ||
+    options.remotePort > 65535
+  ) {
+    throw new ComputeError("TunnelFailed", `Invalid SSH remotePort: ${options.remotePort}`);
   }
   return [
     "-N",
@@ -219,6 +291,7 @@ export function buildDirectSshTunnelArgs(options: {
     "UserKnownHostsFile=/dev/null",
     "-L",
     `127.0.0.1:${options.localPort}:127.0.0.1:${options.remotePort}`,
+    "--",
     `${username}@${host}`,
   ];
 }
