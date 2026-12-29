@@ -153,6 +153,12 @@ export const WithdrawnInputSchema = z.object({
   prompt: z.string().optional(),
   images: z.array(ImageAttachmentSchema).optional(),
 });
+export const TranscriptEntrySchema = z.object({
+  id: z.string(),
+  requestId: z.string().optional(),
+  message: MessageSchema,
+  toolStatus: z.string().optional(),
+});
 export const SnapshotSchema = z.object({
   inputQueueSupported: z.boolean().optional(),
   queuedInputs: z.array(QueuedInputSchema).optional(),
@@ -161,14 +167,7 @@ export const SnapshotSchema = z.object({
     model: z.object({ provider: z.string(), modelId: z.string() }),
     thinkingLevel: ThinkingLevelSchema,
   }),
-  transcript: z.array(
-    z.object({
-      id: z.string(),
-      requestId: z.string().optional(),
-      message: MessageSchema,
-      toolStatus: z.string().optional(),
-    }),
-  ),
+  transcript: z.array(TranscriptEntrySchema),
   operation: z
     .object({
       id: z.string(),
@@ -220,6 +219,11 @@ export type BotSnapshot = z.infer<typeof SnapshotSchema>;
 export const SnapshotResponseSchema = z.object({
   snapshot: SnapshotSchema,
   contextTokens: z.number(),
+});
+export const SnapshotDeltaPayloadSchema = z.object({
+  contextTokens: z.number(),
+  snapshot: SnapshotSchema.omit({ transcript: true }),
+  insert: z.array(TranscriptEntrySchema),
 });
 export type SnapshotResponse = z.infer<typeof SnapshotResponseSchema>;
 export const OpenThreadSchema = SnapshotResponseSchema.extend({

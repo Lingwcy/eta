@@ -64,11 +64,17 @@ vi.mock("react-native", async () => {
       ),
   };
 });
+const markdownRenderCounts = vi.hoisted(() => new Map<string, number>());
+
 vi.mock("react-native-markdown-display", async () => {
   const React = await import("react");
   return {
-    default: ({ children }: { children: React.ReactNode }) =>
-      React.createElement("p", {}, children),
+    default: ({ children }: { children: React.ReactNode }) => {
+      if (typeof children === "string") {
+        markdownRenderCounts.set(children, (markdownRenderCounts.get(children) ?? 0) + 1);
+      }
+      return React.createElement("p", {}, children);
+    },
   };
 });
 vi.mock("lucide-react-native", () => ({
@@ -101,6 +107,7 @@ beforeEach(() => {
 afterEach(async () => {
   await act(async () => root.unmount());
   document.body.replaceChildren();
+  markdownRenderCounts.clear();
   vi.unstubAllGlobals();
 });
 
@@ -393,4 +400,80 @@ test("computer tool displays description and renders its screenshot by default w
 
   await press(button("read"));
   expect(document.querySelectorAll("img")).toHaveLength(2);
+});
+
+test("settled assistant MessageView skips Markdown re-renders across streaming ticks and same-snapshot re-renders", async () => {
+  const historicalReply: BotMessage = {
+    role: "assistant",
+    content: [
+      { type: "toolCall", id: "call-1", name: "read", arguments: { path: "index.ts" } },
+      { type: "text", text: "Settled historical answer" },
+    ],
+    stopReason: "stop",
+  };
+  const historicalResult: BotMessage = {
+    role: "toolResult",
+    toolCallId: "call-1",
+    toolName: "read",
+    content: [{ type: "text", text: "export const ok = true;" }],
+  };
+  const sharedTranscript: BotSnapshot["transcript"] = [
+    { id: "a1", message: historicalReply },
+    { id: "r1", message: historicalResult },
+  ];
+
+  const makeSnap = (streamText: string): BotSnapshot => ({
+    ...thread.snapshot,
+    transcript: sharedTranscript,
+    toolIntents: { "call-1": "Read index" },
+    operation: {
+      id: "run",
+      status: "running",
+      runningTools: [],
+      streamingMessage: {
+        role: "assistant",
+        content: [{ type: "text", text: streamText }],
+      },
+    },
+  });
+
+  const snap0 = makeSnap("Token 0");
+  const tools0 = buildToolIndex(snap0);
+  await act(async () =>
+    root.render(
+      createElement(MessageView, {
+        messages: [historicalReply],
+        snapshot: snap0,
+        tools: tools0,
+      }),
+    ),
+  );
+  expect(markdownRenderCounts.get("Settled historical answer")).toBe(1);
+
+  // Same snapshot & tools (e.g. composer typing re-render) must not re-render Markdown.
+  await act(async () =>
+    root.render(
+      createElement(MessageView, {
+        messages: [historicalReply],
+        snapshot: snap0,
+        tools: tools0,
+      }),
+    ),
+  );
+  expect(markdownRenderCounts.get("Settled historical answer")).toBe(1);
+
+  // 10 streaming ticks updating the active streamingMessage must not re-render historical Markdown.
+  for (let i = 1; i <= 10; i++) {
+    const nextSnap = makeSnap(`Token ${i}`);
+    await act(async () =>
+      root.render(
+        createElement(MessageView, {
+          messages: [historicalReply],
+          snapshot: nextSnap,
+          tools: buildToolIndex(nextSnap),
+        }),
+      ),
+    );
+  }
+  expect(markdownRenderCounts.get("Settled historical answer")).toBe(1);
 });
