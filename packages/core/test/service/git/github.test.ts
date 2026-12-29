@@ -9,6 +9,7 @@ import { afterEach, expect, test } from "vite-plus/test";
 import { createCore } from "../../../src/client.ts";
 import type { CoreClient } from "../../../src/client.ts";
 import type { GitHubResponse } from "../../../src/platform/github.ts";
+import { parseGitHubNextPage, parseGitHubRetryAt } from "../../../src/service/git/github.ts";
 
 const clients: CoreClient[] = [];
 const directories: string[] = [];
@@ -470,5 +471,37 @@ test("remote selection retries keep the same operation and conflicting reuse of 
   });
   await expect(f.core.selectGitHubRemote(f.project.id, null, "remote-once")).rejects.toMatchObject({
     code: "InvalidInput",
+  });
+});
+
+test("GitHub rate-limit parsing handles HTTP-date, invalid, and overflowing headers safely", () => {
+  const now = Date.UTC(2026, 9, 13, 12, 0, 0);
+  // HTTP-date Retry-After
+  const futureDate = new Date(now + 120_000).toUTCString();
+  expect(parseGitHubRetryAt({ "retry-after": futureDate }, now)).toBe(now + 120_000);
+  // Overflowing Retry-After is capped to 24h instead of poisoning rateLimits forever
+  expect(parseGitHubRetryAt({ "retry-after": "999999999999999" }, now)).toBe(
+    now + 24 * 60 * 60 * 1000,
+  );
+  // Garbage Retry-After falls back to x-ratelimit-reset or 60s, never NaN
+  expect(parseGitHubRetryAt({ "retry-after": "not-a-date" }, now)).toBe(now + 60_000);
+  expect(
+    parseGitHubRetryAt({ "retry-after": "not-a-date", "x-ratelimit-reset": "Infinity" }, now),
+  ).toBe(now + 60_000);
+  // Relative and malformed Link headers do not crash pagination
+  expect(parseGitHubNextPage('</repos/owner/repo/issues?page=2>; rel="next"', 1)).toBe(2);
+  expect(parseGitHubNextPage('<http://[invalid>; rel="next"', 1)).toBeUndefined();
+});
+
+test("malformed Link header preserves valid GitHub response items instead of failing as network error", async () => {
+  const f = await fixture();
+  f.handler(async () =>
+    response([row(7)], {
+      link: '<http://[invalid-url>; rel="next"',
+    }),
+  );
+  expect(await f.core.githubQuery(f.query)).toMatchObject({
+    status: "ready",
+    items: [{ number: 7 }],
   });
 });
