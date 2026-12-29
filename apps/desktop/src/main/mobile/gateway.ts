@@ -156,7 +156,7 @@ export async function startMobileGateway(options: Options) {
     // a reused LAN address outside the home network must not win against the tailnet.
     if (probe) {
       const key =
-        invitation?.id === id
+        invitation && invitation.id === id && invitation.expiresAt > Date.now()
           ? invitation.key
           : state.devices.find((device) => device.id === id)?.key;
       if (!key) return socket.close(4001);
@@ -218,7 +218,15 @@ export async function startMobileGateway(options: Options) {
           return;
         }
         const stream = path.endsWith("/events");
+        const result = await options.route({ signal, path, body, emit });
         if (stream) {
+          if (
+            signal.aborted ||
+            closed ||
+            servers.get(address) !== owner ||
+            socket.readyState !== WebSocket.OPEN
+          )
+            return;
           let alive = true;
           socket.on("pong", () => {
             alive = true;
@@ -229,22 +237,21 @@ export async function startMobileGateway(options: Options) {
             socket.ping();
             if (!socket.bufferedAmount) void emit("heartbeat", "").catch(() => {});
           }, 15000);
+          if (path === "/v1/library/events") {
+            const notify = () => {
+              void emit("changed", "").catch(() => {});
+            };
+            directories.add(notify);
+            signal.addEventListener("abort", () => directories.delete(notify), { once: true });
+          }
+          return;
         }
-        if (path === "/v1/library/events") {
-          const notify = () => {
-            void emit("changed", "").catch(() => {});
-          };
-          directories.add(notify);
-          signal.addEventListener("abort", () => directories.delete(notify), { once: true });
-        }
-        const result = await options.route({ signal, path, body, emit });
-        if (!stream)
-          await send({
-            result:
-              path === "/v1/library" && result && typeof result === "object"
-                ? { ...result, desktopAddresses: state.addresses }
-                : result,
-          });
+        await send({
+          result:
+            path === "/v1/library" && result && typeof result === "object" && state.addresses.length
+              ? { ...result, desktopAddresses: state.addresses }
+              : result,
+        });
       };
       const work = handle()
         .catch(async (error: unknown) => {

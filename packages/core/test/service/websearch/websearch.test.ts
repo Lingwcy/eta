@@ -589,4 +589,153 @@ describe("WebSearchEngine routing, failover, and caching", () => {
     expect(rOpenAi.model).toBe("gpt-5.4-mini");
     expect(seenRequests[3]?.model).toBe("gpt-5.4-mini");
   });
+
+  test("aborting the first coalesced caller does not cancel peer callers, and aborts upstream once all callers cancel", async () => {
+    let calls = 0;
+    let firstStarted!: () => void;
+    const onFirstStarted = new Promise<void>((resolve) => {
+      firstStarted = resolve;
+    });
+    let releaseFirst!: () => void;
+    const firstGate = new Promise<void>((resolve) => {
+      releaseFirst = resolve;
+    });
+    let secondStarted!: () => void;
+    const onSecondStarted = new Promise<void>((resolve) => {
+      secondStarted = resolve;
+    });
+    let upstreamAbortedCount = 0;
+    const engine = createWebSearchEngine({
+      readSettings: async () => ({ provider: "exa" }),
+      adapters: [
+        makeFakeAdapter("exa", {
+          authSource: "keyless",
+          onSearch: async (_input, ctx) => {
+            const callIndex = ++calls;
+            ctx.signal?.addEventListener(
+              "abort",
+              () => {
+                upstreamAbortedCount++;
+              },
+              { once: true },
+            );
+            if (callIndex === 1) {
+              firstStarted();
+              await firstGate;
+              if (ctx.signal?.aborted) {
+                throw new WebSearchProviderError({
+                  providerId: "exa",
+                  kind: "aborted",
+                  message: "Web search cancelled",
+                });
+              }
+              return [{ url: "https://eta.dev/peer", title: "Peer", domain: "eta.dev" }];
+            }
+            secondStarted();
+            return await new Promise((_resolve, reject) => {
+              ctx.signal?.addEventListener(
+                "abort",
+                () =>
+                  reject(
+                    new WebSearchProviderError({
+                      providerId: "exa",
+                      kind: "aborted",
+                      message: "Web search cancelled",
+                    }),
+                  ),
+                { once: true },
+              );
+            });
+          },
+        }),
+      ],
+    });
+
+    try {
+      const controllerA = new AbortController();
+      const controllerB = new AbortController();
+      const pA = engine.search({ query: "shared query" }, { signal: controllerA.signal });
+      await onFirstStarted;
+      const pB = engine.search({ query: "shared query" }, { signal: controllerB.signal });
+      // Allow pB's readSettings() microtask to join pA's in-flight entry before aborting pA.
+      await Promise.resolve();
+      await Promise.resolve();
+      controllerA.abort();
+      await expect(pA).rejects.toMatchObject({ kind: "aborted" });
+      expect(upstreamAbortedCount).toBe(0);
+
+      releaseFirst();
+      const resultB = await pB;
+      expect(resultB.results[0]?.url).toBe("https://eta.dev/peer");
+      expect(calls).toBe(1);
+
+      // When every coalesced caller aborts, the shared upstream request must also be cancelled.
+      const controllerC = new AbortController();
+      const controllerD = new AbortController();
+      const pC = engine.search({ query: "cancel all" }, { signal: controllerC.signal });
+      await onSecondStarted;
+      const pD = engine.search({ query: "cancel all" }, { signal: controllerD.signal });
+      await Promise.resolve();
+      await Promise.resolve();
+      controllerC.abort();
+      await expect(pC).rejects.toMatchObject({ kind: "aborted" });
+      expect(upstreamAbortedCount).toBe(0);
+      controllerD.abort();
+      await expect(pD).rejects.toMatchObject({ kind: "aborted" });
+      expect(upstreamAbortedCount).toBe(1);
+    } finally {
+      releaseFirst();
+    }
+  });
+
+  test("invalidateCache isolates in-flight searches so stale completions neither coalesce nor repopulate cache", async () => {
+    let calls = 0;
+    let staleStarted!: () => void;
+    const onStaleStarted = new Promise<void>((resolve) => {
+      staleStarted = resolve;
+    });
+    let releaseStale!: () => void;
+    const staleGate = new Promise<void>((resolve) => {
+      releaseStale = resolve;
+    });
+    const engine = createWebSearchEngine({
+      readSettings: async () => ({ provider: "exa" }),
+      adapters: [
+        makeFakeAdapter("exa", {
+          authSource: "keyless",
+          onSearch: async () => {
+            const attempt = ++calls;
+            if (attempt === 1) {
+              staleStarted();
+              await staleGate;
+              return [
+                { url: "https://stale.example/old", title: "Stale", domain: "stale.example" },
+              ];
+            }
+            return [{ url: "https://fresh.example/new", title: "Fresh", domain: "fresh.example" }];
+          },
+        }),
+      ],
+    });
+
+    try {
+      const stalePromise = engine.search({ query: "invalidation race" });
+      await onStaleStarted;
+      // Settings or credentials changed while the first search is still in flight.
+      engine.invalidateCache();
+
+      const fresh = await engine.search({ query: "invalidation race" });
+      expect(calls).toBe(2);
+      expect(fresh.results[0]?.url).toBe("https://fresh.example/new");
+
+      // Once the stale pre-invalidation search finishes, it must not overwrite the fresh cache entry.
+      releaseStale();
+      await stalePromise;
+      const cached = await engine.search({ query: "invalidation race" });
+      expect(cached.cached).toBe(true);
+      expect(cached.results[0]?.url).toBe("https://fresh.example/new");
+    } finally {
+      releaseStale();
+    }
+  });
 });
