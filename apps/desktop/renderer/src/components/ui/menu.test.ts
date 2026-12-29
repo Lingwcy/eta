@@ -113,11 +113,14 @@ test("Menu renders radio, checkbox, submenu and action items with interactive st
   )!;
   await act(async () => closed.click());
   expect(states).toEqual(["closed"]);
+  expect(closed.getAttribute("aria-checked")).toBe("true");
+  // Radio items default to closeOnClick=false in Base UI, so the menu remains open.
+  expect(trigger.getAttribute("aria-expanded")).toBe("true");
 
-  await act(async () => trigger.click());
   const refresh = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(
     (item) => item.textContent === "Refresh",
   )!;
   await act(async () => refresh.click());
   expect(onRefresh).toHaveBeenCalledOnce();
+  expect(trigger.getAttribute("aria-expanded")).toBe("false");
 });
