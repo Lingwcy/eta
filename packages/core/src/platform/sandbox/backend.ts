@@ -1,4 +1,4 @@
-import { access, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
+import { access, mkdtemp, realpath, rm, stat, writeFile } from "node:fs/promises";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { constants } from "node:fs";
@@ -40,17 +40,23 @@ async function linuxLauncher(worker: string) {
   if (!worker.endsWith(".ts")) return undefined;
   sourceLauncher ??= (async () => {
     const directory = await mkdtemp(join(tmpdir(), "eta-sandbox-native-"));
-    const output = join(directory, "sandbox-launcher");
-    await run("cc", [
-      "-O2",
-      "-Wall",
-      "-Wextra",
-      "-Werror",
-      join(dirname(worker), "linux-launcher.c"),
-      "-o",
-      output,
-    ]);
-    return output;
+    try {
+      const output = join(directory, "sandbox-launcher");
+      await run("cc", [
+        "-O2",
+        "-Wall",
+        "-Wextra",
+        "-Werror",
+        join(dirname(worker), "linux-launcher.c"),
+        "-o",
+        output,
+      ]);
+      return output;
+    } catch (error) {
+      sourceLauncher = undefined;
+      await rm(directory, { recursive: true, force: true }).catch(() => {});
+      throw error;
+    }
   })();
   return sourceLauncher;
 }
@@ -60,17 +66,23 @@ async function macCleanupHelper(worker: string) {
   if (!worker.endsWith(".ts")) throw new Error("沙盒进程回收程序缺失，请重新安装 Eta");
   sourceCleanup ??= (async () => {
     const directory = await mkdtemp(join(tmpdir(), "eta-sandbox-native-"));
-    const output = join(directory, "sandbox-cleanup");
-    await run("/usr/bin/clang", [
-      "-O2",
-      "-Wall",
-      "-Wextra",
-      "-Werror",
-      join(dirname(worker), "mac-cleanup.c"),
-      "-o",
-      output,
-    ]);
-    return output;
+    try {
+      const output = join(directory, "sandbox-cleanup");
+      await run("/usr/bin/clang", [
+        "-O2",
+        "-Wall",
+        "-Wextra",
+        "-Werror",
+        join(dirname(worker), "mac-cleanup.c"),
+        "-o",
+        output,
+      ]);
+      return output;
+    } catch (error) {
+      sourceCleanup = undefined;
+      await rm(directory, { recursive: true, force: true }).catch(() => {});
+      throw error;
+    }
   })();
   return sourceCleanup;
 }
@@ -92,6 +104,7 @@ export function sanitizedEnvironment(scratch: string): NodeJS.ProcessEnv {
 
 async function executable(path: string) {
   try {
+    if (!(await stat(path)).isFile()) return false;
     await access(path, constants.X_OK);
     return true;
   } catch {
@@ -117,9 +130,11 @@ export async function sandboxStatus(policy: SandboxPolicy): Promise<SandboxStatu
   };
 }
 
-async function findBubblewrap() {
-  for (const directory of (process.env.PATH ?? "/usr/bin:/bin").split(":")) {
-    const path = resolve(directory, "bwrap");
+export async function findBubblewrap(envPath = process.env.PATH ?? "/usr/bin:/bin") {
+  for (const directory of envPath.split(":")) {
+    // Reject empty or relative PATH entries so sandbox launch never resolves ./bwrap from CWD.
+    if (!directory || !isAbsolute(directory)) continue;
+    const path = join(directory, "bwrap");
     if (await executable(path)) return path;
   }
   return undefined;
@@ -302,8 +317,13 @@ export async function prepareSandboxLaunch(
       const markerRoot = await realpath(await mkdtemp(join(tmpdir(), "eta-sandbox-identity-")));
       const marker = join(markerRoot, "readable");
       const sentinel = join(markerRoot, "denied");
-      await writeFile(marker, "");
-      await writeFile(sentinel, "");
+      try {
+        await writeFile(marker, "");
+        await writeFile(sentinel, "");
+      } catch (error) {
+        await rm(markerRoot, { recursive: true, force: true }).catch(() => {});
+        throw error;
+      }
       return {
         command: "/usr/bin/sandbox-exec",
         args: [
@@ -400,7 +420,6 @@ export async function prepareSandboxLaunch(
     // Mount existing protected paths last so overlapping workspace grants cannot expose them.
     for (const root of await existingRoots(denied)) {
       if (!isAbsolute(root)) throw new Error("Sandbox paths must be absolute");
-      const { stat } = await import("node:fs/promises");
       args.push(
         ...((await stat(root)).isDirectory()
           ? ["--tmpfs", root]
