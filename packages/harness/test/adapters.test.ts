@@ -688,6 +688,46 @@ for (const e of events) process.stdout.write(JSON.stringify(e) + "\\n");
       },
     ]);
   });
+
+  it("rejects flag-injecting Codex CLI tokens and oversized quota responses", async () => {
+    expect(() =>
+      buildCodexArgs({
+        modelId: "--dangerously-bypass-approvals-and-sandbox",
+        prompt: "hi",
+        cwd: "/tmp",
+        sandboxMode: "read-only",
+      }),
+    ).toThrow(/Invalid Codex model ID/);
+    expect(() =>
+      buildCodexArgs({
+        modelId: "gpt-5.3-codex",
+        nativeSessionId: "--full-auto",
+        prompt: "hi",
+        cwd: "/tmp",
+        sandboxMode: "read-only",
+      }),
+    ).toThrow(/Invalid Codex session ID/);
+    expect(() =>
+      buildCodexArgs({
+        modelId: "gpt-5.3-codex",
+        thinkingLevel: "low\napproval_policy=never" as never,
+        prompt: "hi",
+        cwd: "/tmp",
+        sandboxMode: "read-only",
+      }),
+    ).toThrow(/Invalid Codex thinking level/);
+
+    const dir = await makeTempDir();
+    await writeFile(
+      join(dir, "auth.json"),
+      JSON.stringify({ tokens: { access_token: "tok", account_id: "acct" } }),
+    );
+    const adapter = createCodexAdapter({
+      codexHome: dir,
+      fetch: async () => new Response("x".repeat(1024 * 1024 + 16), { status: 200 }),
+    });
+    await expect(adapter.readQuota?.("codex")).rejects.toThrow(/maximum allowed size/i);
+  });
 });
 
 describe("Pi adapter", () => {
@@ -792,6 +832,41 @@ describe("Pi adapter", () => {
       "--",
       "run",
     ]);
+
+    expect(() =>
+      buildPiArgs(
+        {
+          modelId: "--no-tools",
+          prompt: "hi",
+          cwd: "/tmp",
+          sandboxMode: "read-only",
+        },
+        undefined,
+      ),
+    ).toThrow(/Invalid Pi model ID/);
+    expect(() =>
+      buildPiArgs(
+        {
+          modelId: "anthropic/claude-sonnet-4-5",
+          prompt: "hi",
+          cwd: "/tmp",
+          sandboxMode: "danger-full-access",
+        },
+        "--inject",
+      ),
+    ).toThrow(/Invalid Pi session ID/);
+    expect(() =>
+      buildPiArgs(
+        {
+          modelId: "anthropic/claude-sonnet-4-5",
+          prompt: "hi",
+          cwd: "/tmp",
+          sandboxMode: "danger-full-access",
+        },
+        "sess-1",
+        ["--evil-flag"],
+      ),
+    ).toThrow(/Invalid Pi extension path/);
   });
 
   it("refuses non-ephemeral workspace-write turns instead of silently running Pi unsandboxed", async () => {

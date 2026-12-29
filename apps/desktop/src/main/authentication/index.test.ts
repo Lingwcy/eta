@@ -229,3 +229,45 @@ test("provider-supplied executable URLs never reach the browser launcher", async
   expect((await completed(auth, flow.id)).status).toBe("failed");
   expect(open).not.toHaveBeenCalled();
 });
+
+test("synchronous login throw does not wedge authentication in running state and malformed URLs fail as InvalidInput", async () => {
+  const credentials = new InMemoryCredentialStore();
+  const models = createModels({ credentials });
+  const provider = fauxProvider({ provider: "test" }).provider;
+  models.setProvider({
+    ...provider,
+    auth: {
+      oauth: {
+        name: "Account",
+        login: async () => oauthCredential,
+        refresh: async (value) => value,
+        toAuth: async (value) => ({ apiKey: value.access }),
+      },
+    },
+  });
+  let throwSync = true;
+  const open = vi.fn(async () => {});
+  const auth = new DesktopAuthentication(models, credentials, open, "device", {
+    login: () => {
+      if (throwSync) {
+        throwSync = false;
+        throw new Error("synchronous init failure");
+      }
+      return Promise.resolve(oauthCredential);
+    },
+  });
+
+  const failed = auth.start("test", "oauth");
+  expect(failed.status).toBe("failed");
+  // Authentication must not be wedged: a subsequent login attempt succeeds cleanly.
+  const recovered = auth.start("test", "oauth");
+  expect((await completed(auth, recovered.id)).status).toBe("completed");
+
+  const { auth: authMalformed, open: openMalformed } = setup(async (interaction) => {
+    interaction.notify({ type: "auth_url", url: "not-a-valid-url" });
+    return oauthCredential;
+  });
+  const malformedFlow = authMalformed.start("test", "oauth");
+  expect((await completed(authMalformed, malformedFlow.id)).status).toBe("failed");
+  expect(openMalformed).not.toHaveBeenCalled();
+});

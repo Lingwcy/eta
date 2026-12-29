@@ -1,8 +1,8 @@
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Button as BaseButton } from "@base-ui/react/button";
 import { ChevronLeft, RefreshCw } from "lucide-react";
 import type { QuotaWindow } from "@eta/core/shared/subscription-quota";
+import { Button } from "@/components/ui/button";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { useSubscriptionQuota } from "@/agent/use-subscription-quota";
 import {
@@ -92,27 +92,29 @@ export function HarnessUsagePanel({
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col pl-1.5">
       <div className="flex h-8 shrink-0 items-center justify-between gap-1 pr-1 pl-0.5">
-        <BaseButton
+        <Button
+          variant="ghost"
+          size="toolbar"
           aria-label={t("chat:modelPicker.backToModels")}
           onClick={onBack}
-          className="inline-flex h-7 cursor-pointer items-center gap-1 rounded-[7px] px-1.5 text-xs font-medium text-foreground outline-none hover:bg-surface-soft focus-visible:ring-2 focus-visible:ring-focus-ring-400"
         >
           <ChevronLeft size={14} aria-hidden="true" className="text-subtle" />
           <span>{t("chat:modelPicker.usage")}</span>
-        </BaseButton>
-        <BaseButton
+        </Button>
+        <Button
+          variant="ghost-muted"
+          size="icon-xs"
           aria-label={t("chat:modelPicker.refreshUsage")}
           title={t("chat:modelPicker.refreshUsage")}
           disabled={loading || cooldown}
           onClick={() => {
             if (!loading && !cooldown) refresh();
           }}
-          className="inline-flex size-7 cursor-pointer items-center justify-center rounded-[7px] text-subtle outline-none hover:bg-surface-soft hover:text-foreground focus-visible:ring-2 focus-visible:ring-focus-ring-400 disabled:cursor-default disabled:opacity-40"
         >
           <RefreshCw size={13} aria-hidden="true" className={cn(loading && "animate-spin")} />
-        </BaseButton>
+        </Button>
       </div>
-      <ScrollArea className="min-h-0 flex-1">
+      <ScrollArea gutter="overlay" className="min-h-0 flex-1">
         <div className="space-y-3 px-1.5 pt-1 pb-2">
           {loading && !windows.length && (
             <p className="py-8 text-center text-xs text-subtle">

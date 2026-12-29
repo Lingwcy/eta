@@ -265,18 +265,18 @@ export function ChatScreen() {
         style={styles.layout}
         behavior={Platform.OS === "ios" ? "padding" : "height"}
       >
-        <View style={styles.header}>
+        <View style={[styles.header, !fresh && styles.headerBorder]}>
           <Pressable
             accessibilityRole="button"
             accessibilityLabel={fresh ? m.common.close : m.chat.openSidebarLabel}
-            style={styles.circle}
-            hitSlop={5}
+            style={({ pressed }) => [styles.circle, pressed && styles.pressedSoft]}
+            hitSlop={6}
             onPress={back}
           >
             {fresh ? (
-              <X size={20} color={colors.text} />
+              <X size={16} strokeWidth={2} color={colors.ink} />
             ) : (
-              <ChevronLeft size={24} color={colors.text} />
+              <ChevronLeft size={19} strokeWidth={2} color={colors.ink} />
             )}
           </Pressable>
           {!fresh && (
@@ -295,11 +295,11 @@ export function ChatScreen() {
                 <Pressable
                   accessibilityRole="button"
                   accessibilityLabel={m.sidebar.manageThreadLabel(current.title)}
-                  hitSlop={5}
+                  hitSlop={6}
                   onPress={() => setMenu("thread")}
-                  style={styles.circle}
+                  style={({ pressed }) => [styles.circle, pressed && styles.pressedSoft]}
                 >
-                  <EllipsisVertical size={19} color={colors.text} />
+                  <EllipsisVertical size={16} strokeWidth={2} color={colors.ink} />
                 </Pressable>
               )}
             </>
@@ -525,54 +525,61 @@ const styles = StyleSheet.create({
   loading: { justifyContent: "center", alignItems: "center" },
   layout: { flex: 1, maxWidth: 760, width: "100%", alignSelf: "center" },
   header: {
-    height: 56,
+    height: 52,
     flexDirection: "row",
     alignItems: "center",
-    paddingHorizontal: 16,
-    gap: 12,
+    paddingHorizontal: 14,
+    gap: 10,
+  },
+  headerBorder: {
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: colors.borderHairline,
   },
   circle: {
-    width: 38,
-    height: 38,
-    borderRadius: 20,
-    backgroundColor: colors.soft,
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    backgroundColor: colors.surfaceGrouped,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.border,
     alignItems: "center",
     justifyContent: "center",
   },
+  pressedSoft: { opacity: 0.72 },
   title: { flex: 1, minWidth: 0, justifyContent: "center" },
   titleText: {
-    fontSize: 17.5,
-    lineHeight: 23,
+    fontSize: 15.5,
+    lineHeight: 20,
     fontWeight: "600",
-    letterSpacing: -0.3,
-    color: colors.text,
+    letterSpacing: -0.25,
+    color: colors.ink,
   },
-  project: { fontSize: 13.5, lineHeight: 18, color: colors.muted },
+  project: { fontSize: 12, lineHeight: 16, color: colors.muted },
   welcome: { flex: 1, alignItems: "center", justifyContent: "center", paddingTop: 28 },
   greeting: {
-    fontSize: 31,
-    lineHeight: 42,
-    letterSpacing: -0.8,
+    fontSize: 28,
+    lineHeight: 36,
+    letterSpacing: -0.7,
     fontWeight: "600",
-    color: colors.text,
-    marginTop: 16,
+    color: colors.ink,
+    marginTop: 14,
   },
-  prompt: { color: colors.muted, fontSize: 17, lineHeight: 25, marginTop: 7, textAlign: "center" },
+  prompt: { color: colors.muted, fontSize: 15, lineHeight: 22, marginTop: 6, textAlign: "center" },
   destination: {
     alignSelf: "flex-start",
     maxWidth: "95%",
-    minHeight: 34,
-    paddingHorizontal: 13,
+    minHeight: 30,
+    paddingHorizontal: 11,
     flexDirection: "row",
     alignItems: "center",
-    gap: 7,
-    borderRadius: 18,
+    gap: 6,
+    borderRadius: 15,
     borderColor: colors.border,
-    borderWidth: 1,
-    backgroundColor: "rgba(29,30,37,0.92)",
-    marginBottom: 16,
+    borderWidth: StyleSheet.hairlineWidth,
+    backgroundColor: colors.surfaceGrouped,
+    marginBottom: 10,
   },
-  destinationTitle: { fontSize: 15, fontWeight: "500", color: colors.secondary, flexShrink: 1 },
+  destinationTitle: { fontSize: 13, fontWeight: "500", color: colors.secondary, flexShrink: 1 },
   transcript: { flex: 1, minHeight: 0 },
   list: { flex: 1 },
   messages: {
@@ -591,20 +598,17 @@ const styles = StyleSheet.create({
   jump: {
     position: "absolute",
     bottom: 14,
-    right: 18,
+    right: 16,
     borderRadius: 20,
-    backgroundColor: colors.surface,
-    borderWidth: 1,
-    borderColor: colors.border,
     ...Platform.select({
       ios: {
         shadowColor: "#000000",
         shadowOffset: { width: 0, height: 2 },
-        shadowOpacity: 0.06,
+        shadowOpacity: 0.2,
         shadowRadius: 8,
       },
       android: {
-        elevation: 2,
+        elevation: 3,
       },
     }),
   },
