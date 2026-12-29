@@ -109,17 +109,21 @@ export function applyIpcSnapshotDelta(
   ) {
     return undefined;
   }
+  const unchangedTranscript =
+    change.insert.length === 0 && change.prefix + change.suffix === previousTranscript.length;
   return {
     revision: delta.revision,
     value: {
       contextTokens: delta.contextTokens,
       snapshot: {
         ...delta.snapshot,
-        transcript: [
-          ...previousTranscript.slice(0, change.prefix),
-          ...change.insert,
-          ...previousTranscript.slice(previousTranscript.length - change.suffix),
-        ],
+        transcript: unchangedTranscript
+          ? previousTranscript
+          : [
+              ...previousTranscript.slice(0, change.prefix),
+              ...change.insert,
+              ...previousTranscript.slice(previousTranscript.length - change.suffix),
+            ],
       },
     },
   };

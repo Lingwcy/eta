@@ -1,5 +1,6 @@
 import { expect, test } from "vite-plus/test";
 import { fauxAssistantMessage } from "@earendil-works/pi-ai";
+import { i18n } from "@/i18n";
 import { serializeComposerPrompt } from "../../../../src/shared/composer-context.ts";
 import { getActiveTurn, getChatTurns } from "./chat-turns";
 
@@ -73,4 +74,34 @@ test("turn titles strip serialized composer context markup and fall back to chip
     { id: "t1", title: "Explain this module", preview: "" },
     { id: "t2", title: "app.ts, @terminal", preview: "" },
   ]);
+});
+
+test("skips reading assistant text once a turn preview is saturated and respects locale for empty-text fallback", async () => {
+  let laterReads = 0;
+  const laterAssistant = fauxAssistantMessage("ignored");
+  Object.defineProperty(laterAssistant, "content", {
+    get() {
+      laterReads++;
+      return [{ type: "text", text: "ignored" }];
+    },
+  });
+  const imageOnlyUser = {
+    role: "user" as const,
+    content: [{ type: "image" as const, data: "AA==", mimeType: "image/png" }],
+    timestamp: 1,
+  };
+  await i18n.changeLanguage("en");
+  const english = getChatTurns([
+    { id: "u1", message: imageOnlyUser },
+    { id: "a1", message: fauxAssistantMessage("x".repeat(520)) },
+    { id: "a2", message: laterAssistant },
+  ]);
+  expect(english[0]?.title).toBe("Message with attachments");
+  expect(english[0]?.preview).toHaveLength(500);
+  expect(laterReads).toBe(0);
+
+  await i18n.changeLanguage("zh-CN");
+  const chinese = getChatTurns([{ id: "u1", message: imageOnlyUser }]);
+  expect(chinese[0]?.title).not.toBe("Message with attachments");
+  await i18n.changeLanguage("en");
 });
