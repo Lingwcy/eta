@@ -5,7 +5,11 @@ import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
 import { ColabAdapter } from "../src/colab/adapter.ts";
 import type { SpawnedTunnelProcess } from "../src/colab/runner.ts";
 import { evaluateCostGuard } from "../src/guard.ts";
-import { buildBuiltinPluginScript } from "../src/plugins.ts";
+import {
+  buildBuiltinPluginScript,
+  ComputePluginStore,
+  renderCustomPluginScript,
+} from "../src/plugins.ts";
 import { ComputeManager } from "../src/service.ts";
 import {
   DEFAULT_COST_GUARD_POLICY,
@@ -332,5 +336,80 @@ describe("targeted GPU retry, tunnels, plugins, and switch preview", () => {
     expect(script).toContain("llama-server");
     expect(script).toContain("nvidia-smi");
     expect(script).toContain("q4_k_m");
+  });
+
+  it("validates built-in port and ctxSize parameters and renders custom templates in a single pass", () => {
+    expect(() =>
+      buildBuiltinPluginScript("deploy-gguf", { repoId: "org/model", port: -1 }),
+    ).toThrow(/port/i);
+    expect(() =>
+      buildBuiltinPluginScript("deploy-gguf", { repoId: "org/model", port: 70000 }),
+    ).toThrow(/port/i);
+    expect(() =>
+      buildBuiltinPluginScript("deploy-gguf", {
+        repoId: "org/model",
+        ctxSize: Number.POSITIVE_INFINITY,
+      }),
+    ).toThrow(/ctxSize/i);
+    expect(() => buildBuiltinPluginScript("jupyter-lab", { port: 1.5 })).toThrow(/port/i);
+
+    const rendered = renderCustomPluginScript(
+      {
+        id: "demo-tpl",
+        name: "Demo",
+        description: "Demo",
+        version: "1.0.0",
+        category: "custom",
+        builtin: false,
+        parameters: [],
+        scriptTemplate: "a = '{{first}}'\nb = '{{second}}'\nc = '{{toString}}'",
+      },
+      { first: "{{second}}", second: "TOP_SECRET_VALUE" },
+    );
+    expect(rendered).toContain("a = '{{second}}'");
+    expect(rendered).toContain("b = 'TOP_SECRET_VALUE'");
+    expect(rendered).toContain("c = '{{toString}}'");
+  });
+
+  it("validates custom plugin parameters and defaultRemotePort before persisting and preserves prior valid state", async () => {
+    const store = new ComputePluginStore(dataRoot);
+    await store.saveCustom({
+      id: "valid-custom",
+      name: "Valid Custom",
+      description: "Healthy plugin",
+      defaultRemotePort: 8080,
+      parameters: [{ key: "target", label: "Target", type: "string" }],
+      scriptTemplate: "print('ok')",
+    });
+
+    // Invalid parameters or invalid defaultRemotePort must be rejected without clobbering the persisted plugin.
+    await expect(
+      store.saveCustom({
+        id: "valid-custom",
+        name: "Broken Params",
+        description: "Invalid",
+        parameters: [{ key: "", label: "Empty Key", type: "string" }],
+        scriptTemplate: "print('bad')",
+      }),
+    ).rejects.toMatchObject({ code: "InvalidInput" });
+
+    await expect(
+      store.saveCustom({
+        id: "valid-custom",
+        name: "Broken Port",
+        description: "Invalid",
+        defaultRemotePort: 99999,
+        parameters: [],
+        scriptTemplate: "print('bad')",
+      }),
+    ).rejects.toMatchObject({ code: "InvalidInput" });
+
+    const reopened = await new ComputePluginStore(dataRoot).loadCustom();
+    expect(reopened).toHaveLength(1);
+    expect(reopened[0]).toMatchObject({
+      id: "valid-custom",
+      name: "Valid Custom",
+      defaultRemotePort: 8080,
+    });
   });
 });

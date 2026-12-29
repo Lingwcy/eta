@@ -391,4 +391,152 @@ export function dispose() {
     expect(tools.find((t) => t.name === "pack_default_deferred")?.deferred).toBe(true);
     expect(tools.find((t) => t.name === "pack_eager_override")?.deferred).toBeUndefined();
   });
+
+  test("disposes a stale in-flight plugin load if disabled or shut down before registration finishes", async () => {
+    const dataRoot = await makeTempDir();
+    const fakeRoot = await makeTempDir("eta-race-root-");
+    const extDir = join(fakeRoot, "extensions");
+    await mkdir(extDir, { recursive: true });
+    const pluginDir = join(extDir, "slow-plugin");
+    await mkdir(join(pluginDir, "src"), { recursive: true });
+
+    const gateKey = `__etaPluginRace_${Date.now()}_${Math.random()}`;
+    let started!: () => void;
+    const onStarted = new Promise<void>((resolve) => {
+      started = resolve;
+    });
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let disposedCount = 0;
+    (globalThis as Record<string, unknown>)[gateKey] = {
+      wait: async () => {
+        started();
+        await gate;
+      },
+      markDisposed: () => {
+        disposedCount++;
+      },
+    };
+
+    await writeFile(
+      join(pluginDir, "src", "plugin.mjs"),
+      `export default async function register(api) {
+  const hook = globalThis[${JSON.stringify(gateKey)}];
+  await hook.wait();
+  api.registerTool({
+    name: "slow_ping",
+    description: "Slow tool",
+    parameters: { type: "object", properties: {} },
+    async execute() { return { content: [{ type: "text", text: "ok" }] }; },
+  });
+  return () => hook.markDisposed();
+}
+`,
+    );
+    await writeFile(
+      join(pluginDir, "package.json"),
+      JSON.stringify({
+        name: "slow-plugin",
+        version: "0.1.0",
+        etaPlugin: { id: "slow-plugin", entry: "./src/plugin.mjs" },
+      }),
+    );
+
+    const manager = new DesktopPluginManager({ root: fakeRoot, dataRoot });
+    try {
+      const enablePromise = manager.setEnabled("slow-plugin", true);
+      await onStarted;
+      // Disable while the async registration is still pending.
+      await manager.setEnabled("slow-plugin", false);
+      release();
+      await enablePromise;
+
+      expect(disposedCount).toBe(1);
+      expect(await manager.activeExtensions()).toEqual([]);
+      const snap = await manager.snapshot();
+      expect(snap.plugins.find((p) => p.id === "slow-plugin")?.tools).toEqual([]);
+    } finally {
+      release();
+      delete (globalThis as Record<string, unknown>)[gateKey];
+      await manager.dispose();
+    }
+  });
+
+  test("checkHealth on a disabled plugin does not dispose a concurrent setEnabled(true)", async () => {
+    const dataRoot = await makeTempDir();
+    const fakeRoot = await makeTempDir("eta-health-race-root-");
+    const extDir = join(fakeRoot, "extensions");
+    await mkdir(extDir, { recursive: true });
+    const pluginDir = join(extDir, "health-race");
+    await mkdir(join(pluginDir, "src"), { recursive: true });
+
+    const gateKey = `__etaHealthRace_${Date.now()}_${Math.random()}`;
+    let healthStarted!: () => void;
+    const onHealthStarted = new Promise<void>((resolve) => {
+      healthStarted = resolve;
+    });
+    let releaseHealth!: () => void;
+    const healthGate = new Promise<void>((resolve) => {
+      releaseHealth = resolve;
+    });
+    let disposedCount = 0;
+    (globalThis as Record<string, unknown>)[gateKey] = {
+      waitHealth: async () => {
+        healthStarted();
+        await healthGate;
+      },
+      markDisposed: () => {
+        disposedCount++;
+      },
+    };
+
+    await writeFile(
+      join(pluginDir, "src", "plugin.mjs"),
+      `export default function register(api) {
+  const hook = globalThis[${JSON.stringify(gateKey)}];
+  api.registerTool({
+    name: "health_race_tool",
+    description: "Health race tool",
+    parameters: { type: "object", properties: {} },
+    async execute() { return { content: [{ type: "text", text: "ok" }] }; },
+  });
+  return () => hook.markDisposed();
+}
+export async function checkHealth() {
+  await globalThis[${JSON.stringify(gateKey)}].waitHealth();
+  return { ok: true };
+}
+`,
+    );
+    await writeFile(
+      join(pluginDir, "package.json"),
+      JSON.stringify({
+        name: "health-race",
+        version: "0.1.0",
+        etaPlugin: { id: "health-race", entry: "./src/plugin.mjs" },
+      }),
+    );
+
+    const manager = new DesktopPluginManager({ root: fakeRoot, dataRoot });
+    try {
+      const healthPromise = manager.checkHealth("health-race");
+      await onHealthStarted;
+      await manager.setEnabled("health-race", true);
+      releaseHealth();
+      const health = await healthPromise;
+      expect(health.ok).toBe(true);
+
+      // The plugin was enabled while checkHealth ran; it must remain loaded and active.
+      const active = await manager.activeExtensions();
+      expect(active).toHaveLength(1);
+      expect(active[0]?.name).toBe("plugin:health-race");
+      expect(disposedCount).toBe(1); // Only the temporary load replaced by setEnabled(true) was disposed.
+    } finally {
+      releaseHealth();
+      delete (globalThis as Record<string, unknown>)[gateKey];
+      await manager.dispose();
+    }
+  });
 });
