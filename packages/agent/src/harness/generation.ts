@@ -154,6 +154,8 @@ type Request = {
 	readonly messages?: readonly Message[];
 	/** Set when the message came from polling, so a still deferred result polls strictly later. */
 	readonly pollAt?: number;
+	/** The attempt was a whole turn of an external agent (`HarnessSettings.delegatesTurn`). */
+	readonly delegated?: boolean;
 };
 
 const DEFAULT_POLL_AFTER_MS = 5000;
@@ -303,8 +305,10 @@ export const GenerationTask = defineTask<GenerationInput, GenerationCheckpoint, 
 				...(thinkingLevel === "off" ? {} : { reasoning: thinkingLevel }),
 				onPayload: (payload) => providerPayload(runtime, model, payload, context),
 			};
-			const message = await streamResponse(runtime, model, messages, options, idleTimeoutMs, attempt, context);
-			const request = { attempt, compacted, model: ref, thinkingLevel, cutoff, messages: view.messages };
+			const delegated = runtime.settings.delegatesTurn?.(model) === true;
+			const idleMs = delegated ? undefined : idleTimeoutMs;
+			const message = await streamResponse(runtime, model, messages, options, idleMs, attempt, context);
+			const request = { attempt, compacted, model: ref, thinkingLevel, cutoff, messages: view.messages, delegated };
 			await classify(runtime, request, message, context);
 		},
 		/** After the backoff's sleep; a run before `until` (an early wake, or a record of an earlier version) sleeps again. */
@@ -891,9 +895,11 @@ async function classify(
 		}
 	}
 	const policy = settings.retry;
-	// An overflow is never retried: only a compaction can make the next request fit.
+	// An overflow is never retried: only a compaction can make the next request fit. Neither is a delegated turn: the
+	// external agent may already have acted on it (`HarnessSettings.delegatesTurn`).
 	const retry =
 		message.stopReason === "error" &&
+		request.delegated !== true &&
 		!overflow &&
 		isRetryableAssistantError(message) &&
 		policy.enabled &&

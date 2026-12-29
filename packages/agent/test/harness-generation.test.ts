@@ -957,6 +957,52 @@ describe("generation", () => {
 		await harness.close(context);
 	});
 
+	it("waits out the silence of a delegated turn", async () => {
+		const setup = chatSetup();
+		let aborted = false;
+		setup.faux.setResponses([
+			async (_request, options) => {
+				options?.signal?.addEventListener("abort", () => (aborted = true), { once: true });
+				await new Promise((resolve) => setTimeout(resolve, 150));
+				return fauxAssistantMessage("wrote the files");
+			},
+		]);
+		setup.settings.stream = { idleTimeoutMs: 25 };
+		setup.settings.retry = { enabled: true, maxRetries: 1, baseDelayMs: 1 };
+		const { harness, root } = await openChat(new MemoryStorage(), {
+			...setup,
+			settings: { ...setup.settings, delegatesTurn: () => true },
+		});
+		harness.resume();
+		const settled = await (await root.submit({ type: "input", content: "hi" }, context)).wait(context);
+		expect(settled.status).toBe("done");
+		expect(aborted).toBe(false);
+		expect(setup.faux.state.callCount).toBe(1);
+		expect(textOf((await allEntries(root)).at(-1)!.model![0])).toBe("wrote the files");
+		await harness.close(context);
+	});
+
+	it("ends the run when a delegated turn fails, without sending the prompt again", async () => {
+		const setup = chatSetup();
+		// The same error is retried for a direct model request.
+		setup.faux.setResponses([ERROR_503, fauxAssistantMessage("sent twice")]);
+		const { harness, root } = await openChat(new MemoryStorage(), {
+			...setup,
+			settings: {
+				retry: { enabled: true, maxRetries: 3, baseDelayMs: 1 },
+				delegatesTurn: () => true,
+			},
+		});
+		harness.resume();
+		await (await root.submit({ type: "input", content: "hi" }, context)).wait(context);
+		expect(setup.faux.state.callCount).toBe(1);
+		expect((await live(harness, root))?.runFailure).toMatchObject({
+			reason: "model_error",
+			detail: "503 Service Unavailable",
+		});
+		await harness.close(context);
+	});
+
 	it("rejects a registry without the built-in tasks", async () => {
 		const empty = createRegistry().snapshot();
 		const snapshot: RegistrySnapshot = {
