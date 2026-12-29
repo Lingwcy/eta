@@ -38,7 +38,10 @@ createInterface({ input: process.stdin }).on("line", (line) => {
         result: {
           protocolVersion: 1,
           agentCapabilities: {
-            promptCapabilities: { image: scenario !== "text-only" },
+            promptCapabilities: {
+              image: scenario !== "text-only",
+              embeddedContext: scenario !== "text-only" && scenario !== "no-embedded-context",
+            },
             loadSession: true,
             sessionCapabilities: scenario === "legacy" ? {} : { resume: {} },
           },

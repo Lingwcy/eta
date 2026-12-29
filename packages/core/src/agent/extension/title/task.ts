@@ -2,7 +2,11 @@ import { clampThinkingLevel } from "@earendil-works/pi-ai";
 import type { Message, Usage, UserMessage } from "@earendil-works/pi-ai";
 import { defineDoc, defineTask, UsageDoc } from "@eta/agent";
 import type { EntryId, ModelRef, TaskId } from "@eta/agent";
-import type { ImageProcessor } from "../../../images/types.ts";
+import {
+  isVideoMimeType,
+  supportsNativeMedia,
+  type ImageProcessor,
+} from "../../../images/types.ts";
 import { omitImages } from "../../../images/content.ts";
 
 export const TITLE_TASK_KIND = "eta.thread-title";
@@ -40,6 +44,7 @@ export function createTitleTask(
           });
           const source = view.messages.filter((message) => message.role === "user");
           const allowImages = model.input.includes("image") && !(await blockImages());
+          const nativeMedia = supportsNativeMedia(model.provider);
           const messages: Message[] = [
             {
               role: "system",
@@ -61,13 +66,25 @@ export function createTitleTask(
               if (part.type === "text") {
                 content.push({ ...part, text: part.text.slice(0, textBudget) });
                 textBudget = Math.max(0, textBudget - part.text.length);
+              } else if (isVideoMimeType(part.mimeType)) {
+                if (nativeMedia && images < (model.inputLimits?.images?.maxPerMessage ?? 4)) {
+                  images++;
+                  content.push({ type: "image", data: part.data, mimeType: part.mimeType });
+                } else if (textBudget > 0) {
+                  const label = "[Attached video]";
+                  content.push({ type: "text", text: label.slice(0, textBudget) });
+                  textBudget = Math.max(0, textBudget - label.length);
+                }
               } else if (images < (model.inputLimits?.images?.maxPerMessage ?? 4)) {
                 images++;
                 const image = processImage
                   ? await processImage(
                       Buffer.from(part.data, "base64"),
-                      "title image",
-                      model.inputLimits?.images?.resize,
+                      part.mimeType === "image/gif" ? "title.gif" : "title image",
+                      {
+                        ...model.inputLimits?.images?.resize,
+                        ...(nativeMedia ? { preserveNativeMedia: true } : {}),
+                      },
                     )
                   : part;
                 content.push({ type: "image", data: image.data, mimeType: image.mimeType });

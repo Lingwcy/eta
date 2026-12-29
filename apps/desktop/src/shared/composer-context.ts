@@ -60,6 +60,13 @@ export type PreparedAttachmentResult =
     }
   | {
       readonly status: "ready";
+      readonly kind: "video";
+      readonly name: string;
+      readonly size: number;
+      readonly attachment: ImageAttachment;
+    }
+  | {
+      readonly status: "ready";
       readonly kind: "text";
       readonly name: string;
       readonly path?: string;

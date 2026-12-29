@@ -99,6 +99,7 @@ export interface HarnessRunRequest {
 
 export interface HarnessAdapter {
   readonly supportsImages?: boolean;
+  readonly supportsVideo?: boolean;
   readonly id: ExternalHarnessId;
   readonly name: string;
   detect(signal?: AbortSignal): Promise<string | undefined>;
