@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Dialog, DialogContent, DialogHeader } from "@/components/ui/dialog";
 import { Switch } from "@/components/ui/switch";
+import { cn } from "@/lib/utils";
 import type { MobileCommand, MobileStatus } from "../../../../src/shared/mobile.ts";
 import { SettingsRow, SettingsSection } from "./settings-section";
 
@@ -143,7 +144,7 @@ function MobilePanel() {
           <h3 className="text-sm font-medium text-heading">{t("settings:mobile.devices")}</h3>
           <Button
             size="sm"
-            variant="outline"
+            variant="secondary"
             disabled={busy || !status?.listening.length}
             onClick={pair}
           >
@@ -158,13 +159,15 @@ function MobilePanel() {
             </p>
           )}
           {status?.devices.map((device) => (
-            <div key={device.id} className="flex items-center gap-3 py-3">
-              <Smartphone size={18} className="shrink-0 text-subtle" />
+            <div key={device.id} className="flex items-center gap-3 py-2.5">
+              <div className="grid size-8 shrink-0 place-items-center rounded-lg bg-contrast/[0.045] text-muted">
+                <Smartphone size={15} aria-hidden="true" />
+              </div>
               <div className="min-w-0 flex-1">
                 <p className="truncate text-[13px] font-medium text-heading">{device.name}</p>
                 <div className="mt-0.5 flex items-center gap-1.5 text-xs text-subtle">
                   <span
-                    className={`size-1.5 rounded-full ${device.online ? "bg-green-500" : "bg-contrast/25"}`}
+                    className={`size-1.5 rounded-full ${device.online ? "bg-success-text-500" : "bg-contrast/25"}`}
                   />
                   {device.online ? t("settings:mobile.online") : t("settings:mobile.offline")} ·{" "}
                   {new Date(device.pairedAt).toLocaleString(currentFormatLocale(), {
@@ -220,7 +223,7 @@ function MobilePanel() {
           </div>
           <div className="flex justify-center border-t border-border-soft pt-3">
             <Button variant="ghost-muted" size="compact" disabled={busy} onClick={pair}>
-              <RefreshCw size={13} />
+              <RefreshCw size={13} className={cn(busy && "motion-safe:animate-spin")} />
               {t("settings:mobile.regenerate")}
             </Button>
           </div>

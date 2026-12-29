@@ -1,7 +1,7 @@
 import { useResolvedTheme } from "@/appearance";
 import { getSharedHighlighter, type ThemedToken } from "@pierre/diffs";
 import { Check, Copy, WrapText } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import { t } from "@/i18n";
@@ -44,7 +44,15 @@ export function CodeBlock({ code, language }: { code: string; language?: string 
   }>();
   const [wrap, setWrap] = useState(false);
   const [copiedCode, setCopiedCode] = useState<string>();
+  const [copyStatus, setCopyStatus] = useState("");
+  const copyTimer = useRef<number | undefined>(undefined);
   const copied = copiedCode === code;
+  useEffect(
+    () => () => {
+      if (copyTimer.current !== undefined) window.clearTimeout(copyTimer.current);
+    },
+    [],
+  );
   useEffect(() => {
     let active = true;
     // Bound synchronous tokenization during streaming and for unusually large messages.
@@ -83,12 +91,13 @@ export function CodeBlock({ code, language }: { code: string; language?: string 
       : language
     : t("chat:codeBlock.plainText");
   return (
-    <div className="my-4 max-w-full overflow-hidden rounded-xl border border-contrast/8 bg-surface-soft text-foreground">
+    <div className="my-4 max-w-full overflow-hidden rounded-xl bg-surface-soft text-foreground">
       <div className="flex h-9 items-center gap-0.5 border-b border-contrast/6 pr-1.5 pl-4 text-xs text-subtle">
         <span className="min-w-0 flex-1 truncate">{label}</span>
         <Button
           variant="ghost-muted"
           size="icon-xs"
+          selected={wrap}
           aria-label={t("chat:codeBlock.wrap")}
           aria-pressed={wrap}
           onClick={() => setWrap(!wrap)}
@@ -102,12 +111,24 @@ export function CodeBlock({ code, language }: { code: string; language?: string 
           onClick={() => {
             void navigator.clipboard
               .writeText(code)
-              .then(() => setCopiedCode(code))
+              .then(() => {
+                if (copyTimer.current !== undefined) window.clearTimeout(copyTimer.current);
+                setCopiedCode(code);
+                setCopyStatus(t("chat:codeBlock.copied"));
+                copyTimer.current = window.setTimeout(() => {
+                  setCopiedCode(undefined);
+                  setCopyStatus("");
+                  copyTimer.current = undefined;
+                }, 1500);
+              })
               .catch(() => setCopiedCode(undefined));
           }}
         >
           {copied ? <Check size={15} /> : <Copy size={15} />}
         </Button>
+        <span className="sr-only" role="status">
+          {copyStatus}
+        </span>
       </div>
       <pre
         className={

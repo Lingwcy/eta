@@ -315,7 +315,7 @@ export function SubagentSettings({
                 disabled={configurationLocked}
               />
             </div>
-            <div className="mb-2 rounded-lg border border-border bg-surface-soft px-3 py-2">
+            <div className="mb-2 rounded-lg bg-contrast/[0.04] px-3 py-2 focus-within:ring-2 focus-within:ring-focus-ring-400">
               <Textarea
                 aria-label={t("settings:subagentSettings.presetInstructions")}
                 placeholder={t("settings:subagentSettings.taskResponsibilitiesAndConstraints")}
