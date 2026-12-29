@@ -2,10 +2,10 @@ import { renderMessage } from "@/i18n/messages";
 import { useTranslation } from "react-i18next";
 import { t } from "@/i18n";
 import { useState } from "react";
-import { Check, Copy, ExternalLink, LoaderCircle, KeyRound, X } from "lucide-react";
+import { Check, Copy, ExternalLink, LoaderCircle, KeyRound } from "lucide-react";
 import type { LoginPrompt } from "../../../../../src/authentication.ts";
 import type { useAuthentication } from "@/agent/use-authentication";
-import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
+import { Dialog, DialogContent, DialogFooter, DialogHeader } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
@@ -25,18 +25,20 @@ function LoginPromptForm({
   const [value, setValue] = useState("");
   return (
     <form
-      className="flex flex-col gap-4"
+      className="flex flex-col gap-3"
       onSubmit={(event) => {
         event.preventDefault();
         void onAnswer(prompt.id, value);
         setValue("");
       }}
     >
-      <label htmlFor={prompt.id} className="text-sm/6 font-medium text-heading">
+      <label htmlFor={prompt.id} className="text-xs/5 font-medium text-heading">
         {prompt.message}
       </label>
       {prompt.type === "select" ? (
         <Select
+          variant="menu"
+          size="compact"
           label={prompt.message}
           value={value}
           onValueChange={setValue}
@@ -48,6 +50,7 @@ function LoginPromptForm({
         />
       ) : (
         <Input
+          variant="compact"
           id={prompt.id}
           type={prompt.type === "secret" ? "password" : "text"}
           autoComplete="off"
@@ -58,11 +61,15 @@ function LoginPromptForm({
           disabled={busy}
         />
       )}
-      <div className="flex justify-end">
-        <Button type="submit" disabled={busy || (prompt.type === "select" && !value)}>
+      <DialogFooter>
+        <Button
+          size="compact"
+          type="submit"
+          disabled={busy || (prompt.type === "select" && !value)}
+        >
           {busy ? t("settings:loginDialog.submitting") : t("settings:loginDialog.continue")}
         </Button>
-      </div>
+      </DialogFooter>
     </form>
   );
 }
@@ -84,75 +91,66 @@ export function LoginDialog({
         if (!open) void auth.close();
       }}
     >
-      <DialogContent variant="form">
-        <div className="mb-4 flex items-start justify-between gap-4">
-          <div className="flex min-w-0 items-center gap-3">
-            {login && <ProviderLogo id={login.provider} name={name} />}
-            <div>
-              <DialogTitle className="text-base font-semibold text-foreground">
-                {t("settings:loginDialog.connect")}
-                {name}
-              </DialogTitle>
-              <p className="mt-0.5 text-xs/5 text-subtle">
-                {login?.method === "oauth"
-                  ? t("settings:loginDialog.continueWithYourAccount")
-                  : t("settings:loginDialog.configureYourApiKeyAndProviderParameters")}
-              </p>
-            </div>
-          </div>
-          <Button
-            variant="ghost-muted"
-            size="icon-xs"
-            aria-label={t("settings:loginDialog.closeAndCancelSignIn")}
-            onClick={() => void auth.close()}
-            disabled={auth.busy}
-          >
-            <X size={18} />
-          </Button>
-        </div>
+      <DialogContent variant="compact-form">
+        <DialogHeader
+          icon={login ? <ProviderLogo id={login.provider} name={name} /> : undefined}
+          title={`${t("settings:loginDialog.connect")}${name}`}
+          closeLabel={t("settings:loginDialog.closeAndCancelSignIn")}
+          disabled={auth.busy}
+          onClose={() => void auth.close()}
+        />
+        <p className="mt-1 mb-3 text-xs/4 text-subtle">
+          {login?.method === "oauth"
+            ? t("settings:loginDialog.continueWithYourAccount")
+            : t("settings:loginDialog.configureYourApiKeyAndProviderParameters")}
+        </p>
         <div className="min-h-0 overflow-y-auto">
           {auth.error && (
-            <div className="mb-4">
+            <div className="mb-3">
               <Alert>{renderMessage(auth.error)}</Alert>
             </div>
           )}
           {login?.status === "completed" ? (
-            <div className="flex flex-col items-center gap-3 py-8 text-center">
-              <span className="flex size-12 items-center justify-center rounded-full bg-success-tint-50 text-success-text-600">
-                <Check size={24} />
+            <div className="flex flex-col items-center gap-2.5 py-6 text-center">
+              <span className="flex size-10 items-center justify-center rounded-full bg-success-tint-50 text-success-text-600">
+                <Check size={20} />
               </span>
-              <p className="text-lg font-semibold">
+              <p className="text-sm font-semibold text-heading">
                 {t("settings:loginDialog.connectedSuccessfully")}
               </p>
-              <p className="text-sm text-subtle">
+              <p className="text-xs text-subtle">
                 {t("settings:loginDialog.modelsHaveBeenAddedToTheAvailable")}
               </p>
-              <Button onClick={() => void auth.close()}>{t("settings:loginDialog.done")}</Button>
+              <Button size="compact" onClick={() => void auth.close()}>
+                {t("settings:loginDialog.done")}
+              </Button>
             </div>
           ) : login?.status === "failed" || login?.status === "cancelled" ? (
-            <div className="flex flex-col gap-4">
+            <div className="flex flex-col gap-3">
               <Alert>
                 {login.messageKey
                   ? t(login.messageKey, { defaultValue: login.message })
                   : login.message}
               </Alert>
-              <Button onClick={() => void auth.close()}>
-                {t("settings:loginDialog.backToSettings")}
-              </Button>
+              <DialogFooter>
+                <Button size="compact" onClick={() => void auth.close()}>
+                  {t("settings:loginDialog.backToSettings")}
+                </Button>
+              </DialogFooter>
             </div>
           ) : (
-            <div className="flex flex-col gap-5">
+            <div className="flex flex-col gap-3.5">
               {login && (
                 <p
                   role="status"
-                  className="flex items-start gap-2 text-sm/6 break-words text-subtle"
+                  className="flex items-start gap-2 text-xs/5 break-words text-subtle"
                 >
                   {login.prompt ? (
-                    <KeyRound size={16} className="mt-1 shrink-0" />
+                    <KeyRound size={14} className="mt-0.5 shrink-0" />
                   ) : (
                     <LoaderCircle
-                      size={16}
-                      className="mt-1 shrink-0 animate-spin motion-reduce:animate-none"
+                      size={14}
+                      className="mt-0.5 shrink-0 animate-spin motion-reduce:animate-none"
                     />
                   )}
                   <span className="min-w-0 break-words">
@@ -163,13 +161,13 @@ export function LoginDialog({
                 </p>
               )}
               {login?.deviceCode && (
-                <div className="flex items-center justify-between rounded-xl border border-border bg-surface px-4 py-3">
-                  <code className="text-xl font-semibold tracking-[0.18em]">
+                <div className="flex items-center justify-between rounded-lg border border-border bg-surface px-3 py-2">
+                  <code className="font-mono text-base font-semibold tracking-[0.16em]">
                     {login.deviceCode}
                   </code>
                   <Button
-                    variant="ghost"
-                    size="icon-sm"
+                    variant="ghost-muted"
+                    size="icon-xs"
                     aria-label={t("settings:loginDialog.copyDeviceCode")}
                     onClick={() =>
                       void navigator.clipboard
@@ -178,21 +176,25 @@ export function LoginDialog({
                         .catch(() => {})
                     }
                   >
-                    {copied === login.id ? <Check size={16} /> : <Copy size={16} />}
+                    {copied === login.id ? <Check size={14} /> : <Copy size={14} />}
                   </Button>
                 </div>
               )}
               {login?.links.map((link) => (
-                <div key={link.url} className="flex items-center gap-2">
-                  <Button variant="outline" onClick={() => void auth.openLink(link.url)}>
-                    <ExternalLink size={15} />
+                <div key={link.url} className="flex items-center gap-1.5">
+                  <Button
+                    variant="outline"
+                    size="compact"
+                    onClick={() => void auth.openLink(link.url)}
+                  >
+                    <ExternalLink size={13} />
                     {link.labelKey
                       ? t(link.labelKey, { defaultValue: link.label ?? "" })
                       : (link.label ?? t("settings:loginDialog.openAuthorizationLink"))}
                   </Button>
                   <Button
                     variant="ghost-muted"
-                    size="icon-sm"
+                    size="icon-xs"
                     aria-label={t("settings:loginDialog.copyAuthorizationLink")}
                     onClick={() =>
                       void navigator.clipboard
@@ -201,7 +203,7 @@ export function LoginDialog({
                         .catch(() => {})
                     }
                   >
-                    {copied === link.url ? <Check size={16} /> : <Copy size={16} />}
+                    {copied === link.url ? <Check size={14} /> : <Copy size={14} />}
                   </Button>
                 </div>
               ))}
@@ -213,7 +215,7 @@ export function LoginDialog({
                   onAnswer={auth.answer}
                 />
               )}
-              <p className="text-xs/5 text-muted">
+              <p className="text-[11px]/4 text-muted">
                 {t("settings:loginDialog.credentialsAreSavedOnlyOnThisComputer")}
               </p>
             </div>
