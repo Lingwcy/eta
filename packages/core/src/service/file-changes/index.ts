@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { constants } from "node:fs";
-import { lstat, mkdir, open, readdir, realpath, stat } from "node:fs/promises";
+import { lstat, mkdir, open, readdir, realpath } from "node:fs/promises";
 import { join, relative, resolve } from "node:path";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import type { EntryId } from "@eta/agent";
@@ -117,7 +117,11 @@ async function readArtifact(path: string) {
     } catch {
       throw new CoreError({ code: "StorageCorrupt", message: "文件修改记录编码无效" });
     }
-    return Schema.decodeUnknownSync(ArtifactSchema)(JSON.parse(json));
+    try {
+      return Schema.decodeUnknownSync(ArtifactSchema)(JSON.parse(json));
+    } catch {
+      throw new CoreError({ code: "StorageCorrupt", message: "文件修改记录格式无效" });
+    }
   } finally {
     await file.close();
   }
@@ -201,7 +205,16 @@ export class FileChangeService extends Context.Service<
                   /^[a-f0-9]{64}\.json$/.test(name),
                 );
                 const sizes = await Promise.all(
-                  names.map(async (name) => (await stat(join(directory, name))).size),
+                  names.map(async (name) => {
+                    try {
+                      const info = await lstat(join(directory, name));
+                      return info.isFile() ? info.size : 0;
+                    } catch (error) {
+                      if (error instanceof Error && "code" in error && error.code === "ENOENT")
+                        return 0;
+                      throw error;
+                    }
+                  }),
                 );
                 quota = { count: names.length, bytes: sizes.reduce((sum, size) => sum + size, 0) };
               }
@@ -284,23 +297,29 @@ export class FileChangeService extends Context.Service<
             return { status: "unavailable", reason: "too-large" } as const;
           const legacy = /^legacy:([1-9]\d*):(\d+)$/.exec(input.changeId);
           if (legacy) {
+            const entryId = Number(legacy[1]);
+            const messageIndex = Number(legacy[2]);
+            if (!Number.isSafeInteger(entryId) || !Number.isSafeInteger(messageIndex))
+              return yield* new CoreError({ code: "InvalidInput", message: "文件修改标识无效" });
             const storage = yield* repository.open(thread.sessionRef);
             return yield* adapter("无法读取历史文件修改", async (): Promise<DiffContent> => {
               try {
-                const record = await storage.entry(
-                  Number(legacy[1]) as EntryId,
-                  BACKGROUND_CONTEXT,
-                );
-                const message = record?.entry.model?.[Number(legacy[2])];
+                const record = await storage.entry(entryId as EntryId, BACKGROUND_CONTEXT);
+                const message = record?.entry.model?.[messageIndex];
                 if (
                   message?.role !== "toolResult" ||
                   message.toolName !== "edit" ||
                   message.isError
                 )
                   return { status: "unavailable", reason: "not-recorded" };
-                const details = Schema.decodeUnknownSync(Schema.Struct({ patch: Schema.String }))(
-                  message.details,
-                );
+                const details = message.details;
+                if (
+                  !details ||
+                  typeof details !== "object" ||
+                  !("patch" in details) ||
+                  typeof details.patch !== "string"
+                )
+                  return { status: "unavailable", reason: "not-recorded" };
                 if (Buffer.byteLength(details.patch) > MAX_ARTIFACT_BYTES)
                   return { status: "unavailable", reason: "too-large" };
                 return { status: "ready", path: "", patch: details.patch };
