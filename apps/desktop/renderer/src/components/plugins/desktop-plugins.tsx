@@ -1,12 +1,14 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
   Blocks,
   BookOpen,
+  Check,
   CheckCircle2,
   ChevronDown,
   ChevronRight,
   CircleAlert,
+  Copy,
   Download,
   FolderOpen,
   HeartPulse,
@@ -35,8 +37,61 @@ import { Input } from "@/components/ui/input";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Spinner } from "@/components/ui/spinner";
 import { ToastNotice, ToastScope } from "@/components/ui/toast";
+import { cn } from "@/lib/utils";
 import { readCachedPluginsSnapshot, writeCachedPluginsSnapshot } from "../tabs/panel-snapshots";
 import { PluginIcon } from "./plugin-icon";
+
+function CopyIdButton({ value }: { value: string }) {
+  const [copied, setCopied] = useState(false);
+  const [statusMessage, setStatusMessage] = useState("");
+  const timerRef = useRef<number | undefined>(undefined);
+
+  useEffect(
+    () => () => {
+      if (timerRef.current !== undefined) window.clearTimeout(timerRef.current);
+    },
+    [],
+  );
+
+  const handleCopy = () => {
+    void navigator.clipboard
+      ?.writeText(value)
+      .then(() => {
+        if (timerRef.current !== undefined) window.clearTimeout(timerRef.current);
+        setCopied(true);
+        setStatusMessage(t("chat:codeBlock.copied"));
+        timerRef.current = window.setTimeout(() => {
+          setCopied(false);
+          setStatusMessage("");
+          timerRef.current = undefined;
+        }, 1500);
+      })
+      .catch(() => {
+        setCopied(false);
+      });
+  };
+
+  return (
+    <span className="inline-flex shrink-0 items-center">
+      <Button
+        variant="ghost-muted"
+        size="icon-tiny"
+        aria-label={t(copied ? "chat:codeBlock.copied" : "chat:codeBlock.copy")}
+        title={t(copied ? "chat:codeBlock.copied" : "chat:codeBlock.copy")}
+        onClick={handleCopy}
+      >
+        {copied ? (
+          <Check size={11} strokeWidth={2} aria-hidden="true" />
+        ) : (
+          <Copy size={11} strokeWidth={1.85} aria-hidden="true" />
+        )}
+      </Button>
+      <span className="sr-only" role="status">
+        {statusMessage}
+      </span>
+    </span>
+  );
+}
 
 type DetailTab = "details" | "features" | "runtime";
 
@@ -472,7 +527,11 @@ export function DesktopPlugins({
                 disabled={busy || loading}
                 onClick={() => void refreshPlugins()}
               >
-                {loading ? <Spinner size="sm" /> : <RefreshCw size={12} />}
+                {loading ? (
+                  <Spinner size="sm" />
+                ) : (
+                  <RefreshCw size={12} className={cn(busy && "motion-safe:animate-spin")} />
+                )}
               </Button>
             </div>
 
@@ -651,7 +710,7 @@ export function DesktopPlugins({
                         (!selected.runtime || selected.runtime.installed) &&
                         !selectedTask && (
                           <Button
-                            variant="outline"
+                            variant="secondary"
                             size="compact"
                             disabled={busy || checkingId === selected.id}
                             onClick={() => void checkHealth(selected.id)}
@@ -693,7 +752,7 @@ export function DesktopPlugins({
 
                 {/* Live Task Progress Banner */}
                 {selectedTask && (
-                  <div className="mb-4 space-y-2 rounded-lg border border-border-soft bg-panel px-3.5 py-3 text-xs">
+                  <div className="mb-4 space-y-2 rounded-xl bg-contrast/[0.04] px-3.5 py-3 text-xs">
                     <div className="flex items-center justify-between gap-3">
                       <div className="flex items-center gap-2 font-medium text-heading">
                         <Spinner size="sm" />
@@ -721,7 +780,7 @@ export function DesktopPlugins({
 
                 {/* Error Banner */}
                 {selected.error && (
-                  <div className="mb-4 flex items-start gap-2 rounded-lg border border-danger-500/30 bg-danger-text-500/5 px-3.5 py-2.5 text-xs text-danger-text-600">
+                  <div className="mb-4 flex items-start gap-2 rounded-xl bg-danger-tint-50 px-3.5 py-2.5 text-xs text-danger-text-600">
                     <CircleAlert size={15} className="mt-0.5 shrink-0" />
                     <span className="break-words">{selected.error}</span>
                   </div>
@@ -729,7 +788,7 @@ export function DesktopPlugins({
 
                 {/* Health Check Banner */}
                 {health && !selectedTask && (
-                  <div className="mb-4 flex items-start justify-between gap-3 rounded-lg border border-border-soft bg-panel px-3.5 py-2.5 text-xs">
+                  <div className="mb-4 flex items-start justify-between gap-3 rounded-xl bg-contrast/[0.04] px-3.5 py-2.5 text-xs">
                     <div className="min-w-0 space-y-1">
                       <div className="flex items-center gap-1.5 font-medium text-heading">
                         {health.ok ? (
@@ -837,7 +896,7 @@ export function DesktopPlugins({
                                 selected.descriptionZh,
                               )}
                             </p>
-                            <p className="rounded-lg border border-border-soft bg-panel px-3.5 py-2.5 text-xs text-subtle">
+                            <p className="rounded-xl bg-contrast/[0.035] px-3.5 py-2.5 text-xs text-subtle">
                               {t("plugins:detail.enableHint")}
                             </p>
                           </div>
@@ -848,7 +907,7 @@ export function DesktopPlugins({
                     {effectiveTab === "features" && (
                       <div className="space-y-5">
                         {!selected.enabled && (
-                          <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border-soft bg-panel px-3.5 py-2.5 text-xs text-subtle">
+                          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-contrast/[0.035] px-3.5 py-2.5 text-xs text-subtle">
                             <span>{t("plugins:detail.toolsDisabledHint")}</span>
                             {(!selected.runtime || selected.runtime.installed) && !selectedTask && (
                               <Button
@@ -872,7 +931,7 @@ export function DesktopPlugins({
                             </span>
                           </div>
                           {displayTools.length > 0 ? (
-                            <div className="divide-y divide-border-soft rounded-lg border border-border-soft bg-panel">
+                            <div className="divide-y divide-border-soft rounded-xl bg-contrast/[0.035]">
                               {displayTools.map((tool) => (
                                 <div key={tool.name} className="px-3.5 py-2.5">
                                   <div className="flex flex-wrap items-center gap-2">
@@ -896,7 +955,7 @@ export function DesktopPlugins({
                               ))}
                             </div>
                           ) : (
-                            <p className="rounded-lg border border-border-soft bg-panel px-3.5 py-2.5 text-xs text-subtle">
+                            <p className="rounded-xl bg-contrast/[0.035] px-3.5 py-2.5 text-xs text-subtle">
                               {t("plugins:detail.toolsDisabledHint")}
                             </p>
                           )}
@@ -908,7 +967,7 @@ export function DesktopPlugins({
                               <BookOpen size={13} className="text-subtle" aria-hidden="true" />
                               <span>{t("plugins:detail.skillsTitle")}</span>
                             </div>
-                            <p className="rounded-lg border border-border-soft bg-panel px-3.5 py-2.5 text-xs text-muted">
+                            <p className="rounded-xl bg-contrast/[0.035] px-3.5 py-2.5 text-xs text-muted">
                               {t("plugins:detail.skillsSummary", { count: selected.skillCount })}
                             </p>
                           </section>
@@ -918,12 +977,12 @@ export function DesktopPlugins({
 
                     {effectiveTab === "runtime" && selected.runtime && (
                       <section className="space-y-4">
-                        <div className="rounded-lg border border-border-soft bg-panel p-4">
+                        <div className="rounded-xl bg-contrast/[0.035] p-4">
                           <div className="flex flex-wrap items-center justify-between gap-3">
                             <div className="space-y-1">
                               <div className="flex items-center gap-2 text-sm font-medium text-heading">
                                 <span>{t("plugins:detail.runtimeTitle")}</span>
-                                <span className="rounded bg-surface px-1.5 py-0.5 text-[11px] font-normal text-muted">
+                                <span className="rounded-full bg-contrast/[0.06] px-2 py-0.5 text-[11px] font-normal text-muted">
                                   {selected.runtime.installed
                                     ? t("plugins:detail.runtimeInstalled")
                                     : t("plugins:detail.runtimeMissing")}
@@ -951,7 +1010,7 @@ export function DesktopPlugins({
                               )}
                               {selected.runtime.installed && !selectedTask && (
                                 <Button
-                                  variant="outline"
+                                  variant="secondary"
                                   size="compact"
                                   disabled={busy || checkingId === selected.id}
                                   onClick={() => void checkHealth(selected.id)}
@@ -998,7 +1057,7 @@ export function DesktopPlugins({
                           </dl>
                         </div>
 
-                        <p className="rounded-lg border border-border-soft bg-panel px-3.5 py-2.5 text-xs text-subtle">
+                        <p className="rounded-xl bg-contrast/[0.035] px-3.5 py-2.5 text-xs text-subtle">
                           {t("plugins:detail.enableHint")}
                         </p>
                       </section>
@@ -1011,10 +1070,16 @@ export function DesktopPlugins({
                       <h3 className="text-xs font-medium text-heading">
                         {t("plugins:detail.metaInstallation")}
                       </h3>
-                      <dl className="grid grid-cols-[64px_minmax(0,1fr)] gap-x-2 gap-y-2">
+                      <dl className="grid grid-cols-[64px_minmax(0,1fr)] items-center gap-x-2 gap-y-2">
                         <dt className="text-subtle">{t("plugins:detail.metaIdentifier")}</dt>
-                        <dd className="truncate font-mono text-[11px] text-strong">
-                          {selected.id}
+                        <dd className="flex min-w-0 items-center gap-1">
+                          <span
+                            title={selected.id}
+                            className="min-w-0 flex-1 truncate font-mono text-[11px] text-strong"
+                          >
+                            {selected.id}
+                          </span>
+                          <CopyIdButton value={selected.id} />
                         </dd>
 
                         <dt className="text-subtle">{t("plugins:detail.metaVersion")}</dt>
@@ -1065,7 +1130,7 @@ export function DesktopPlugins({
                           {categoryTags.map((tag) => (
                             <span
                               key={tag}
-                              className="rounded border border-border-soft bg-panel px-1.5 py-0.5 text-[11px] text-muted"
+                              className="rounded-full bg-contrast/[0.05] px-2 py-0.5 text-[11px] text-muted"
                             >
                               {tag}
                             </span>

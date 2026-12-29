@@ -24,7 +24,7 @@ export function SettingsRow({
     <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2.5 py-2.5 min-[901px]:flex-nowrap">
       <div className="flex min-w-0 flex-1 items-center gap-3">
         {icon && (
-          <div className="grid size-8 shrink-0 place-items-center rounded-lg border border-border/60 bg-surface-subtle text-muted">
+          <div className="grid size-8 shrink-0 place-items-center rounded-lg bg-contrast/[0.045] text-muted">
             {icon}
           </div>
         )}

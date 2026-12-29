@@ -69,23 +69,33 @@ export function scheduleFingerprint(input: unknown) {
     .digest("hex");
 }
 
+/** Stored map entries are own JSON fields, never properties inherited from Object.prototype. */
+export function ownRecordEntry<T>(record: Readonly<Record<string, T>>, key: string): T | undefined {
+  return Object.hasOwn(record, key) ? record[key] : undefined;
+}
+
+/** Define an own enumerable property without triggering Object.prototype.__proto__'s setter. */
+export function setOwnRecordEntry<T>(record: Record<string, T>, key: string, value: T): void {
+  Object.defineProperty(record, key, {
+    value,
+    enumerable: true,
+    configurable: true,
+    writable: true,
+  });
+}
+
 /** Stored requests are own JSON fields, never entries inherited from Object.prototype. */
 export function getScheduleRequest(
   state: Pick<ScheduleStoreState, "requests">,
   requestId: string,
 ): ScheduleRequest | undefined {
-  return Object.hasOwn(state.requests, requestId) ? state.requests[requestId] : undefined;
+  return ownRecordEntry(state.requests, requestId);
 }
 
 function recordScheduleRequest(state: ScheduleDraft, request: ScheduleRequest): ScheduleRequest {
   const receipt = compactScheduleRequest(request);
   // Assignment to a new __proto__ key invokes Object.prototype's setter instead of storing it.
-  Object.defineProperty(state.requests, receipt.requestId, {
-    value: receipt,
-    enumerable: true,
-    configurable: true,
-    writable: true,
-  });
+  setOwnRecordEntry(state.requests, receipt.requestId, receipt);
   return receipt;
 }
 
@@ -130,7 +140,7 @@ function checkChange(state: ScheduleDraft, threadId: string, change: ScheduleCha
     if (nextScheduleSlot(change.rule, now) === null) invalid("执行时间必须在未来");
     return;
   }
-  const schedule = state.schedules[change.scheduleId];
+  const schedule = ownRecordEntry(state.schedules, change.scheduleId);
   if (!schedule || schedule.deletedAt !== undefined || schedule.threadId !== threadId)
     invalid("定时任务不存在于当前会话");
   if (schedule.revision !== change.expectedRevision) invalid("定时任务已变更，请重新加载后重试");
@@ -173,7 +183,10 @@ function applyChange(
     };
   } else {
     scheduleId = change.scheduleId;
-    const { blockedReason: _blockedReason, ...current } = state.schedules[scheduleId];
+    const { blockedReason: _blockedReason, ...current } = ownRecordEntry(
+      state.schedules,
+      scheduleId,
+    )!;
     const patch = change.action === "update" ? change.patch : {};
     const rule = patch.rule ?? current.rule;
     const status =
@@ -284,7 +297,9 @@ export function proposeScheduleChange(
   try {
     const workspaceId = threadWorkspace(catalog, input.threadId);
     checkChange(state, input.threadId, input.change, now);
-    const replaced = input.replaces ? state.proposals[input.replaces.proposalId] : undefined;
+    const replaced = input.replaces
+      ? ownRecordEntry(state.proposals, input.replaces.proposalId)
+      : undefined;
     if (
       input.replaces &&
       (!replaced ||
@@ -344,7 +359,7 @@ export function decideScheduleProposal(
   const fingerprint = scheduleFingerprint({ kind: approved ? "approve" : "reject", ...input });
   const existing = replay(state, input.requestId, fingerprint);
   if (existing) return existing;
-  const proposal = state.proposals[input.proposalId];
+  const proposal = ownRecordEntry(state.proposals, input.proposalId);
   if (!proposal) invalid("待确认提案不存在");
   let request: ScheduleRequest = {
     requestId: input.requestId,
@@ -436,7 +451,9 @@ export function settleScheduleRequests(
         left.createdAt - right.createdAt || left.requestId.localeCompare(right.requestId),
     );
   for (let request of pending) {
-    const proposal = request.proposalId ? state.proposals[request.proposalId] : undefined;
+    const proposal = request.proposalId
+      ? ownRecordEntry(state.proposals, request.proposalId)
+      : undefined;
     try {
       const workspaceId = threadWorkspace(catalog, threadId);
       if (
@@ -521,7 +538,7 @@ export function runScheduleNow(
           };
       }
     }
-    const schedule = state.schedules[input.scheduleId];
+    const schedule = ownRecordEntry(state.schedules, input.scheduleId)!;
     const occurrenceId = randomUUID();
     state.occurrences[occurrenceId] = {
       id: occurrenceId,

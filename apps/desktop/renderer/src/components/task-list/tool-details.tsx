@@ -124,7 +124,7 @@ export function ToolDetails({
         <ToolBranch continued={webSearchDetails.results.length > 0}>
           <div className="flex flex-wrap items-center gap-1.5 text-xs">
             <span
-              className="inline-flex items-center gap-1 rounded-md border border-(--task-border)/50 bg-(--task-chip-bg) px-1.5 py-0.5 text-[11px]/[15px] font-medium text-(--task-primary)"
+              className="inline-flex items-center gap-1 rounded-md bg-(--task-chip-bg) px-1.5 py-0.5 text-[11px]/[15px] font-medium text-(--task-primary)"
               title={
                 webSearchDetails.model
                   ? `${webSearchDetails.providerName} · ${webSearchDetails.model}`
@@ -150,7 +150,7 @@ export function ToolDetails({
               {webSearchDetails.results.map((item) => (
                 <li
                   key={item.url}
-                  className="rounded-lg border border-(--task-border)/40 bg-(--task-chip-bg)/40 px-2.5 py-1.5 text-xs"
+                  className="rounded-lg bg-(--task-chip-bg)/50 px-2.5 py-1.5 text-xs transition-colors hover:bg-(--task-chip-bg)/80"
                 >
                   <div className="flex items-start justify-between gap-2">
                     <button
@@ -192,7 +192,7 @@ export function ToolDetails({
               type="button"
               onClick={() => openExternalSafely(webFetchDetails.finalUrl)}
               title={webFetchDetails.finalUrl}
-              className="inline-flex min-w-0 max-w-full cursor-pointer items-center gap-1 rounded-md border border-(--task-border)/50 bg-(--task-chip-bg) px-1.5 py-0.5 text-[11px]/[15px] font-medium text-(--task-primary) hover:underline"
+              className="inline-flex min-w-0 max-w-full cursor-pointer items-center gap-1 rounded-md bg-(--task-chip-bg) px-1.5 py-0.5 text-[11px]/[15px] font-medium text-(--task-primary) hover:underline"
             >
               <Globe size={12} className="shrink-0" aria-hidden="true" />
               <span className="truncate">{webFetchDetails.title ?? webFetchDetails.finalUrl}</span>
@@ -208,7 +208,7 @@ export function ToolDetails({
           <div className="flex min-w-0 items-center gap-1">
             <span>{t("chat:toolDetails.file")}</span>
             <span
-              className="inline-flex min-w-0 items-center gap-1 rounded-md border border-(--task-border)/50 bg-(--task-chip-bg) px-1.5 py-0.5 text-(--task-primary)"
+              className="inline-flex min-w-0 items-center gap-1 rounded-md bg-(--task-chip-bg) px-1.5 py-0.5 text-(--task-primary)"
               title={resource}
             >
               <FileCode2 size={14} className="shrink-0" aria-hidden="true" />
