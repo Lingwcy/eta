@@ -29,7 +29,12 @@ import type { SubagentCommand } from "@eta/core/shared/subagents";
 import { readFile, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { resolve, basename } from "node:path";
-import type { ImageAttachment, ImageSource, ImageProcessor } from "@eta/core/images/types";
+import {
+  supportsNativeMedia,
+  type ImageAttachment,
+  type ImageSource,
+  type ImageProcessor,
+} from "@eta/core/images/types";
 import { randomUUID } from "node:crypto";
 import { registerBunOAuthFlows as registerBundledOAuthFlows } from "@earendil-works/pi-ai/bun-oauth";
 import { createModels } from "@earendil-works/pi-ai";
@@ -364,7 +369,11 @@ async function createLocalDesktopApplication(
         if (bytes.length > 32 * 1024 * 1024)
           throw new LocalizedError("errors:bootstrap.theImageFileExceeds32Mib");
         const model = provider && modelId ? models.models.getModel(provider, modelId) : undefined;
-        return processImage(bytes, name, model?.inputLimits?.images?.resize);
+        const preserveNativeMedia = supportsNativeMedia(provider);
+        return processImage(bytes, name, {
+          ...model?.inputLimits?.images?.resize,
+          ...(preserveNativeMedia ? { preserveNativeMedia: true } : {}),
+        });
       },
       library: async (): Promise<DesktopLibrary> => {
         const state = await run(catalog.read);
@@ -447,6 +456,7 @@ async function createLocalDesktopApplication(
           workspaceCwd,
           processImage,
           imageResize: model?.inputLimits?.images?.resize,
+          preserveNativeMedia: supportsNativeMedia(input.provider),
         });
       },
       resolveWorkspaceFilePath: async (path: string, workspaceId?: string) =>

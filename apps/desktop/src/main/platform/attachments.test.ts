@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import type { ImageProcessor } from "@eta/core/images/types";
+import { processImage as realProcessImage } from "@eta/core/node/images";
 import { afterEach, expect, test, vi } from "vite-plus/test";
 import {
   ATTACHMENT_FOLDER_MAX_ENTRIES,
@@ -11,6 +12,7 @@ import {
   ATTACHMENT_TEXT_MAX_INLINE_BYTES,
   ATTACHMENT_TEXT_MAX_INLINE_LINES,
   ATTACHMENT_TEXT_MAX_RAW_BYTES,
+  ATTACHMENT_VIDEO_MAX_BYTES,
   prepareComposerAttachment,
 } from "./attachments.ts";
 
@@ -435,3 +437,121 @@ test.skipIf(process.platform === "win32")(
     });
   },
 );
+
+test("preserves native GIF and MP4 when preserveNativeMedia is enabled and keeps default behavior otherwise", async () => {
+  const workspace = await makeTempDir("eta-attach-media-ws-");
+  const outside = await makeTempDir("eta-attach-media-out-");
+  const gifBytes = Buffer.from(
+    "R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7",
+    "base64",
+  );
+  const mp4Bytes = Buffer.from("000000186674797069736f6d0000020069736f6d6d703431", "hex");
+
+  const gifPath = join(workspace, "anim.gif");
+  const wsMp4Path = join(workspace, "clip.mp4");
+  const extMp4Path = join(outside, "demo.mp4");
+  const corruptMp4Path = join(workspace, "corrupt.mp4");
+  await writeFile(gifPath, gifBytes);
+  await writeFile(wsMp4Path, mp4Bytes);
+  await writeFile(extMp4Path, mp4Bytes);
+  await writeFile(corruptMp4Path, Buffer.from("not an mp4 file\x00\x01", "binary"));
+
+  // Default (non-Antigravity): GIF converts to PNG, workspace MP4 becomes file-ref, external MP4 fails.
+  const defaultGif = await prepareComposerAttachment({
+    source: { path: gifPath },
+    workspaceCwd: workspace,
+    processImage: realProcessImage,
+  });
+  expect(defaultGif).toMatchObject({
+    status: "ready",
+    kind: "image",
+    attachment: { mimeType: "image/png" },
+  });
+  expect(
+    await prepareComposerAttachment({
+      source: { path: wsMp4Path },
+      workspaceCwd: workspace,
+      processImage: realProcessImage,
+    }),
+  ).toMatchObject({ status: "ready", kind: "file-ref", name: "clip.mp4" });
+  expect(
+    await prepareComposerAttachment({
+      source: { path: extMp4Path },
+      workspaceCwd: workspace,
+      processImage: realProcessImage,
+    }),
+  ).toEqual({ status: "error", reason: "unsupported-binary", name: "demo.mp4" });
+
+  // Antigravity ACP (preserveNativeMedia: true): GIF stays raw image/gif, MP4 becomes native video/mp4.
+  const nativeGif = await prepareComposerAttachment({
+    source: { path: gifPath },
+    workspaceCwd: workspace,
+    processImage: realProcessImage,
+    preserveNativeMedia: true,
+  });
+  expect(nativeGif).toEqual({
+    status: "ready",
+    kind: "image",
+    name: "anim.gif",
+    size: gifBytes.length,
+    attachment: {
+      type: "image",
+      name: "anim.gif",
+      mimeType: "image/gif",
+      data: gifBytes.toString("base64"),
+    },
+  });
+
+  const nativeMp4 = await prepareComposerAttachment({
+    source: { path: extMp4Path },
+    workspaceCwd: workspace,
+    processImage: realProcessImage,
+    preserveNativeMedia: true,
+  });
+  expect(nativeMp4).toEqual({
+    status: "ready",
+    kind: "video",
+    name: "demo.mp4",
+    size: mp4Bytes.length,
+    attachment: {
+      type: "image",
+      name: "demo.mp4",
+      mimeType: "video/mp4",
+      data: mp4Bytes.toString("base64"),
+    },
+  });
+
+  const blobMp4 = await prepareComposerAttachment({
+    source: { data: mp4Bytes.toString("base64"), name: "pasted.mp4", mimeType: "video/mp4" },
+    processImage: realProcessImage,
+    preserveNativeMedia: true,
+  });
+  expect(blobMp4).toMatchObject({
+    status: "ready",
+    kind: "video",
+    name: "pasted.mp4",
+    attachment: { mimeType: "video/mp4", data: mp4Bytes.toString("base64") },
+  });
+
+  expect(
+    await prepareComposerAttachment({
+      source: { path: corruptMp4Path },
+      workspaceCwd: workspace,
+      processImage: realProcessImage,
+      preserveNativeMedia: true,
+    }),
+  ).toEqual({ status: "error", reason: "unreadable", name: "corrupt.mp4" });
+
+  const hugeMp4 = Buffer.alloc(ATTACHMENT_VIDEO_MAX_BYTES + 16);
+  mp4Bytes.copy(hugeMp4, 0);
+  const hugeMp4Path = join(workspace, "huge.mp4");
+  await writeFile(hugeMp4Path, hugeMp4);
+  expect(
+    await prepareComposerAttachment({
+      source: { path: hugeMp4Path },
+      workspaceCwd: workspace,
+      processImage: realProcessImage,
+      preserveNativeMedia: true,
+    }),
+  ).toEqual({ status: "error", reason: "too-large", name: "huge.mp4" });
+});

@@ -20,7 +20,7 @@ Chats carry a small touch of the season, such as falling snow and a snowman on t
 
 ## Use Antigravity locally
 
-Install and sign in to `agy` on this computer, then restart Eta and choose an **Antigravity** model in a local chat. You can attach images directly, choose a thinking level on supported models and continue the same native session after restarting Eta. If the CLI does not support image input over ACP, update `agy` and resend the message.
+Install and sign in to `agy` on this computer, then restart Eta and choose an **Antigravity** model in a local chat. You can attach images, animated GIFs, and MP4 videos natively, choose a thinking level on supported models and continue the same native session after restarting Eta. If the CLI does not support image or video input over ACP, update `agy` and resend the message.
 
 Antigravity runs its own tools and enforces its own permissions. Read-only selects its Plan mode, not an operating-system sandbox. Workspace write lets it edit workspace files. When it requests permission, review the action and approve once or deny it. Full access skips permission prompts.
 

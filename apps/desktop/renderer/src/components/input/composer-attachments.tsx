@@ -3,13 +3,14 @@ import {
   AlertCircle,
   FileDiff,
   FileText,
+  Film,
   Folder,
   ImageIcon,
   LoaderCircle,
   Terminal,
   X,
 } from "lucide-react";
-import type { ImageAttachment, ImageSource } from "@eta/core/images/types";
+import { isVideoMimeType, type ImageAttachment, type ImageSource } from "@eta/core/images/types";
 import type {
   ComposerContextItem,
   ComposerContextKind,
@@ -19,7 +20,7 @@ import { renderMessage, type Message } from "@/i18n/messages";
 import { cn } from "@/lib/utils";
 import { FileTypeIcon } from "@/components/files/file-type-icon";
 
-export type ComposerAttachmentKind = "image" | ComposerContextKind;
+export type ComposerAttachmentKind = "image" | "video" | ComposerContextKind;
 
 export interface ComposerAttachmentItem {
   readonly id: string;
@@ -97,8 +98,8 @@ export function ComposerAttachments({
   onOpenFile?: (request: { path: string; line?: number; endLine?: number }) => void;
 }) {
   useTranslation();
-  const images = items.filter((item) => item.kind === "image");
-  const chips = items.filter((item) => item.kind !== "image");
+  const images = items.filter((item) => item.kind === "image" || item.kind === "video");
+  const chips = items.filter((item) => item.kind !== "image" && item.kind !== "video");
 
   const labelCounts = new Map<string, number>();
   for (const chip of chips) {
@@ -119,20 +120,46 @@ export function ComposerAttachments({
               title={renderMessage(item.error) ?? item.path ?? item.label}
             >
               {item.image ? (
-                <img
-                  src={`data:${item.image.mimeType};base64,${item.image.data}`}
-                  alt={item.label}
-                  className="size-full object-cover"
-                />
+                isVideoMimeType(item.image.mimeType) ? (
+                  <>
+                    <video
+                      src={`data:${item.image.mimeType};base64,${item.image.data}`}
+                      muted
+                      playsInline
+                      preload="metadata"
+                      aria-label={item.label}
+                      className="size-full object-cover"
+                    />
+                    <span
+                      className="pointer-events-none absolute bottom-1 left-1 inline-flex size-4 items-center justify-center rounded bg-surface/90 text-heading"
+                      aria-hidden="true"
+                    >
+                      <Film size={10} />
+                    </span>
+                  </>
+                ) : (
+                  <img
+                    src={`data:${item.image.mimeType};base64,${item.image.data}`}
+                    alt={item.label}
+                    className="size-full object-cover"
+                  />
+                )
               ) : (
                 <div
                   className="flex size-full items-center justify-center"
                   aria-label={
-                    renderMessage(item.error) ?? t("chat:imageAttachments.processingImage")
+                    renderMessage(item.error) ??
+                    (item.kind === "video"
+                      ? t("chat:imageAttachments.processingVideo")
+                      : t("chat:imageAttachments.processingImage"))
                   }
                 >
                   {item.error ? (
-                    <ImageIcon size={18} className="text-danger-text-500" aria-hidden="true" />
+                    item.kind === "video" ? (
+                      <Film size={18} className="text-danger-text-500" aria-hidden="true" />
+                    ) : (
+                      <ImageIcon size={18} className="text-danger-text-500" aria-hidden="true" />
+                    )
                   ) : (
                     <LoaderCircle
                       size={16}

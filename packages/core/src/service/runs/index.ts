@@ -1,6 +1,12 @@
 import { AgentResourcesService } from "../resources/index.ts";
 import { imageInput } from "../../images/content.ts";
-import type { ImageAttachment } from "../../images/types.ts";
+import {
+  DEFAULT_IMAGE_LIMITS,
+  hasMp4Magic,
+  isVideoMimeType,
+  supportsNativeMedia,
+  type ImageAttachment,
+} from "../../images/types.ts";
 import { realpath, stat } from "node:fs/promises";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import { Context, Effect, Layer } from "effect";
@@ -258,7 +264,11 @@ export class RunSupervisorService extends Context.Service<
         ) {
           const content = yield* adapter(
             "图片或消息无效",
-            async () => imageInput(prompt, images, (32 * 1024 * 1024 * 4) / 3),
+            async () =>
+              imageInput(prompt, images, (32 * 1024 * 1024 * 4) / 3, {
+                allowVideo: true,
+                allowNativeMedia: true,
+              }),
             "InvalidInput",
           );
           if (!["reject", "steer", "followUp"].includes(whenBusy))
@@ -325,11 +335,27 @@ export class RunSupervisorService extends Context.Service<
             );
             const model =
               agent.model && models.models.getModel(agent.model.provider, agent.model.modelId);
+            const nativeMedia = supportsNativeMedia(model?.provider ?? agent.model?.provider);
+            if (!nativeMedia && images?.some((item) => isVideoMimeType(item.mimeType)))
+              return yield* new CoreError({
+                code: "InvalidInput",
+                message: "当前模型不支持原生视频附件，请切换到 Antigravity 模型或移除视频附件",
+              });
             const maximum = model?.inputLimits?.images?.maxPerMessage;
             if (maximum && images && images.length > maximum)
               return yield* new CoreError({
                 code: "InvalidInput",
                 message: `当前模型每条消息最多支持 ${maximum} 张图片`,
+              });
+            if (
+              images?.some(
+                (item) =>
+                  isVideoMimeType(item.mimeType) && !hasMp4Magic(Buffer.from(item.data, "base64")),
+              )
+            )
+              return yield* new CoreError({
+                code: "InvalidInput",
+                message: "视频数据无效",
               });
             const prepared =
               images?.length && resources.processImage
@@ -338,10 +364,18 @@ export class RunSupervisorService extends Context.Service<
                     () =>
                       Promise.all(
                         images.map(async (image) => {
+                          const fallbackName = isVideoMimeType(image.mimeType)
+                            ? "video.mp4"
+                            : image.mimeType === "image/gif"
+                              ? "image.gif"
+                              : "image.png";
                           const next = await resources.processImage!(
                             Buffer.from(image.data, "base64"),
-                            image.name ?? "image.png",
-                            model?.inputLimits?.images?.resize,
+                            image.name ?? fallbackName,
+                            {
+                              ...model?.inputLimits?.images?.resize,
+                              ...(nativeMedia ? { preserveNativeMedia: true } : {}),
+                            },
                           );
                           return {
                             ...next,
@@ -354,7 +388,17 @@ export class RunSupervisorService extends Context.Service<
                     "InvalidInput",
                   )
                 : images;
-            const input = prepared?.length ? imageInput(prompt, prepared) : content;
+            const input = prepared?.length
+              ? yield* adapter(
+                  "图片或消息无效",
+                  async () =>
+                    imageInput(prompt, prepared, DEFAULT_IMAGE_LIMITS.maxBytes, {
+                      allowVideo: nativeMedia,
+                      allowNativeMedia: nativeMedia,
+                    }),
+                  "InvalidInput",
+                )
+              : content;
             const handle = yield* adapter("无法提交消息", async () => {
               if (append && (leases.get(runtime) !== owner || owner.closing || runtime.disposed))
                 throw new CoreError({ code: "Busy", message: "执行已结束或正在停止，请重新发送" });
