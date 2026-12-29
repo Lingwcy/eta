@@ -1,10 +1,11 @@
 import { useTranslation } from "react-i18next";
 import { t } from "@/i18n";
 import { useEffect, useRef, useState } from "react";
-import { Popover } from "@base-ui/react/popover";
 import { Clock3 } from "lucide-react";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Button } from "@/components/ui/button";
+import { Popover, PopoverContent, PopoverSeparator, PopoverTrigger } from "@/components/ui/popover";
+import { cn } from "@/lib/utils";
 
 const hours = Array.from({ length: 24 }, (_, index) => String(index).padStart(2, "0"));
 const minutes = Array.from({ length: 60 }, (_, index) => String(index).padStart(2, "0"));
@@ -29,93 +30,112 @@ export function ScheduleTimePicker({
     minuteRef.current?.scrollIntoView?.({ block: "nearest" });
   }, [open]);
   return (
-    <Popover.Root open={open} onOpenChange={setOpen}>
-      <Popover.Trigger
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger
         disabled={disabled}
         aria-label={t("schedules:scheduleTimePicker.chooseARunTime")}
         render={<Button variant="outline" size="row-compact" />}
       >
-        <span className="flex-1">{value}</span>
-        <Clock3 size={14} aria-hidden="true" />
-      </Popover.Trigger>
-      <Popover.Portal>
-        <Popover.Positioner side="bottom" align="end" sideOffset={5} className="z-50">
-          <Popover.Popup
-            aria-label={t("schedules:scheduleTimePicker.runTimePicker")}
-            className="w-44 rounded-xl border border-contrast/12 bg-surface p-2 text-xs shadow-[0_6px_20px_#00000018,0_0_0_1px_#00000004] outline-none"
-          >
-            <div className="grid grid-cols-2 gap-2">
-              <div>
-                <p className="mb-1 text-center text-subtle">
-                  {t("schedules:scheduleTimePicker.hour")}
-                </p>
-                <ScrollArea
-                  className="h-40"
-                  gutter="overlay"
-                  aria-label={t("schedules:scheduleTimePicker.hours")}
-                >
-                  {hours.map((item) => (
-                    <Button
+        <span className="min-w-0 flex-1 truncate text-xs tabular-nums">{value}</span>
+        <Clock3 size={14} className="text-muted" aria-hidden="true" />
+      </PopoverTrigger>
+      <PopoverContent
+        variant="panel"
+        size="compact"
+        side="bottom"
+        align="end"
+        sideOffset={4}
+        aria-label={t("schedules:scheduleTimePicker.runTimePicker")}
+      >
+        <div className="grid grid-cols-2 gap-1.5">
+          <div>
+            <p className="mb-1 text-center text-[11px] font-medium text-subtle">
+              {t("schedules:scheduleTimePicker.hour")}
+            </p>
+            <ScrollArea
+              className="h-40"
+              gutter="overlay"
+              aria-label={t("schedules:scheduleTimePicker.hours")}
+            >
+              <div className="flex flex-col gap-0.5 pr-1">
+                {hours.map((item) => {
+                  const active = item === hour;
+                  return (
+                    <button
                       key={item}
-                      ref={item === hour ? hourRef : undefined}
-                      variant="ghost"
-                      size="row-compact"
-                      selected={item === hour}
+                      ref={active ? hourRef : undefined}
+                      type="button"
                       disabled={disabled}
-                      aria-pressed={item === hour}
+                      aria-pressed={active}
                       aria-label={t("schedules:scheduleTimePicker.hours2", {
                         count: Number(item),
                         value: item,
                       })}
                       onClick={() => onChange(`${item}:${minute}`)}
+                      className={cn(
+                        "flex h-[26px] w-full cursor-default items-center justify-center rounded-[5px] text-xs tabular-nums outline-none transition-colors duration-(--eta-duration-fast) focus-visible:ring-2 focus-visible:ring-focus-ring-400 disabled:opacity-40",
+                        active
+                          ? "bg-menu-selected font-medium text-white"
+                          : "text-heading hover:bg-contrast/[0.07]",
+                      )}
                     >
-                      <span className="flex-1 text-center">{item}</span>
-                    </Button>
-                  ))}
-                </ScrollArea>
+                      {item}
+                    </button>
+                  );
+                })}
               </div>
-              <div>
-                <p className="mb-1 text-center text-subtle">
-                  {t("schedules:scheduleTimePicker.minute")}
-                </p>
-                <ScrollArea
-                  className="h-40"
-                  gutter="overlay"
-                  aria-label={t("schedules:scheduleTimePicker.minutes")}
-                >
-                  {minutes.map((item) => (
-                    <Button
+            </ScrollArea>
+          </div>
+          <div>
+            <p className="mb-1 text-center text-[11px] font-medium text-subtle">
+              {t("schedules:scheduleTimePicker.minute")}
+            </p>
+            <ScrollArea
+              className="h-40"
+              gutter="overlay"
+              aria-label={t("schedules:scheduleTimePicker.minutes")}
+            >
+              <div className="flex flex-col gap-0.5 pr-1">
+                {minutes.map((item) => {
+                  const active = item === minute;
+                  return (
+                    <button
                       key={item}
-                      ref={item === minute ? minuteRef : undefined}
-                      variant="ghost"
-                      size="row-compact"
-                      selected={item === minute}
+                      ref={active ? minuteRef : undefined}
+                      type="button"
                       disabled={disabled}
-                      aria-pressed={item === minute}
+                      aria-pressed={active}
                       aria-label={t("schedules:scheduleTimePicker.minutes2", {
                         count: Number(item),
                         value: item,
                       })}
                       onClick={() => onChange(`${hour}:${item}`)}
+                      className={cn(
+                        "flex h-[26px] w-full cursor-default items-center justify-center rounded-[5px] text-xs tabular-nums outline-none transition-colors duration-(--eta-duration-fast) focus-visible:ring-2 focus-visible:ring-focus-ring-400 disabled:opacity-40",
+                        active
+                          ? "bg-menu-selected font-medium text-white"
+                          : "text-heading hover:bg-contrast/[0.07]",
+                      )}
                     >
-                      <span className="flex-1 text-center">{item}</span>
-                    </Button>
-                  ))}
-                </ScrollArea>
+                      {item}
+                    </button>
+                  );
+                })}
               </div>
-            </div>
-            <div className="mt-2 flex justify-end border-t border-border-soft pt-2">
-              <Button
-                size="compact"
-                aria-label={t("schedules:scheduleTimePicker.confirmRunTime")}
-                onClick={() => setOpen(false)}
-              >
-                {t("schedules:scheduleTimePicker.confirm")}
-              </Button>
-            </div>
-          </Popover.Popup>
-        </Popover.Positioner>
-      </Popover.Portal>
-    </Popover.Root>
+            </ScrollArea>
+          </div>
+        </div>
+        <PopoverSeparator />
+        <div className="flex justify-end pt-1">
+          <Button
+            size="compact"
+            aria-label={t("schedules:scheduleTimePicker.confirmRunTime")}
+            onClick={() => setOpen(false)}
+          >
+            {t("schedules:scheduleTimePicker.confirm")}
+          </Button>
+        </div>
+      </PopoverContent>
+    </Popover>
   );
 }

@@ -12,14 +12,30 @@ const mocks = vi.hoisted(() => ({
 vi.mock("../provider.tsx", () => ({ useMobile: mocks.useMobile }));
 vi.mock("../ui.tsx", () => ({
   colors: {
+    accent: "#387AF1",
     border: "#e4e4e7",
+    borderHairline: "#f4f4f5",
     borderSubtle: "#f4f4f5",
+    dimmed: "#393940",
     ink: "#09090b",
+    inkSoft: "#dadde0",
+    interactiveHover: "rgba(248,248,255,0.08)",
     muted: "#777",
+    overlay: "rgba(0,0,0,0.68)",
     secondary: "#52525b",
     soft: "#f4f4f5",
     surface: "#ffffff",
+    surfaceElevated: "#141418",
+    surfaceGrouped: "#1c1c22",
     text: "#000",
+  },
+  radii: {
+    xs: 6,
+    sm: 10,
+    md: 14,
+    lg: 18,
+    xl: 24,
+    full: 999,
   },
   useAction: () => ({
     busy: false,

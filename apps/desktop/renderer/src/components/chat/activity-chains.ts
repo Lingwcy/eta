@@ -79,6 +79,47 @@ function staysVisible({ tool }: Step) {
   );
 }
 
+const EMPTY_HIDDEN: ReadonlySet<string> = new Set();
+
+function sameActivityChain(a?: ActivityChain, b?: ActivityChain): boolean {
+  if (a === b) return true;
+  if (!a || !b) return false;
+  if (
+    a.id !== b.id ||
+    a.open !== b.open ||
+    a.steps !== b.steps ||
+    a.failed !== b.failed ||
+    a.kinds.length !== b.kinds.length
+  ) {
+    return false;
+  }
+  for (let i = 0; i < a.kinds.length; i++) {
+    const ka = a.kinds[i]!;
+    const kb = b.kinds[i]!;
+    if (ka.name !== kb.name || ka.count !== kb.count) return false;
+  }
+  return true;
+}
+
+/** Structural comparison so unchanged historical rows skip re-rendering across streaming ticks. */
+export function sameActivityView(a?: ActivityView, b?: ActivityView): boolean {
+  if (a === b) return true;
+  if (!a || !b) return false;
+  if (
+    a.startsWithActivity !== b.startsWithActivity ||
+    a.endsWithActivity !== b.endsWithActivity ||
+    a.hidden.size !== b.hidden.size ||
+    !sameActivityChain(a.before, b.before) ||
+    !sameActivityChain(a.after, b.after)
+  ) {
+    return false;
+  }
+  for (const key of a.hidden) {
+    if (!b.hidden.has(key)) return false;
+  }
+  return true;
+}
+
 /**
  * Joins the thinking and tool calls between two pieces of prose into one chain. The newest chain
  * keeps its last steps on screen; once something follows it, only its summary remains.
@@ -117,30 +158,46 @@ export function foldActivity(
     const summarized = foldable.length > 1;
     const id = `${first.entry.id}:${first.slot}`;
     const open = openChains.has(id);
-    const hidden = new Set(summarized && !open ? foldable : []);
+    const hiddenByPart = new Map<ChainPart, string[]>();
+    if (summarized && !open) {
+      for (const step of foldable) {
+        const keys = hiddenByPart.get(step.part);
+        if (keys) keys.push(step.key);
+        else hiddenByPart.set(step.part, [step.key]);
+      }
+    }
     if (summarized) {
       const kinds = new Map<string, number>();
-      for (const { tool } of steps)
-        if (tool) kinds.set(tool.toolName, (kinds.get(tool.toolName) ?? 0) + 1);
+      let failed = 0;
+      for (const { tool } of steps) {
+        if (!tool) continue;
+        kinds.set(tool.toolName, (kinds.get(tool.toolName) ?? 0) + 1);
+        if (tool.status === "settled" && tool.isError) failed++;
+      }
       views.set(first.entry.id, {
         ...view(first.entry.id),
         [first.slot]: {
           id,
           open,
           steps: steps.length,
-          failed: steps.filter(({ tool }) => tool?.status === "settled" && tool.isError).length,
+          failed,
           kinds: [...kinds].map(([name, count]) => ({ name, count })),
         } satisfies ActivityChain,
       });
     }
     for (const part of parts) {
-      const removed = steps.filter((step) => step.part === part && hidden.has(step));
+      const removed = hiddenByPart.get(part);
+      const removedCount = removed?.length ?? 0;
       const current = view(part.entry.id);
-      const visible = Boolean(current[part.slot]) || removed.length < part.steps.length;
+      const visible = Boolean(current[part.slot]) || removedCount < part.steps.length;
       const narrative = hasNarrative(part.entry.message);
       views.set(part.entry.id, {
         ...current,
-        hidden: new Set([...current.hidden, ...removed.map((step) => step.key)]),
+        hidden: removed
+          ? current.hidden.size === 0
+            ? new Set(removed)
+            : new Set([...current.hidden, ...removed])
+          : current.hidden,
         ...(!narrative || part.slot === "before" ? { startsWithActivity: visible } : {}),
         ...(!narrative || part.slot === "after" ? { endsWithActivity: visible } : {}),
       });
@@ -148,7 +205,11 @@ export function foldActivity(
     }
   };
   const view = (id: string): ActivityView =>
-    views.get(id) ?? { hidden: new Set(), startsWithActivity: false, endsWithActivity: false };
+    views.get(id) ?? {
+      hidden: EMPTY_HIDDEN,
+      startsWithActivity: false,
+      endsWithActivity: false,
+    };
   const append = (entry: ChatEntry, slot: ChainPart["slot"], steps: readonly Step[]) => {
     if (steps.length) chain.push({ entry, slot, steps });
   };

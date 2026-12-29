@@ -8,7 +8,7 @@ export function Textarea({
   render,
   variant = "default",
   ...props
-}: useRender.ComponentProps<"textarea"> & { variant?: "default" | "compact" }) {
+}: useRender.ComponentProps<"textarea"> & { variant?: "default" | "compact" | "field" }) {
   return useRender({
     defaultTagName: "textarea",
     render,
@@ -17,6 +17,8 @@ export function Textarea({
         className: cn(
           "block max-h-50 min-h-12 w-full resize-none border-0 bg-transparent p-0 text-sm/6 text-heading caret-brand outline-none [field-sizing:content] placeholder:text-subtle disabled:cursor-not-allowed disabled:opacity-50",
           variant === "compact" && "h-16 min-h-16 max-h-16 [field-sizing:fixed]",
+          variant === "field" &&
+            "min-h-[72px] max-h-36 rounded-lg border border-border bg-surface px-2.5 py-2 text-xs/5 transition-[color,background-color,border-color,box-shadow] duration-(--eta-duration-fast) ease-(--eta-ease-in-out) hover:border-border-strong focus:border-focus focus:ring-2 focus:ring-focus/20",
           className,
         ),
       },

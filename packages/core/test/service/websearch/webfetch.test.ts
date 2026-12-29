@@ -130,4 +130,40 @@ describe("WebFetchEngine", () => {
     const text = fetched.content[0]?.type === "text" ? fetched.content[0].text : "";
     expect(text).toContain("Intel 酷睿 ¥1619");
   });
+
+  test("classifies mid-body abort and timeout errors cleanly", async () => {
+    const controller = new AbortController();
+    const cancelEngine = createWebFetchEngine({
+      fetchImpl: async () =>
+        new Response(
+          new ReadableStream<Uint8Array>({
+            pull(stream) {
+              controller.abort();
+              stream.error(Object.assign(new Error("aborted"), { name: "AbortError" }));
+            },
+          }),
+          { status: 200, headers: { "content-type": "text/plain" } },
+        ),
+    });
+
+    await expect(
+      cancelEngine.fetch({ url: "https://eta.dev/slow" }, { signal: controller.signal }),
+    ).rejects.toThrow("Web fetch cancelled");
+
+    const timeoutEngine = createWebFetchEngine({
+      fetchImpl: async () =>
+        new Response(
+          new ReadableStream<Uint8Array>({
+            pull(stream) {
+              stream.error(Object.assign(new Error("timed out"), { name: "TimeoutError" }));
+            },
+          }),
+          { status: 200, headers: { "content-type": "text/plain" } },
+        ),
+    });
+
+    await expect(
+      timeoutEngine.fetch({ url: "https://eta.dev/stall", timeoutSeconds: 5 }),
+    ).rejects.toThrow("Web fetch timed out after 5s");
+  });
 });

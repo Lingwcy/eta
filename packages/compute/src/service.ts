@@ -136,6 +136,7 @@ export class ComputeManager {
   }
 
   private emit(): void {
+    if (this.disposed) return;
     this.updatedAt = Date.now();
     for (const listener of this.listeners) listener();
   }
@@ -355,17 +356,20 @@ export class ComputeManager {
 
   async refresh(accountId?: string): Promise<ComputeSnapshot> {
     await this.ensureInitialized();
+    if (this.disposed) return this.snapshot();
     const targets = accountId
       ? [this.requireAccount(accountId)]
       : this.accounts.length > 0
-        ? this.accounts
+        ? [...this.accounts]
         : [];
 
     const needsColabProbe = !accountId || targets.some((account) => account.provider === "colab");
     if (needsColabProbe) {
       const colab = this.adapters.get("colab");
       if (colab) {
-        this.cli = await colab.probe();
+        const probe = await colab.probe();
+        if (this.disposed) return this.snapshot();
+        this.cli = probe;
         this.providerStatuses.colab = { ...this.cli };
       }
     }
@@ -379,21 +383,26 @@ export class ComputeManager {
           account.provider === "colab" &&
           !this.cli.available
         ) {
+          const liveAccount = this.accounts.find((entry) => entry.id === account.id);
+          if (this.disposed || !liveAccount) return;
           const message = this.cli.error ?? "Colab CLI is not available.";
           this.errors[account.id] = message;
-          account.connected = false;
-          account.lastCheckedAt = now;
-          account.lastError = message;
+          liveAccount.connected = false;
+          liveAccount.lastCheckedAt = now;
+          liveAccount.lastError = message;
           return;
         }
         try {
           if (adapter.capabilities.kind === "api") {
-            this.providerStatuses[account.provider] = await adapter.probe();
+            const providerProbe = await adapter.probe();
+            if (!this.disposed) this.providerStatuses[account.provider] = providerProbe;
           }
           const [rawUsage, rawSessions] = await Promise.all([
             adapter.getUsage(account),
             adapter.listSessions(account),
           ]);
+          const liveAccount = this.accounts.find((entry) => entry.id === account.id);
+          if (this.disposed || !liveAccount) return;
           const mergedSessions = this.mergeSessions(account.id, rawSessions, now);
           const runningCostSum = mergedSessions
             .filter((session) => session.status === "running")
@@ -435,19 +444,22 @@ export class ComputeManager {
           };
           this.sessions[account.id] = mergedSessions;
           delete this.errors[account.id];
-          account.connected = true;
-          account.lastCheckedAt = now;
-          delete account.lastError;
+          liveAccount.connected = true;
+          liveAccount.lastCheckedAt = now;
+          delete liveAccount.lastError;
         } catch (error) {
+          const liveAccount = this.accounts.find((entry) => entry.id === account.id);
+          if (this.disposed || !liveAccount) return;
           const message = error instanceof Error ? error.message : String(error);
           this.errors[account.id] = message;
-          account.connected = false;
-          account.lastCheckedAt = now;
-          account.lastError = message;
+          liveAccount.connected = false;
+          liveAccount.lastCheckedAt = now;
+          liveAccount.lastError = message;
         }
       }),
     );
 
+    if (this.disposed) return this.snapshot();
     await this.persist();
     this.emit();
     return this.snapshot();
@@ -455,6 +467,7 @@ export class ComputeManager {
 
   async checkCostGuard(accountId?: string, now = Date.now()): Promise<ComputeSnapshot> {
     await this.ensureInitialized();
+    if (this.disposed) return this.snapshot();
     const targets = accountId
       ? [this.requireAccount(accountId)]
       : this.accounts.filter((account) => account.costGuard.enabled);
@@ -462,9 +475,11 @@ export class ComputeManager {
     if (targets.length === 0) return this.snapshot();
 
     await this.refresh(accountId);
+    if (this.disposed) return this.snapshot();
 
-    for (const account of targets) {
-      if (!account.costGuard.enabled) continue;
+    for (const target of targets) {
+      const account = this.accounts.find((entry) => entry.id === target.id);
+      if (this.disposed || !account || !account.costGuard.enabled) continue;
       const evaluation = evaluateCostGuard({
         account,
         usage: getOwn(this.usage, account.id),
@@ -478,27 +493,32 @@ export class ComputeManager {
       if (evaluation.stopSessions.length > 0) {
         const adapter = this.getAdapter(account.provider);
         for (const item of evaluation.stopSessions) {
+          if (this.disposed || !this.accounts.some((entry) => entry.id === account.id)) break;
           this.tunnels.stopForSession(account.id, item.sessionName);
           try {
             await adapter.stopSession(account, item.sessionName);
-            const existing = getOwn(this.sessions, account.id) ?? [];
-            this.sessions[account.id] = existing.filter(
-              (session) => session.name !== item.sessionName,
-            );
+            if (!this.disposed && this.accounts.some((entry) => entry.id === account.id)) {
+              const existing = getOwn(this.sessions, account.id) ?? [];
+              this.sessions[account.id] = existing.filter(
+                (session) => session.name !== item.sessionName,
+              );
+            }
           } catch (error) {
-            this.pushGuardEvents([
-              {
-                id: randomUUID(),
-                accountId: account.id,
-                sessionName: item.sessionName,
-                severity: "warning",
-                rule: item.rule,
-                message: `Cost guard failed to stop '${item.sessionName}': ${
-                  error instanceof Error ? error.message : String(error)
-                }`,
-                timestamp: Date.now(),
-              },
-            ]);
+            if (!this.disposed) {
+              this.pushGuardEvents([
+                {
+                  id: randomUUID(),
+                  accountId: account.id,
+                  sessionName: item.sessionName,
+                  severity: "warning",
+                  rule: item.rule,
+                  message: `Cost guard failed to stop '${item.sessionName}': ${
+                    error instanceof Error ? error.message : String(error)
+                  }`,
+                  timestamp: Date.now(),
+                },
+              ]);
+            }
           }
         }
       }
@@ -604,63 +624,74 @@ export class ComputeManager {
     await this.ensureInitialized();
     const account = this.requireAccount(input.accountId);
     const adapter = this.getAdapter(account.provider);
+    const next: StoredComputeAccount = {
+      ...account,
+      costGuard: { ...account.costGuard },
+    };
     if (input.label !== undefined) {
       const label = input.label.trim();
       if (!label) throw new ComputeError("InvalidInput", "Account label cannot be empty.");
-      account.label = label;
+      next.label = label;
     }
-    if (input.authStrategy !== undefined) account.authStrategy = input.authStrategy;
+    if (input.authStrategy !== undefined) next.authStrategy = input.authStrategy;
     if (input.configPath !== undefined) {
       const configPath = input.configPath.trim();
       if (!configPath) throw new ComputeError("InvalidInput", "Config path cannot be empty.");
-      account.configPath = configPath;
+      next.configPath = configPath;
     }
     if (input.oauthConfigPath !== undefined) {
       if (input.oauthConfigPath === null || !input.oauthConfigPath.trim()) {
-        delete account.oauthConfigPath;
+        delete next.oauthConfigPath;
       } else {
-        account.oauthConfigPath = input.oauthConfigPath.trim();
+        next.oauthConfigPath = input.oauthConfigPath.trim();
       }
     }
     if (input.apiKey !== undefined) {
       if (input.apiKey === null || !input.apiKey.trim()) {
-        delete account.apiKey;
-        delete account.hasApiKey;
+        delete next.apiKey;
+        delete next.hasApiKey;
       } else {
-        account.apiKey = input.apiKey.trim();
-        account.hasApiKey = true;
+        next.apiKey = input.apiKey.trim();
+        next.hasApiKey = true;
       }
     }
     if (input.apiBaseUrl !== undefined) {
       if (input.apiBaseUrl === null || !input.apiBaseUrl.trim()) {
-        delete account.apiBaseUrl;
+        delete next.apiBaseUrl;
         if (adapter.capabilities.defaultBaseUrl) {
-          account.configPath = adapter.capabilities.defaultBaseUrl;
+          next.configPath = adapter.capabilities.defaultBaseUrl;
         }
       } else {
         const normalized = normalizeApiBaseUrl(
           input.apiBaseUrl,
           adapter.capabilities.defaultBaseUrl ?? input.apiBaseUrl,
         );
-        account.apiBaseUrl = normalized;
-        account.configPath = normalized;
+        next.apiBaseUrl = normalized;
+        next.configPath = normalized;
       }
     }
     if (input.defaultImage !== undefined) {
       if (input.defaultImage === null || !input.defaultImage.trim()) {
-        delete account.defaultImage;
+        delete next.defaultImage;
       } else {
-        account.defaultImage = input.defaultImage.trim();
+        next.defaultImage = input.defaultImage.trim();
       }
     }
     if (input.defaultRegion !== undefined) {
       if (input.defaultRegion === null || !input.defaultRegion.trim()) {
-        delete account.defaultRegion;
+        delete next.defaultRegion;
       } else {
-        account.defaultRegion = input.defaultRegion.trim();
+        next.defaultRegion = input.defaultRegion.trim();
       }
     }
-    await this.persist();
+    const previousAccounts = this.accounts;
+    this.accounts = this.accounts.map((entry) => (entry.id === account.id ? next : entry));
+    try {
+      await this.persist();
+    } catch (error) {
+      this.accounts = previousAccounts;
+      throw error;
+    }
     this.emit();
     return this.refresh(account.id);
   }
