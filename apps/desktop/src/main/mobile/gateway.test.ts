@@ -1,7 +1,7 @@
 import { randomBytes, randomUUID, webcrypto } from "node:crypto";
 import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { expect, test } from "vite-plus/test";
+import { expect, test, vi } from "vite-plus/test";
 import { fauxAssistantMessage } from "@earendil-works/pi-ai";
 import { CredentialService } from "@eta/core/service/credentials/index";
 import { CatalogService } from "@eta/core/service/catalog/index";
@@ -297,6 +297,130 @@ test("one pairing survives two routes, restart, either listener stopping and rev
     await expect(
       pairDesktop(pending.code.replace(lan, "192.168.1.2"), "Other", remote, signal),
     ).rejects.toMatchObject({ code: "Unauthorized" });
+  } finally {
+    await gateway.close();
+  }
+}, 20000);
+
+test("failed event subscriptions close sockets, invalid URI params return InvalidInput, expired probes reject, and empty addresses fall back", async () => {
+  const f = await setup();
+  const route = mobileRoutes({
+    run: (effect) => f.runtime.runPromise(effect),
+    threads: f.threads,
+    settings: f.settings,
+    catalog: await f.runtime.runPromise(CatalogService),
+    credentials: await f.runtime.runPromise(CredentialService),
+    runs: await f.runtime.runPromise(RunSupervisorService),
+    models: await f.runtime.runPromise(ModelCatalogService),
+  });
+  const gateway = await startMobileGateway({
+    dataRoot: join(f.directory, "data"),
+    hostId: randomUUID(),
+    route,
+    port: 0,
+    interfaces: loopback,
+  });
+  try {
+    const { port } = await gateway.command({ action: "enable", address: "127.0.0.1" });
+    const { invitation } = await gateway.command({ action: "pair" });
+    const connection = await pairDesktop(
+      invitation!.code.replace("127.0.0.1", "192.168.1.2"),
+      "Phone",
+      local,
+      signal,
+    );
+
+    const requestRawEventSocket = (path: string, body?: unknown) =>
+      new Promise<{ errorCode: string; closedByServer: boolean }>((resolve, reject) => {
+        const ws = new WebSocket(`ws://127.0.0.1:${port}/eta/1/${connection.desktop!.id}`);
+        const nonce = randomUUID();
+        let stage: "challenge" | "reply" = "challenge";
+        let errorCode = "";
+        let closeTimer: ReturnType<typeof setTimeout> | undefined;
+        ws.onerror = () => reject(new Error("socket error"));
+        ws.onmessage = async ({ data }) => {
+          try {
+            if (stage === "challenge") {
+              stage = "reply";
+              const sealed = await crypto.encrypt(
+                connection.token,
+                `eta:1:request:${String(data)}`,
+                JSON.stringify({ nonce, path, ...(body === undefined ? {} : { body }) }),
+              );
+              ws.send(sealed);
+              return;
+            }
+            const plain = await crypto.decrypt(
+              connection.token,
+              `eta:1:response:${nonce}:0`,
+              String(data),
+            );
+            const parsed = JSON.parse(plain) as { error?: { code?: string } };
+            errorCode = parsed.error?.code ?? "";
+            closeTimer = setTimeout(() => {
+              ws.close();
+              resolve({ errorCode, closedByServer: false });
+            }, 500);
+          } catch (error) {
+            reject(error);
+          }
+        };
+        ws.onclose = () => {
+          if (closeTimer) {
+            clearTimeout(closeTimer);
+            resolve({ errorCode, closedByServer: true });
+          }
+        };
+      });
+
+    // Failed event subscriptions must close from the server side rather than leaking an open heartbeat socket.
+    await expect(requestRawEventSocket("/v1/threads/missing-thread/events")).resolves.toEqual({
+      errorCode: "NotFound",
+      closedByServer: true,
+    });
+    await expect(
+      requestRawEventSocket("/v1/library/events", { unexpected: true }),
+    ).resolves.toEqual({
+      errorCode: "InvalidInput",
+      closedByServer: true,
+    });
+    await expect
+      .poll(async () => (await gateway.command({ action: "status" })).devices[0]?.online)
+      .toBe(false);
+
+    // Malformed percent-encoding in route segments should return InvalidInput rather than Internal.
+    await expect(
+      local(connection, "/v1/threads/%E0%A4%A", undefined, signal),
+    ).rejects.toMatchObject({ code: "InvalidInput" });
+
+    // Empty desktop address arrays should fall back to connection.url instead of failing offline.
+    await expect(
+      channel(
+        { ...connection, desktop: { ...connection.desktop!, addresses: [] } },
+        "/v1/library",
+        undefined,
+        signal,
+      ),
+    ).resolves.toMatchObject({ projects: expect.any(Array) });
+
+    // Expired pairing invitations must reject probed handshakes with 4001 instead of signing challenges.
+    const expired = (await gateway.command({ action: "pair" })).invitation!;
+    const nowSpy = vi.spyOn(Date, "now").mockReturnValue(expired.expiresAt + 1);
+    try {
+      const closeCode = await new Promise<number>((resolve, reject) => {
+        const probe = randomUUID();
+        const ws = new WebSocket(`ws://127.0.0.1:${port}/eta/1/${expired.id}/${probe}`);
+        ws.onmessage = () => {
+          ws.close();
+          reject(new Error("expired invitation unexpectedly emitted a probe challenge"));
+        };
+        ws.onclose = ({ code }) => resolve(code);
+        ws.onerror = () => {};
+      });
+      expect(closeCode).toBe(4001);
+    } finally {
+      nowSpy.mockRestore();
+    }
   } finally {
     await gateway.close();
   }
