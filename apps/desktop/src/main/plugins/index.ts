@@ -274,6 +274,15 @@ function toToolExecutionResult(
   };
 }
 
+const MAX_SPAWN_OUTPUT_CHARS = 16_384;
+
+function normalizePostInstallTask(raw: string | undefined): string | undefined {
+  if (typeof raw !== "string") return undefined;
+  const trimmed = raw.trim();
+  if (!trimmed || trimmed.startsWith("-") || /[\s\0]/.test(trimmed)) return undefined;
+  return trimmed;
+}
+
 function runSpawnedCommand(
   cmd: string,
   args: readonly string[],
@@ -311,7 +320,10 @@ function runSpawnedCommand(
 
     const handleChunk = (buf: Buffer) => {
       const text = buf.toString("utf8");
-      output += text;
+      output =
+        output.length + text.length > MAX_SPAWN_OUTPUT_CHARS
+          ? (output + text).slice(-MAX_SPAWN_OUTPUT_CHARS)
+          : output + text;
       if (options.onLine) {
         const lines = text
           .split(/[\r\n]+/)
@@ -345,9 +357,12 @@ export class DesktopPluginManager {
   private readonly discovered = new Map<string, DiscoveredPlugin>();
   private readonly enabledIds = new Set<string>();
   private readonly loaded = new Map<string, LoadedPlugin>();
+  private readonly loadEpochs = new Map<string, number>();
   private readonly errors = new Map<string, string>();
   private readonly activeTasks = new Map<string, ActiveTask>();
   private readonly listeners = new Set<() => void>();
+  private persistTail: Promise<void> = Promise.resolve();
+  private disposed = false;
   private initialized = false;
   private initPromise: Promise<void> | undefined;
 
@@ -509,20 +524,27 @@ export class DesktopPluginManager {
     }
   }
 
-  private async writePersistedState(): Promise<void> {
-    await mkdir(this.dataRoot, { recursive: true });
-    const tmp = `${this.storePath}.${randomUUID()}.tmp`;
-    try {
-      await writeFile(
-        tmp,
-        `${JSON.stringify({ enabled: [...this.enabledIds].sort() }, null, 2)}\n`,
-        { encoding: "utf8", flag: "wx", mode: 0o600 },
-      );
-      await rename(tmp, this.storePath);
-    } catch (error) {
-      await rm(tmp, { force: true }).catch(() => {});
-      throw error;
-    }
+  private writePersistedState(): Promise<void> {
+    const next = this.persistTail.then(async () => {
+      await mkdir(this.dataRoot, { recursive: true });
+      const tmp = `${this.storePath}.${randomUUID()}.tmp`;
+      try {
+        await writeFile(
+          tmp,
+          `${JSON.stringify({ enabled: [...this.enabledIds].sort() }, null, 2)}\n`,
+          { encoding: "utf8", flag: "wx", mode: 0o600 },
+        );
+        await rename(tmp, this.storePath);
+      } catch (error) {
+        await rm(tmp, { force: true }).catch(() => {});
+        throw error;
+      }
+    });
+    this.persistTail = next.then(
+      () => {},
+      () => {},
+    );
+    return next;
   }
 
   private scanCatalog(): void {
@@ -575,7 +597,7 @@ export class DesktopPluginManager {
               kind: "pixi",
               manifestPath: resolvedManifest,
               envDir: resolvedEnvDir,
-              postInstallTask: meta.runtime.postInstallTask,
+              postInstallTask: normalizePostInstallTask(meta.runtime.postInstallTask),
               extraDirs: (meta.runtime.extraDirs ?? [])
                 .map((rel) => resolveContainedPath(pluginDir, rel))
                 .filter((dir): dir is string => Boolean(dir)),
@@ -634,24 +656,38 @@ export class DesktopPluginManager {
     }
   }
 
-  private async disposeLoadedPlugin(id: string): Promise<void> {
-    const existing = this.loaded.get(id);
-    if (!existing) return;
-    this.loaded.delete(id);
-    if (existing.dispose) {
-      try {
-        await existing.dispose();
-      } catch {
-        // Never allow a faulty plugin disposer to block disabling, reloading, or shutdown.
-      }
+  private bumpLoadEpoch(id: string): number {
+    const next = (this.loadEpochs.get(id) ?? 0) + 1;
+    this.loadEpochs.set(id, next);
+    return next;
+  }
+
+  private async runDisposer(dispose: (() => void | Promise<void>) | undefined): Promise<void> {
+    if (!dispose) return;
+    try {
+      await dispose();
+    } catch {
+      // Never allow a faulty plugin disposer to block disabling, reloading, or shutdown.
     }
   }
 
-  private async loadPlugin(id: string): Promise<void> {
+  private async disposeLoadedPlugin(id: string, bumpEpoch = true): Promise<void> {
+    if (bumpEpoch) this.bumpLoadEpoch(id);
+    const existing = this.loaded.get(id);
+    if (!existing) return;
+    this.loaded.delete(id);
+    await this.runDisposer(existing.dispose);
+  }
+
+  private async loadPlugin(id: string, options: { temporary?: boolean } = {}): Promise<void> {
     const plugin = this.discovered.get(id);
-    if (!plugin) return;
-    await this.disposeLoadedPlugin(id);
+    if (!plugin || this.disposed) return;
+    const temporary = options.temporary === true;
+    const epoch = this.bumpLoadEpoch(id);
+    await this.disposeLoadedPlugin(id, false);
+    if (this.disposed || this.loadEpochs.get(id) !== epoch) return;
     this.errors.delete(id);
+    let dispose: (() => Promise<void>) | undefined;
     try {
       const safeEntryPath = resolveContainedPath(plugin.rootDir, plugin.entryPath);
       if (!safeEntryPath) {
@@ -671,6 +707,7 @@ export class DesktopPluginManager {
         checkHealth?: (signal?: AbortSignal) => Promise<unknown>;
         dispose?: () => void | Promise<void>;
       };
+      if (this.disposed || this.loadEpochs.get(id) !== epoch) return;
       if (typeof mod.default !== "function") {
         throw new Error(
           `Plugin entry '${plugin.entryPath}' does not export a default registrar function.`,
@@ -693,7 +730,7 @@ export class DesktopPluginManager {
         typeof returnedCleanup === "function" ? returnedCleanup : undefined,
         typeof mod.dispose === "function" ? mod.dispose : undefined,
       ].filter((fn): fn is () => void | Promise<void> => Boolean(fn));
-      const dispose =
+      dispose =
         cleanupFns.length > 0
           ? async () => {
               for (const fn of cleanupFns) {
@@ -701,6 +738,16 @@ export class DesktopPluginManager {
               }
             }
           : undefined;
+
+      // Validate load ownership after async registration; dispose retired instances immediately.
+      if (
+        this.disposed ||
+        this.loadEpochs.get(id) !== epoch ||
+        (!temporary && !this.enabledIds.has(id))
+      ) {
+        await this.runDisposer(dispose);
+        return;
+      }
 
       const etaTools: ToolRegistration[] = collected.map((tool) => {
         const deferred = tool.deferred ?? plugin.deferred;
@@ -758,8 +805,15 @@ export class DesktopPluginManager {
         ...(dispose ? { dispose } : {}),
       });
     } catch (error) {
-      this.loaded.delete(id);
-      this.errors.set(id, error instanceof Error ? error.message : String(error));
+      await this.runDisposer(dispose);
+      if (
+        !this.disposed &&
+        this.loadEpochs.get(id) === epoch &&
+        (temporary || this.enabledIds.has(id))
+      ) {
+        this.loaded.delete(id);
+        this.errors.set(id, error instanceof Error ? error.message : String(error));
+      }
     }
   }
 
@@ -1071,9 +1125,8 @@ export class DesktopPluginManager {
     const plugin = this.discovered.get(pluginId);
     if (!plugin) throw new Error(`Unknown plugin: ${pluginId}`);
     const wasLoaded = this.loaded.has(pluginId);
-    const wasEnabled = this.enabledIds.has(pluginId);
     if (!wasLoaded) {
-      await this.loadPlugin(pluginId);
+      await this.loadPlugin(pluginId, { temporary: true });
     }
     const loaded = this.loaded.get(pluginId);
     const loadErr = this.errors.get(pluginId);
@@ -1101,7 +1154,12 @@ export class DesktopPluginManager {
       }
       return { ok: true, summary: `Loaded ${loaded?.tools.length ?? 0} tool(s)` };
     } finally {
-      if (!wasEnabled && !wasLoaded) {
+      if (
+        !wasLoaded &&
+        !this.enabledIds.has(pluginId) &&
+        loaded &&
+        this.loaded.get(pluginId) === loaded
+      ) {
         await this.disposeLoadedPlugin(pluginId);
         this.errors.delete(pluginId);
       }
@@ -1138,11 +1196,12 @@ export class DesktopPluginManager {
 
   /** Cancels in-flight tasks and runs dispose hooks for all loaded plugins on shutdown. */
   async dispose(): Promise<void> {
+    this.disposed = true;
     for (const active of this.activeTasks.values()) {
       active.controller.abort();
     }
     this.activeTasks.clear();
-    for (const id of this.loaded.keys()) {
+    for (const id of new Set([...this.discovered.keys(), ...this.loaded.keys()])) {
       await this.disposeLoadedPlugin(id);
     }
   }
