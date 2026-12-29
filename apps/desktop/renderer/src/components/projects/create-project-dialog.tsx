@@ -3,8 +3,8 @@ import { describeError, localizedMessage, type Message } from "@/i18n/messages";
 import { useTranslation } from "react-i18next";
 import { t } from "@/i18n";
 import { useRef, useState } from "react";
-import { FolderClosed, FolderPlus, X } from "lucide-react";
-import { Dialog, DialogContent, DialogTitle, DialogClose } from "@/components/ui/dialog";
+import { FolderClosed, FolderPlus } from "lucide-react";
+import { Dialog, DialogContent, DialogFooter, DialogHeader } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { IconInput } from "@/components/ui/icon-input";
 import { Alert } from "@/components/ui/alert";
@@ -118,25 +118,15 @@ function CreateProjectForm({
           void create();
         }}
       >
-        <div className="flex items-center justify-between gap-4">
-          <DialogTitle className="text-sm font-medium text-foreground">
-            {cloud
+        <DialogHeader
+          title={
+            cloud
               ? t("navigation:createProjectDialog.createCloudProject")
-              : t("navigation:createProjectDialog.createProject")}
-          </DialogTitle>
-          <DialogClose
-            disabled={busy}
-            render={
-              <Button
-                variant="ghost"
-                size="icon-xs"
-                aria-label={t("navigation:createProjectDialog.closeProjectCreation")}
-              >
-                <X size={14} aria-hidden="true" />
-              </Button>
-            }
-          />
-        </div>
+              : t("navigation:createProjectDialog.createProject")
+          }
+          closeLabel={t("navigation:createProjectDialog.closeProjectCreation")}
+          disabled={busy}
+        />
         <IconInput
           variant="compact"
           ref={nameInput}
@@ -186,7 +176,7 @@ function CreateProjectForm({
           </section>
         )}
         {error && <Alert>{renderMessage(error)}</Alert>}
-        <div className="mt-1 flex justify-end gap-2">
+        <DialogFooter>
           <Button variant="ghost-muted" size="compact" disabled={busy} onClick={onClose}>
             {t("navigation:createProjectDialog.cancel")}
           </Button>
@@ -199,7 +189,7 @@ function CreateProjectForm({
               ? t("navigation:createProjectDialog.pleaseWait")
               : t("navigation:createProjectDialog.createProject")}
           </Button>
-        </div>
+        </DialogFooter>
       </form>
     </DialogContent>
   );

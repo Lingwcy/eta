@@ -1,11 +1,11 @@
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { QrCode, RefreshCw, Smartphone, X } from "lucide-react";
+import { QrCode, RefreshCw, Smartphone } from "lucide-react";
 import { QRCodeSVG } from "qrcode.react";
 import { currentFormatLocale, t } from "@/i18n";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
-import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
+import { Dialog, DialogContent, DialogHeader } from "@/components/ui/dialog";
 import { Switch } from "@/components/ui/switch";
 import type { MobileCommand, MobileStatus } from "../../../../src/shared/mobile.ts";
 import { SettingsRow, SettingsSection } from "./settings-section";
@@ -196,20 +196,12 @@ function MobilePanel() {
         }}
       >
         <DialogContent variant="compact-form">
-          <div className="flex items-center justify-between gap-2">
-            <DialogTitle className="text-sm font-semibold text-heading">
-              {t("settings:mobile.pair")}
-            </DialogTitle>
-            <Button
-              variant="ghost-muted"
-              size="icon-xs"
-              aria-label={t("settings:mobile.close")}
-              disabled={busy}
-              onClick={() => setOpen(false)}
-            >
-              <X size={16} />
-            </Button>
-          </div>
+          <DialogHeader
+            title={t("settings:mobile.pair")}
+            closeLabel={t("settings:mobile.close")}
+            disabled={busy}
+            onClose={() => setOpen(false)}
+          />
           <div className="flex flex-col items-center gap-5 pt-3 pb-5 text-center">
             <p className="text-[13px]/5 text-heading">{t("settings:mobile.scan")}</p>
             {expired ? (

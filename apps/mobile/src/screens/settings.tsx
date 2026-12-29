@@ -13,6 +13,7 @@ import {
 } from "react-native";
 import {
   ArrowLeft,
+  ArrowRight,
   Compass,
   Download,
   Eye,
@@ -20,6 +21,7 @@ import {
   Power,
   RefreshCw,
   Server,
+  Smartphone,
   Trash2,
 } from "lucide-react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
@@ -32,7 +34,7 @@ import {
 import { FadeSlideIn, SpringPressable } from "../motion.tsx";
 import { useMobile, useUpdater } from "../provider.tsx";
 import { getMessages, localeLabels, SUPPORTED_LOCALES, useI18n } from "../i18n/index.ts";
-import { colors, radii, useAction } from "../ui.tsx";
+import { colors, radii, ScreenHeader, ToggleSwitch, useAction } from "../ui.tsx";
 import type { UpdateSnapshot } from "../updater.ts";
 
 const Scanner = lazy(() => import("../desktop/scanner.tsx"));
@@ -152,33 +154,33 @@ export function SettingsScreen({ onboarding = false }: { onboarding?: boolean })
         style={styles.screen}
         behavior={Platform.OS === "ios" ? "padding" : "height"}
       >
-        <View style={styles.header}>
-          <SpringPressable
-            scaleTo={0.92}
-            accessibilityRole="button"
-            accessibilityLabel={m.settings.returnChatLabel}
-            hitSlop={8}
-            onPress={() => router.back()}
-            style={styles.iconCircle}
-          >
-            <ArrowLeft size={17} strokeWidth={2} color={colors.ink} />
-          </SpringPressable>
-
-          <Text numberOfLines={1} style={styles.headerTitle}>
-            {state.desktopName ? m.desktop.settings : m.settings.title}
-          </Text>
-
-          <SpringPressable
-            scaleTo={0.95}
-            accessibilityRole="button"
-            accessibilityLabel={m.settings.openGuideLabel}
-            onPress={() => setWizardOpen(true)}
-            style={styles.guideBtn}
-          >
-            <Compass size={13} strokeWidth={2} color={colors.ink} />
-            <Text style={styles.guideBtnText}>{m.settings.openGuide}</Text>
-          </SpringPressable>
-        </View>
+        <ScreenHeader
+          title={state.desktopName ? m.desktop.settings : m.settings.title}
+          left={
+            <SpringPressable
+              scaleTo={0.92}
+              accessibilityRole="button"
+              accessibilityLabel={m.settings.returnChatLabel}
+              hitSlop={8}
+              onPress={() => router.back()}
+              style={styles.iconCircle}
+            >
+              <ArrowLeft size={16} strokeWidth={2} color={colors.ink} />
+            </SpringPressable>
+          }
+          right={
+            <SpringPressable
+              scaleTo={0.95}
+              accessibilityRole="button"
+              accessibilityLabel={m.settings.openGuideLabel}
+              onPress={() => setWizardOpen(true)}
+              style={styles.guideBtn}
+            >
+              <Compass size={13} strokeWidth={2} color={colors.ink} />
+              <Text style={styles.guideBtnText}>{m.settings.openGuide}</Text>
+            </SpringPressable>
+          }
+        />
 
         <ScrollView
           keyboardShouldPersistTaps="handled"
@@ -243,13 +245,18 @@ export function SettingsScreen({ onboarding = false }: { onboarding?: boolean })
           </FadeSlideIn>
 
           <SpringPressable
-            style={styles.submitBtn}
+            scaleTo={0.985}
+            style={[styles.desktopRow, blocked && styles.disabled]}
             disabled={blocked}
             accessibilityRole="button"
             accessibilityLabel={m.desktop.connect}
             onPress={() => setScanning(true)}
           >
-            <Text style={styles.submitText}>{m.desktop.connect}</Text>
+            <View style={styles.desktopRowIcon}>
+              <Smartphone size={15} strokeWidth={1.9} color={colors.ink} />
+            </View>
+            <Text style={styles.desktopRowLabel}>{m.desktop.connect}</Text>
+            <ArrowRight size={15} strokeWidth={2} color={colors.muted} />
           </SpringPressable>
           {state.desktopName && state.error && (
             <Text accessibilityRole="alert" style={styles.errorText}>
@@ -504,26 +511,11 @@ export function SettingsScreen({ onboarding = false }: { onboarding?: boolean })
 
             <View style={styles.autoCheckRow}>
               <Text style={styles.autoCheckLabel}>{m.updates.autoCheckTitle}</Text>
-              <Pressable
-                accessibilityRole="switch"
-                accessibilityState={{ checked: update.autoCheck }}
-                accessibilityLabel={m.updates.autoCheckTitle}
-                onPress={() => updater.setAutoCheck(!update.autoCheck)}
-                style={({ pressed }) => [
-                  styles.autoCheckPill,
-                  update.autoCheck && styles.autoCheckPillActive,
-                  pressed && styles.pressedSoft,
-                ]}
-              >
-                <Text
-                  style={[
-                    styles.autoCheckPillText,
-                    update.autoCheck && styles.autoCheckPillTextActive,
-                  ]}
-                >
-                  {update.autoCheck ? m.updates.enabled : m.updates.disabled}
-                </Text>
-              </Pressable>
+              <ToggleSwitch
+                checked={update.autoCheck}
+                label={m.updates.autoCheckTitle}
+                onChange={(next) => updater.setAutoCheck(next)}
+              />
             </View>
           </View>
 
@@ -551,35 +543,23 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: colors.background,
   },
-  header: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    paddingHorizontal: 18,
-    paddingTop: 6,
-    paddingBottom: 12,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: colors.border,
-  },
   iconCircle: {
     width: 34,
     height: 34,
     borderRadius: radii.full,
-    backgroundColor: colors.soft,
+    backgroundColor: colors.surfaceGrouped,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.border,
     alignItems: "center",
     justifyContent: "center",
   },
-  headerTitle: {
-    fontSize: 16,
-    fontWeight: "600",
-    letterSpacing: -0.3,
-    color: colors.ink,
-  },
   guideBtn: {
-    height: 32,
-    paddingHorizontal: 11,
+    height: 30,
+    paddingHorizontal: 10,
     borderRadius: radii.full,
-    backgroundColor: colors.soft,
+    backgroundColor: colors.surfaceGrouped,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.border,
     flexDirection: "row",
     alignItems: "center",
     gap: 5,
@@ -590,32 +570,32 @@ const styles = StyleSheet.create({
     color: colors.ink,
   },
   content: {
-    paddingHorizontal: 18,
-    paddingTop: 18,
+    paddingHorizontal: 16,
+    paddingTop: 16,
     paddingBottom: 36,
     maxWidth: 540,
     width: "100%",
     alignSelf: "center",
   },
   statusCard: {
-    borderRadius: 20,
-    borderWidth: 1,
+    borderRadius: radii.md,
+    borderWidth: StyleSheet.hairlineWidth,
     borderColor: colors.border,
-    backgroundColor: colors.surfaceSubtle,
-    padding: 16,
+    backgroundColor: colors.surfaceElevated,
+    padding: 14,
   },
   statusTopRow: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 12,
+    gap: 11,
   },
   statusIconWrap: {
-    width: 42,
-    height: 42,
-    borderRadius: 13,
-    borderWidth: 1,
+    width: 38,
+    height: 38,
+    borderRadius: 11,
+    borderWidth: StyleSheet.hairlineWidth,
     borderColor: colors.border,
-    backgroundColor: colors.surface,
+    backgroundColor: colors.surfaceGrouped,
     alignItems: "center",
     justifyContent: "center",
   },
@@ -644,55 +624,84 @@ const styles = StyleSheet.create({
     color: colors.muted,
   },
   statusSummary: {
-    marginTop: 12,
+    marginTop: 10,
     fontSize: 12,
     color: colors.secondary,
   },
   quickActionRow: {
     flexDirection: "row",
     gap: 8,
-    marginTop: 14,
+    marginTop: 12,
   },
   quickActionWrap: {
     flex: 1,
   },
   quickBtn: {
-    height: 38,
+    height: 35,
     borderRadius: radii.full,
-    borderWidth: 1,
+    borderWidth: StyleSheet.hairlineWidth,
     borderColor: colors.border,
-    backgroundColor: colors.surface,
+    backgroundColor: colors.surfaceGrouped,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
     gap: 6,
   },
   quickBtnText: {
-    fontSize: 13,
+    fontSize: 12.5,
+    fontWeight: "600",
+    color: colors.ink,
+  },
+  desktopRow: {
+    marginTop: 10,
+    minHeight: 46,
+    paddingHorizontal: 13,
+    paddingVertical: 9,
+    borderRadius: radii.md,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.border,
+    backgroundColor: colors.surfaceGrouped,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+  },
+  desktopRowIcon: {
+    width: 28,
+    height: 28,
+    borderRadius: 8,
+    backgroundColor: colors.soft,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.border,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  desktopRowLabel: {
+    flex: 1,
+    fontSize: 13.5,
     fontWeight: "600",
     color: colors.ink,
   },
   sectionLabel: {
-    marginTop: 24,
-    marginBottom: 10,
-    paddingHorizontal: 2,
-    fontSize: 12,
+    marginTop: 20,
+    marginBottom: 8,
+    paddingHorizontal: 4,
+    fontSize: 11.5,
     fontWeight: "600",
     color: colors.muted,
   },
   formCard: {
-    gap: 10,
+    gap: 9,
   },
   fieldBox: {
-    borderRadius: 16,
-    borderWidth: 1.2,
-    borderColor: colors.borderStrong,
-    backgroundColor: colors.surface,
-    paddingHorizontal: 14,
-    paddingVertical: 11,
+    borderRadius: radii.md,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.border,
+    backgroundColor: colors.surfaceGrouped,
+    paddingHorizontal: 13,
+    paddingVertical: 10,
   },
   fieldBoxFocused: {
-    borderColor: colors.ink,
+    borderColor: colors.borderStrong,
   },
   fieldLabelRow: {
     flexDirection: "row",
@@ -702,28 +711,28 @@ const styles = StyleSheet.create({
   fieldLabel: {
     marginBottom: 4,
     fontSize: 10.5,
-    fontWeight: "700",
-    letterSpacing: 1.1,
+    fontWeight: "600",
+    letterSpacing: 0.8,
     color: colors.muted,
   },
   input: {
-    minHeight: 26,
+    minHeight: 24,
     padding: 0,
-    fontSize: 15.5,
-    lineHeight: 21,
+    fontSize: 14.5,
+    lineHeight: 20,
     color: colors.ink,
   },
   schemeRow: {
     flexDirection: "row",
-    gap: 8,
-    marginTop: 10,
-    paddingTop: 9,
+    gap: 6,
+    marginTop: 8,
+    paddingTop: 8,
     borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: colors.border,
+    borderTopColor: colors.borderHairline,
   },
   schemeChip: {
-    paddingHorizontal: 10,
-    paddingVertical: 4,
+    paddingHorizontal: 9,
+    paddingVertical: 3.5,
     borderRadius: radii.full,
     backgroundColor: colors.soft,
   },
@@ -752,20 +761,20 @@ const styles = StyleSheet.create({
     color: colors.danger,
   },
   submitBtn: {
-    marginTop: 4,
-    height: 46,
+    marginTop: 2,
+    height: 40,
     borderRadius: radii.full,
     backgroundColor: colors.ink,
     alignItems: "center",
     justifyContent: "center",
   },
   submitBtnDisabled: {
-    backgroundColor: colors.soft,
-    borderWidth: 1,
+    backgroundColor: colors.surfaceGrouped,
+    borderWidth: StyleSheet.hairlineWidth,
     borderColor: colors.border,
   },
   submitText: {
-    fontSize: 14.5,
+    fontSize: 13.5,
     fontWeight: "600",
     color: colors.surface,
   },
@@ -773,10 +782,10 @@ const styles = StyleSheet.create({
     color: colors.caption,
   },
   dangerBtn: {
-    marginTop: 22,
-    height: 46,
-    borderRadius: radii.full,
-    borderWidth: 1,
+    marginTop: 20,
+    height: 42,
+    borderRadius: radii.md,
+    borderWidth: StyleSheet.hairlineWidth,
     borderColor: colors.dangerBorder,
     backgroundColor: colors.dangerSoft,
     flexDirection: "row",
@@ -790,34 +799,33 @@ const styles = StyleSheet.create({
     color: colors.danger,
   },
   footnote: {
-    marginTop: 12,
+    marginTop: 10,
     paddingHorizontal: 4,
     fontSize: 11.5,
-    lineHeight: 17,
+    lineHeight: 16.5,
     color: colors.muted,
   },
   langCard: {
     flexDirection: "row",
-    gap: 8,
-    padding: 6,
-    borderRadius: radii.md,
-    borderWidth: 1,
+    gap: 3,
+    padding: 3,
+    borderRadius: 11,
+    borderWidth: StyleSheet.hairlineWidth,
     borderColor: colors.border,
-    backgroundColor: colors.surface,
+    backgroundColor: colors.surfaceGrouped,
   },
   langOption: {
     flex: 1,
-    minHeight: 38,
-    borderRadius: radii.sm,
+    minHeight: 32,
+    borderRadius: 8,
     alignItems: "center",
     justifyContent: "center",
-    backgroundColor: colors.soft,
   },
   langOptionActive: {
     backgroundColor: colors.ink,
   },
   langOptionText: {
-    fontSize: 13,
+    fontSize: 12.5,
     fontWeight: "500",
     color: colors.secondary,
   },
@@ -827,10 +835,10 @@ const styles = StyleSheet.create({
   },
   updateCard: {
     borderRadius: radii.md,
-    borderWidth: 1,
+    borderWidth: StyleSheet.hairlineWidth,
     borderColor: colors.border,
-    backgroundColor: colors.surface,
-    padding: 14,
+    backgroundColor: colors.surfaceGrouped,
+    padding: 13,
     gap: 10,
   },
   updateTopRow: {
@@ -859,8 +867,8 @@ const styles = StyleSheet.create({
     gap: 6,
   },
   updateBtnPrimary: {
-    minHeight: 32,
-    paddingHorizontal: 12,
+    minHeight: 30,
+    paddingHorizontal: 11,
     borderRadius: radii.full,
     backgroundColor: colors.ink,
     flexDirection: "row",
@@ -873,10 +881,10 @@ const styles = StyleSheet.create({
     color: colors.surface,
   },
   updateBtnOutline: {
-    minHeight: 32,
-    paddingHorizontal: 12,
+    minHeight: 30,
+    paddingHorizontal: 11,
     borderRadius: radii.full,
-    borderWidth: 1,
+    borderWidth: StyleSheet.hairlineWidth,
     borderColor: colors.border,
     backgroundColor: colors.soft,
     alignItems: "center",
@@ -902,8 +910,8 @@ const styles = StyleSheet.create({
     justifyContent: "flex-end",
   },
   updateDivider: {
-    height: 1,
-    backgroundColor: colors.border,
+    height: StyleSheet.hairlineWidth,
+    backgroundColor: colors.borderHairline,
   },
   autoCheckRow: {
     flexDirection: "row",
@@ -916,28 +924,6 @@ const styles = StyleSheet.create({
     fontSize: 13,
     fontWeight: "500",
     color: colors.text,
-  },
-  autoCheckPill: {
-    minHeight: 30,
-    paddingHorizontal: 12,
-    borderRadius: radii.full,
-    borderWidth: 1,
-    borderColor: colors.border,
-    backgroundColor: colors.soft,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  autoCheckPillActive: {
-    backgroundColor: colors.ink,
-    borderColor: colors.ink,
-  },
-  autoCheckPillText: {
-    fontSize: 12,
-    fontWeight: "600",
-    color: colors.secondary,
-  },
-  autoCheckPillTextActive: {
-    color: colors.surface,
   },
   disabled: {
     opacity: 0.45,
