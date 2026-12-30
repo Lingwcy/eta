@@ -32,6 +32,12 @@ Subagents and swarm workers appear under the step that started them, with their 
 
 Eta also finds these agents when they are installed and signed in on this computer; restart Eta after installing one: Gemini CLI, GitHub Copilot, Cursor, OpenCode, Kilo Code, MiMo Code, Grok, Hermes, Kimi, Qwen Code, Kiro, Goose, Droid, Auggie, Cline, Devin, CodeBuddy, Qoder CN, MiniMax Code and OMP. An agent may show only its default model until it has reported its list. Each agent applies the selected permission mode with its own controls, so review what it asks for.
 
+## Custom API and relay providers
+
+In **Settings → API key sign-in**, choose **Custom** (or **Add custom**) to connect a third-party API endpoint or relay service directly without Magpie. Choose the wire protocol (**OpenAI Responses**, **OpenAI Chat Completions**, **Anthropic Messages**, or **Google Gemini**), enter the base URL and API key, and optionally open **Advanced** to set a custom model catalog URL, custom HTTP headers, or the Anthropic auth header format.
+
+Use **Fetch models** to discover models from `/models` or **Test connection** to verify a model call before saving; you can also add manual model IDs when an endpoint does not list them. Saved custom providers appear under **Eta** in the model picker and can be refreshed, edited, or deleted from **Settings → API key sign-in**. Credentials and sensitive header values stay on this computer and are preserved when editing unless replaced or cleared.
+
 ## Use Magpie routing
 
 Set Eta up on Magpie’s Agents page — connect it and choose the models and routing groups it may see — then fully quit and reopen Eta. Magpie reaches Eta through its Eta agent plugin, which Magpie installs separately from Eta. The model picker adds a **Magpie** group with the models and routing groups Magpie makes available to Eta. Select an entry to use it; no additional address or key setup is needed in Eta. Your existing model sources and current selection stay unchanged.

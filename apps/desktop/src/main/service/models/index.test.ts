@@ -10,6 +10,7 @@ import { WorkspaceService } from "@eta/core/service/workspaces/index";
 import { ThreadService } from "@eta/core/service/threads/index";
 import { afterEach, expect, test, vi } from "vite-plus/test";
 import { CredentialService } from "@eta/core/service/credentials/index";
+import { CustomProviderService } from "@eta/core/service/models/custom-store";
 import { ModelCatalogService } from "./index.ts";
 import { DesktopSettingsService } from "../settings/index.ts";
 import { DesktopAuthentication } from "../../authentication/index.ts";
@@ -676,4 +677,300 @@ test("desktop runtime preserves native GIF and MP4 for Antigravity and isolates 
     { type: "image", mimeType: "image/gif", data: gifData },
     { type: "image", mimeType: "video/mp4", data: mp4Data },
   ]);
+});
+
+test("custom openai-responses provider completes a real thread turn, persists across restart without opening picker, and stays isolated from credentials.json", async () => {
+  const root = await mkdtemp(join(tmpdir(), "eta-custom-provider-desktop-"));
+  cleanup.push(() => rm(root, { recursive: true, force: true }));
+  vi.stubEnv("HOME", root);
+  vi.stubEnv("USERPROFILE", root);
+  vi.stubEnv("XDG_CONFIG_HOME", join(root, "xdg"));
+  vi.stubEnv("ETA_DISABLE_EXTERNAL_HARNESSES", "1");
+
+  const toolPath = join(root, "custom-proof.txt");
+  await writeFile(toolPath, "CUSTOM_RESPONSES_TOOL_PROOF");
+
+  const seen: Array<{ url?: string; auth?: string; actor?: string | string[] }> = [];
+  const toolOutputs: string[] = [];
+  let online = true;
+
+  const server = createServer((req, res) => {
+    const chunks: Buffer[] = [];
+    req.on("data", (chunk: Buffer) => chunks.push(chunk));
+    req.on("end", () => {
+      seen.push({
+        url: req.url,
+        auth: req.headers.authorization,
+        actor: req.headers["x-relay-authorization"],
+      });
+      if (!online) {
+        res.writeHead(503, { "content-type": "application/json" });
+        res.end(JSON.stringify({ error: { message: "temporary outage" } }));
+        return;
+      }
+      if (req.url === "/v1/models") {
+        res.writeHead(200, { "content-type": "application/json" });
+        res.end(
+          JSON.stringify({
+            object: "list",
+            data: [{ id: "gpt-6.1-sol", display_name: "GPT-6.1 Sol" }],
+          }),
+        );
+        return;
+      }
+      if (req.url === "/v1/responses") {
+        const body = JSON.parse(Buffer.concat(chunks).toString("utf8")) as {
+          model: string;
+          input: Array<{ type?: string; output?: string }>;
+          tools?: Array<{ name?: string }>;
+        };
+        const fnOutputs = (body.input ?? []).filter((item) => item.type === "function_call_output");
+        for (const item of fnOutputs) toolOutputs.push(String(item.output ?? ""));
+        const shouldCallRead =
+          fnOutputs.length === 0 &&
+          Boolean(body.tools?.some((tool) => tool.name === "read")) &&
+          !JSON.stringify(body.input).includes("Custom provider reply");
+
+        res.writeHead(200, { "content-type": "text/event-stream" });
+        const events = shouldCallRead
+          ? [
+              {
+                type: "response.created",
+                response: {
+                  id: "resp_call",
+                  object: "response",
+                  status: "in_progress",
+                  model: body.model,
+                  output: [],
+                },
+              },
+              {
+                type: "response.output_item.added",
+                output_index: 0,
+                item: {
+                  type: "function_call",
+                  id: "fc_1",
+                  call_id: "call_read_1",
+                  name: "read",
+                  arguments: "",
+                  status: "in_progress",
+                },
+              },
+              {
+                type: "response.function_call_arguments.done",
+                output_index: 0,
+                item_id: "fc_1",
+                arguments: JSON.stringify({ path: toolPath }),
+              },
+              {
+                type: "response.output_item.done",
+                output_index: 0,
+                item: {
+                  type: "function_call",
+                  id: "fc_1",
+                  call_id: "call_read_1",
+                  name: "read",
+                  arguments: JSON.stringify({ path: toolPath }),
+                  status: "completed",
+                },
+              },
+              {
+                type: "response.completed",
+                response: {
+                  id: "resp_call",
+                  object: "response",
+                  status: "completed",
+                  model: body.model,
+                  output: [
+                    {
+                      type: "function_call",
+                      id: "fc_1",
+                      call_id: "call_read_1",
+                      name: "read",
+                      arguments: JSON.stringify({ path: toolPath }),
+                      status: "completed",
+                    },
+                  ],
+                  usage: { input_tokens: 10, output_tokens: 5, total_tokens: 15 },
+                },
+              },
+            ]
+          : [
+              {
+                type: "response.created",
+                response: {
+                  id: "resp_msg",
+                  object: "response",
+                  status: "in_progress",
+                  model: body.model,
+                  output: [],
+                },
+              },
+              {
+                type: "response.output_item.added",
+                output_index: 0,
+                item: {
+                  type: "message",
+                  id: "msg_1",
+                  role: "assistant",
+                  status: "in_progress",
+                  content: [],
+                },
+              },
+              {
+                type: "response.content_part.added",
+                item_id: "msg_1",
+                output_index: 0,
+                content_index: 0,
+                part: { type: "output_text", text: "" },
+              },
+              {
+                type: "response.output_text.delta",
+                item_id: "msg_1",
+                output_index: 0,
+                content_index: 0,
+                delta: "Custom provider reply",
+              },
+              {
+                type: "response.output_text.done",
+                item_id: "msg_1",
+                output_index: 0,
+                content_index: 0,
+                text: "Custom provider reply",
+              },
+              {
+                type: "response.output_item.done",
+                output_index: 0,
+                item: {
+                  type: "message",
+                  id: "msg_1",
+                  role: "assistant",
+                  status: "completed",
+                  content: [{ type: "output_text", text: "Custom provider reply" }],
+                },
+              },
+              {
+                type: "response.completed",
+                response: {
+                  id: "resp_msg",
+                  object: "response",
+                  status: "completed",
+                  model: body.model,
+                  output: [
+                    {
+                      type: "message",
+                      id: "msg_1",
+                      role: "assistant",
+                      status: "completed",
+                      content: [{ type: "output_text", text: "Custom provider reply" }],
+                    },
+                  ],
+                  usage: { input_tokens: 10, output_tokens: 5, total_tokens: 15 },
+                },
+              },
+            ];
+        res.end(
+          events
+            .map((event) => `event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`)
+            .join(""),
+        );
+        return;
+      }
+      res.writeHead(404).end();
+    });
+  });
+  await new Promise<void>((resolve, reject) => {
+    server.once("error", reject);
+    server.listen(0, "127.0.0.1", resolve);
+  });
+  cleanup.push(
+    () =>
+      new Promise<void>((resolve) => {
+        server.closeAllConnections();
+        server.close(() => resolve());
+      }),
+  );
+  const address = server.address();
+  if (!address || typeof address === "string") throw new Error("Missing server address");
+  const baseUrl = `http://127.0.0.1:${address.port}/v1`;
+
+  const openDesktop = () => {
+    const runtime = ManagedRuntime.make(
+      desktopServices(join(root, "data"), undefined, undefined, SkillsService.layerWith(root)),
+    );
+    cleanup.push(() => runtime.dispose());
+    return runtime;
+  };
+
+  const first = openDesktop();
+  const custom = await first.runPromise(CustomProviderService);
+  const catalog = await first.runPromise(ModelCatalogService);
+  const credentials = await first.runPromise(CredentialService);
+  const settings = await first.runPromise(DesktopSettingsService);
+  await first.runPromise(settings.update({ agentMode: "standard" }));
+
+  const saved = await first.runPromise(
+    custom.save({
+      name: "Acme Relay Fixture",
+      wireApi: "openai-responses",
+      baseUrl,
+      apiKey: "sk-custom-desktop-fixture",
+      headers: [{ name: "x-relay-authorization", value: "fixture-header-token" }],
+      modelDiscovery: true,
+    }),
+  );
+  expect(saved.id).toBe("acme-relay-fixture");
+  expect(saved.discoveredModels.map((m) => m.id)).toEqual(["gpt-6.1-sol"]);
+  expect(await credentials.store.read(saved.id)).toBeUndefined();
+  const auth = new DesktopAuthentication(catalog.models, credentials.store, async () => {}, "dev");
+  expect(auth.providers().some((provider) => provider.id === saved.id)).toBe(false);
+
+  const projects = await first.runPromise(ProjectService);
+  const project = await first.runPromise(projects.register({ rootPath: root }));
+  const workspaces = await first.runPromise(WorkspaceService);
+  const workspace = (await first.runPromise(workspaces.list(project.id)))[0]!;
+  const threads = await first.runPromise(ThreadService);
+  const thread = await first.runPromise(threads.create(workspace.id));
+  await first.runPromise(threads.configure(thread.id, saved.id, "gpt-6.1-sol", "low"));
+
+  const op1 = await first.runPromise(threads.submit(thread.id, "Read the fixture file"));
+  await expect
+    .poll(
+      async () => (await first.runPromise(threads.operation(thread.id, op1.operationId))).status,
+      { timeout: 15_000 },
+    )
+    .toBe("completed");
+  expect(toolOutputs.some((output) => output.includes("CUSTOM_RESPONSES_TOOL_PROOF"))).toBe(true);
+  expect(
+    seen.some(
+      (entry) =>
+        entry.url === "/v1/responses" &&
+        entry.auth === "Bearer sk-custom-desktop-fixture" &&
+        entry.actor === "fixture-header-token",
+    ),
+  ).toBe(true);
+  await first.dispose();
+
+  // Restart Desktop and immediately submit a follow-up WITHOUT opening the picker or calling catalog.list!
+  const second = openDesktop();
+  const restoredThreads = await second.runPromise(ThreadService);
+  const op2 = await second.runPromise(restoredThreads.submit(thread.id, "Continue after restart"));
+  await expect
+    .poll(
+      async () =>
+        (await second.runPromise(restoredThreads.operation(thread.id, op2.operationId))).status,
+      { timeout: 15_000 },
+    )
+    .toBe("completed");
+  await second.dispose();
+
+  // Restart again while relay /v1/models is offline: cached models still resolve synchronously!
+  online = false;
+  const third = openDesktop();
+  const offlineCatalog = await third.runPromise(ModelCatalogService);
+  expect(offlineCatalog.models.getModel(saved.id, "gpt-6.1-sol")).toBeDefined();
+  expect((await third.runPromise(offlineCatalog.list)).some((m) => m.provider === "direct")).toBe(
+    true,
+  );
+  await third.dispose();
 });

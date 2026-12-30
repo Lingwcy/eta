@@ -1,6 +1,6 @@
 import { builtinModels } from "@earendil-works/pi-ai/providers/all";
 import { describe, expect, it } from "vite-plus/test";
-import { providerLogoUrl } from "./provider-logo-assets";
+import { isMonochromeProviderLogo, providerLogoUrl } from "./provider-logo-assets";
 
 describe("provider logo assets", () => {
   it("bundles a local logo for every account and API key provider in pi-ai", () => {
@@ -51,5 +51,12 @@ describe("provider logo assets", () => {
 
   it("lets an unknown provider use the avatar fallback", () => {
     expect(providerLogoUrl("custom-provider")).toBeUndefined();
+  });
+
+  it("treats Object.prototype keys like constructor, toString, and __proto__ as missing own keys", () => {
+    for (const id of ["constructor", "toString", "__proto__"]) {
+      expect(providerLogoUrl(id)).toBeUndefined();
+      expect(isMonochromeProviderLogo(id)).toBe(false);
+    }
   });
 });

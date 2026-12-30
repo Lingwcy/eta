@@ -80,12 +80,12 @@ const files: Record<string, string> = {
 };
 
 export function providerLogoUrl(id: string) {
-  const file = files[id];
+  const file = Object.hasOwn(files, id) ? files[id] : undefined;
   return file ? assets[`../../../assets/providers/${file}`] : undefined;
 }
 
 /** True for single-color black SVG marks that should invert in dark mode; false for full-color brand icons. */
 export function isMonochromeProviderLogo(id: string) {
-  const file = files[id];
+  const file = Object.hasOwn(files, id) ? files[id] : undefined;
   return Boolean(file && file.endsWith(".svg") && !file.endsWith("-color.svg"));
 }

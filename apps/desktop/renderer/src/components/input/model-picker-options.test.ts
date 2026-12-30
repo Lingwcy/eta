@@ -91,6 +91,29 @@ test("dynamic Magpie models live under Eta while keeping Magpie searchable and l
   ]);
 });
 
+test("custom third-party relay providers group under Eta, display their friendly name, and resolve model marks", () => {
+  const relayModels: InputModel[] = [
+    {
+      id: "gpt-6.1-sol",
+      name: "gpt-6.1-sol",
+      provider: "acme-relay",
+      thinkingLevels: ["off", "high"],
+    },
+    { id: "gpt-6-luna", name: "gpt-6-luna", provider: "acme-relay", thinkingLevels: ["off"] },
+  ];
+  const relayProviders = [{ id: "acme-relay", name: "Acme Relay" }];
+  expect(modelPickerCategoryForProvider("acme-relay")).toBe(ETA_HARNESS_CATEGORY_ID);
+  expect(modelPickerProviders(relayModels, relayProviders)).toEqual([
+    { id: ETA_HARNESS_CATEGORY_ID, name: "Eta" },
+  ]);
+  expect(modelPickerProviderName("acme-relay", relayProviders)).toBe("Acme Relay");
+  expect(visiblePickerModels(relayModels, relayProviders, ETA_HARNESS_CATEGORY_ID, "Acme")).toEqual(
+    relayModels,
+  );
+  expect(resolveModelMarkId("acme-relay", "gpt-6.1-sol")).toBe("openai");
+  expect(resolveModelMarkId("acme-relay", "gpt-6-luna")).toBe("openai");
+});
+
 test("search spans Eta and external harnesses and clearing restores the active category", () => {
   expect(visiblePickerModels(models, providers, "antigravity", "  gPt  ")).toEqual([
     models[0],

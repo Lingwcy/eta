@@ -490,3 +490,62 @@ test("subscribe reconstructs snapshot-delta IPC events into full snapshot events
 
   off();
 });
+
+test("custom provider bridge methods invoke eta:command with expected payloads", async () => {
+  const summary = {
+    id: "relay",
+    name: "Relay",
+    wireApi: "openai-responses" as const,
+    baseUrl: "https://relay.example.com/v1",
+    hasApiKey: true,
+    keyOptional: false,
+    headers: [],
+    modelDiscovery: true,
+    manualModels: [],
+    discoveredModels: [],
+    availableModelCount: 0,
+  };
+  transport.invoke
+    .mockResolvedValueOnce({ ok: true, value: summary })
+    .mockResolvedValueOnce({ ok: true, value: { ok: true, discoveredModels: [] } })
+    .mockResolvedValueOnce({ ok: true, value: summary })
+    .mockResolvedValueOnce({ ok: true, value: undefined });
+
+  const saveInput = {
+    name: "Relay",
+    wireApi: "openai-responses" as const,
+    baseUrl: "https://relay.example.com/v1",
+    apiKey: "sk-test",
+  };
+  await expect(bridge.saveCustomProvider(saveInput)).resolves.toEqual(summary);
+  expect(transport.invoke).toHaveBeenNthCalledWith(1, "eta:command", {
+    type: "custom-provider-save",
+    input: saveInput,
+  });
+
+  const testInput = {
+    wireApi: "openai-responses" as const,
+    baseUrl: "https://relay.example.com/v1",
+    mode: "discover" as const,
+  };
+  await expect(bridge.testCustomProvider(testInput)).resolves.toEqual({
+    ok: true,
+    discoveredModels: [],
+  });
+  expect(transport.invoke).toHaveBeenNthCalledWith(2, "eta:command", {
+    type: "custom-provider-test",
+    input: testInput,
+  });
+
+  await expect(bridge.refreshCustomProvider("relay")).resolves.toEqual(summary);
+  expect(transport.invoke).toHaveBeenNthCalledWith(3, "eta:command", {
+    type: "custom-provider-refresh",
+    id: "relay",
+  });
+
+  await expect(bridge.deleteCustomProvider("relay")).resolves.toBeUndefined();
+  expect(transport.invoke).toHaveBeenNthCalledWith(4, "eta:command", {
+    type: "custom-provider-delete",
+    id: "relay",
+  });
+});

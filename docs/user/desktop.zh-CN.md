@@ -32,6 +32,12 @@
 
 以下智能体在电脑上安装并登录后，Eta 也能找到；新安装后请重启 Eta：Gemini CLI、GitHub Copilot、Cursor、OpenCode、Kilo Code、MiMo Code、Grok、Hermes、Kimi、Qwen Code、Kiro、Goose、Droid、Auggie、Cline、Devin、CodeBuddy、Qoder CN、MiniMax Code 和 OMP。在智能体返回模型列表之前，可能只显示默认模型。所选权限模式由各智能体自己的机制执行，请留意它请求的操作。
 
+## 自定义第三方 API 与中转服务
+
+在**设置 → API Key 登录**中选择**自定义**（或点击**新增自定义**），即可直接接入第三方 API 端点或中转服务，无需依赖 Magpie。选择接口协议（**OpenAI Responses**、**OpenAI Chat Completions**、**Anthropic Messages** 或 **Google Gemini**），填写 Base URL 与 API Key；如需自定义 `/models` 列表地址、附加 HTTP 请求头或切换 Anthropic 认证头，可展开**高级设置**配置。
+
+保存前可使用**获取模型**读取 `/models` 列表，或用**测试连接**验证模型调用连通性；如果中转服务不提供模型列表，也可以手动添加模型 ID。保存后的自定义服务会自动出现在模型选择器的 **Eta** 类目下，并可在**设置 → API Key 登录**中随时刷新模型、编辑配置或删除。API Key 与敏感请求头仅保存在本机，编辑时留空会保留原有值。
+
 ## 使用 Magpie 路由
 
 在 Magpie 的 Agents 页面为 Eta 连接 Magpie，选择它可见的模型和路由组，然后完全退出并重新打开 Eta。Magpie 通过单独的 Eta agent 插件接入 Eta，该插件不在 Eta 内。模型选择器会出现 **Magpie** 类目，列出 Magpie 为 Eta 提供的模型和路由组；选择其中一项即可通过 Magpie 调用，无需在 Eta 再配置地址或密钥。原有模型来源和当前选择不会自动改变。
