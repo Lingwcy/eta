@@ -287,6 +287,10 @@ const bridge: DesktopBridge = {
   openLoginLink: (id, url) => invoke("eta:command", { type: "login-open", id, url }),
   removeCredential: (provider, method) =>
     invoke("eta:command", { type: "logout", provider, method }),
+  saveCustomProvider: (input) => invoke("eta:command", { type: "custom-provider-save", input }),
+  deleteCustomProvider: (id) => invoke("eta:command", { type: "custom-provider-delete", id }),
+  testCustomProvider: (input) => invoke("eta:command", { type: "custom-provider-test", input }),
+  refreshCustomProvider: (id) => invoke("eta:command", { type: "custom-provider-refresh", id }),
   appInfo: () => invoke("eta:update", "app-info"),
   updateState: () => invoke("eta:update", "state"),
   checkForUpdates: () => invoke("eta:update", "check"),

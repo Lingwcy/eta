@@ -4,6 +4,7 @@ import { coreFoundation, coreDomainServices } from "@eta/core/layer";
 import { RuntimeSettingsService } from "@eta/core/service/settings/index";
 import { runtimeSettings } from "@eta/core/shared/runtime-settings";
 import { CredentialService } from "@eta/core/service/credentials/index";
+import { CustomProviderService } from "@eta/core/service/models/custom-store";
 import { ModelCatalogService } from "./models/index.ts";
 import { DesktopSettingsService } from "./settings/index.ts";
 import { SkillsService } from "./skills/index.ts";
@@ -29,7 +30,7 @@ export function desktopServices(
     typeof __dirname === "string"
       ? join(__dirname.replace(/app\.asar(?=[/\\])/, "app.asar.unpacked"), "sandbox-worker.cjs")
       : undefined;
-  const foundation = CredentialService.layer.pipe(
+  const foundation = Layer.mergeAll(CredentialService.layer, CustomProviderService.layer).pipe(
     Layer.provideMerge(
       coreFoundation(dataRoot, processImage, {
         userAgent: "eta-desktop",

@@ -140,6 +140,35 @@ test.each([
   { type: "web-search-remove-key", providerId: "unknown" },
   { type: "web-search-test", providerId: "unknown" },
   {
+    type: "custom-provider-save",
+    input: {
+      name: "Bad",
+      wireApi: "unknown-wire",
+      baseUrl: "https://relay.example.com/v1",
+      apiKey: "do-not-echo-this-secret",
+    },
+  },
+  {
+    type: "custom-provider-save",
+    input: {
+      name: "Excess",
+      wireApi: "openai-responses",
+      baseUrl: "https://relay.example.com/v1",
+      unexpected: true,
+    },
+  },
+  { type: "custom-provider-delete", id: "" },
+  { type: "custom-provider-refresh", id: "" },
+  {
+    type: "custom-provider-test",
+    input: {
+      wireApi: "openai-responses",
+      baseUrl: "https://relay.example.com/v1",
+      mode: "invalid-mode",
+      apiKey: "do-not-echo-this-secret",
+    },
+  },
+  {
     type: "create",
     workspaceId: null,
     requestId: "request",
@@ -746,5 +775,89 @@ test("answers and skipped questions cross IPC unchanged", async () => {
   expect(received).toEqual([
     ["thread", "r", answers],
     ["thread", "r", null],
+  ]);
+});
+
+test("dispatches custom-provider IPC commands unchanged", async () => {
+  const calls: Array<{ kind: string; payload: unknown }> = [];
+  const summary = {
+    id: "acme-relay",
+    name: "Acme Relay",
+    wireApi: "openai-responses" as const,
+    baseUrl: "https://relay.example.com/v1",
+    hasApiKey: true,
+    apiKeyPreview: "sk-f…9999",
+    keyOptional: false,
+    headers: [{ name: "x-relay-authorization", maskedValue: "fixt…oken", secret: true }],
+    modelDiscovery: true,
+    manualModels: [{ id: "gpt-6.1-sol" }],
+    discoveredModels: [{ id: "gpt-6.1-sol", name: "GPT-6.1 Sol" }],
+    availableModelCount: 1,
+  };
+  const testResult = {
+    ok: true,
+    latencyMs: 85,
+    testedModelId: "gpt-6-luna",
+    discoveredModels: [{ id: "gpt-6-luna", name: "GPT-6 Luna" }],
+    discoveryOk: true,
+    probeOk: true,
+  };
+  const application = {
+    saveCustomProvider: async (input: unknown) => {
+      calls.push({ kind: "save", payload: input });
+      return summary;
+    },
+    deleteCustomProvider: async (id: string) => {
+      calls.push({ kind: "delete", payload: id });
+    },
+    testCustomProvider: async (input: unknown) => {
+      calls.push({ kind: "test", payload: input });
+      return testResult;
+    },
+    refreshCustomProvider: async (id: string) => {
+      calls.push({ kind: "refresh", payload: id });
+      return summary;
+    },
+  } as unknown as DesktopApplication;
+
+  const saveInput = {
+    name: "Acme Relay",
+    wireApi: "openai-responses",
+    baseUrl: "https://relay.example.com/v1",
+    apiKey: "sk-fixture-secret-key-9999",
+    headers: [{ name: "x-relay-authorization", value: "fixture-header-token" }],
+    modelDiscovery: true,
+    manualModels: [{ id: "gpt-6.1-sol" }],
+    enabledModelIds: null,
+  };
+  await expect(
+    dispatchCommand(application, { type: "custom-provider-save", input: saveInput }),
+  ).resolves.toEqual(summary);
+
+  const testInput = {
+    existingProviderId: "acme-relay",
+    wireApi: "openai-responses",
+    baseUrl: "https://relay.example.com/v1",
+    headers: [{ name: "x-relay-authorization", preserveExisting: true }],
+    mode: "probe",
+    testModelId: "gpt-6-luna",
+  };
+  await expect(
+    dispatchCommand(application, { type: "custom-provider-test", input: testInput }),
+  ).resolves.toEqual(testResult);
+
+  await expect(
+    dispatchCommand(application, { type: "custom-provider-refresh", id: "acme-relay" }),
+  ).resolves.toEqual(summary);
+
+  await expect(
+    dispatchCommand(application, { type: "custom-provider-delete", id: "acme-relay" }),
+  ).resolves.toBeUndefined();
+
+  expect(calls).toEqual([
+    { kind: "save", payload: saveInput },
+    { kind: "test", payload: testInput },
+    { kind: "refresh", payload: "acme-relay" },
+    { kind: "delete", payload: "acme-relay" },
   ]);
 });

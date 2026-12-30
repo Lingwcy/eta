@@ -50,6 +50,11 @@ import { readAgentSettings } from "../agent/agent-settings.ts";
 import type { ThinkingLevel } from "@eta/core/agent/protocol";
 import type { DesktopLibrary } from "../bridge.ts";
 import { CredentialService } from "@eta/core/service/credentials/index";
+import { CustomProviderService } from "@eta/core/service/models/custom-store";
+import type {
+  CustomProviderSaveInput,
+  CustomProviderTestInput,
+} from "@eta/core/shared/custom-providers";
 import { CatalogService } from "@eta/core/service/catalog/index";
 import { readJson, writeJson } from "@eta/core/service/json-file";
 import { desktopServices } from "./service/layer.ts";
@@ -155,6 +160,7 @@ async function createLocalDesktopApplication(
     const threads = await runtime.runPromise(ThreadService);
     const settings = await runtime.runPromise(DesktopSettingsService);
     const credentials = await runtime.runPromise(CredentialService);
+    const customProviders = await runtime.runPromise(CustomProviderService);
     const models = await runtime.runPromise(ModelCatalogService);
     const git = await runtime.runPromise(GitRepositoryService);
     const workspaceDiff = await runtime.runPromise(WorkspaceDiffService);
@@ -220,7 +226,16 @@ async function createLocalDesktopApplication(
     const gateway = await startMobileGateway({
       dataRoot,
       hostId: deviceId,
-      route: mobileRoutes({ run, threads, catalog, credentials, settings, models, runs }),
+      route: mobileRoutes({
+        run,
+        threads,
+        catalog,
+        credentials,
+        customProviders,
+        settings,
+        models,
+        runs,
+      }),
     });
     const workspaceCwdFor = async (workspaceId?: string) =>
       workspaceId ? (await run(workspaces.get(workspaceId))).cwd : undefined;
@@ -318,10 +333,12 @@ async function createLocalDesktopApplication(
         const catalogOff = catalog.subscribe(listener);
         const runsOff = runs.subscribe(listener);
         const credentialsOff = credentials.subscribe(() => listener("credentials"));
+        const customProvidersOff = customProviders.subscribe(() => listener("credentials"));
         return () => {
           catalogOff();
           runsOff();
           credentialsOff();
+          customProvidersOff();
         };
       },
       storage: async () => scanStorage(dataRoot, await run(catalog.read)),
@@ -382,15 +399,25 @@ async function createLocalDesktopApplication(
       library: async (): Promise<DesktopLibrary> => {
         const state = await run(catalog.read);
         const active = runs.runningSessionIds();
+        const availableModels = await run(models.list);
+        const custom = await run(customProviders.list);
         return {
           ...state,
           runningThreadIds: state.threads
             .filter((thread) => active.has(thread.sessionRef.metadata.id))
             .map((thread) => thread.id),
           settings: await run(settings.read),
-          models: await run(models.list),
+          models: availableModels,
           credentials: await run(credentials.list),
-          providers: authentication.providers(),
+          providers: [
+            ...authentication.providers(),
+            ...custom.map((provider) => ({
+              id: provider.id,
+              name: provider.name,
+              methods: [] as LoginMethod[],
+            })),
+          ],
+          customProviders: custom,
           quotaConnections: await quotas.list(),
         };
       },
@@ -542,6 +569,10 @@ async function createLocalDesktopApplication(
       openLoginLink: (id: string, url: string) => authentication.openLink(id, url),
       removeCredential: (provider: string, method: LoginMethod) =>
         authentication.remove(provider, method),
+      saveCustomProvider: (input: CustomProviderSaveInput) => run(customProviders.save(input)),
+      deleteCustomProvider: (id: string) => run(customProviders.remove(id)),
+      testCustomProvider: (input: CustomProviderTestInput) => run(customProviders.test(input)),
+      refreshCustomProvider: (id: string) => run(customProviders.refresh(id)),
       subscribe: (
         id: string,
         onSnapshot: Parameters<ThreadService["Service"]["subscribe"]>[1],

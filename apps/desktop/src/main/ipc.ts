@@ -13,6 +13,10 @@ import {
   WebSearchKeyedProviderIdSchema,
   WebSearchProviderIdSchema,
 } from "@eta/core/shared/web-search";
+import {
+  CustomProviderSaveInputSchema,
+  CustomProviderTestInputSchema,
+} from "@eta/core/shared/custom-providers";
 import { agentThinkingVariants, seasonalThemes, themePreferences } from "../appearance.ts";
 import { Schema } from "effect";
 import type { DesktopApplication } from "./bootstrap.ts";
@@ -352,6 +356,16 @@ const Command = Schema.Union([
   Schema.Struct({ type: Schema.Literal("login-cancel"), id: Id }),
   Schema.Struct({ type: Schema.Literal("login-open"), id: Id, url: Id }),
   Schema.Struct({ type: Schema.Literal("logout"), provider: Id, method: Method }),
+  Schema.Struct({
+    type: Schema.Literal("custom-provider-save"),
+    input: CustomProviderSaveInputSchema,
+  }),
+  Schema.Struct({ type: Schema.Literal("custom-provider-delete"), id: Id }),
+  Schema.Struct({
+    type: Schema.Literal("custom-provider-test"),
+    input: CustomProviderTestInputSchema,
+  }),
+  Schema.Struct({ type: Schema.Literal("custom-provider-refresh"), id: Id }),
   Schema.Struct({ type: Schema.Literal("web-search-status") }),
   Schema.Struct({
     type: Schema.Literal("web-search-set-key"),
@@ -579,6 +593,14 @@ export async function dispatchCommand(application: DesktopApplication, raw: unkn
       return application.openLoginLink(command.id, command.url);
     case "logout":
       return application.removeCredential(command.provider, command.method);
+    case "custom-provider-save":
+      return application.saveCustomProvider(command.input);
+    case "custom-provider-delete":
+      return application.deleteCustomProvider(command.id);
+    case "custom-provider-test":
+      return application.testCustomProvider(command.input);
+    case "custom-provider-refresh":
+      return application.refreshCustomProvider(command.id);
     case "web-search-status":
       return application.webSearchStatus();
     case "web-search-set-key":

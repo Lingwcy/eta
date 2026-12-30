@@ -6,6 +6,7 @@ interface AppPathValues {
   readonly sessionsRoot: string; // JSONL 会话目录的存储根目录
   readonly catalogPath: string; // 保存 project、workspace、thread 之间的产品关系
   readonly settingsPath: string; // 全局设置
+  readonly customProvidersPath: string; // 自定义第三方 provider 配置与缓存目录
   readonly reviewLogPath: string; // 沙盒自动审查的本地追加记录
   readonly scheduleStorePath: string; // 独立版本化的定时任务与投递收据
   readonly gitStorePath: string; // Git 绑定、remote 选择与 worktree 生命周期收据
@@ -23,6 +24,7 @@ export function makeAppPaths(dataRoot: string, temporaryWorkspacesRoot?: string)
     sessionsRoot: resolve(root, "sessions"),
     catalogPath: resolve(root, "catalog.json"),
     settingsPath: resolve(root, "settings.json"),
+    customProvidersPath: resolve(root, "custom-providers.json"),
     reviewLogPath: resolve(root, "approval-reviews.jsonl"),
     gitStorePath: resolve(root, "git.json"),
     scheduleStorePath: resolve(root, "schedules.json"),

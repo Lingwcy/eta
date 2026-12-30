@@ -2,6 +2,7 @@ import { Schema, type Effect } from "effect";
 import { CoreError } from "@eta/core/service/errors";
 import type { ThreadService, OpenThread } from "@eta/core/service/threads/index";
 import type { CredentialService } from "@eta/core/service/credentials/index";
+import type { CustomProviderService } from "@eta/core/service/models/custom-store";
 import type { CatalogService } from "@eta/core/service/catalog/index";
 import type { RunSupervisorService } from "@eta/core/service/runs/index";
 import type { ModelCatalogService } from "@eta/core/service/models/index";
@@ -82,6 +83,7 @@ export function mobileRoutes({
   threads,
   catalog,
   credentials,
+  customProviders,
   runs,
   settings,
   models,
@@ -90,6 +92,7 @@ export function mobileRoutes({
   threads: ThreadService["Service"];
   catalog: CatalogService["Service"];
   credentials: Pick<CredentialService["Service"], "subscribe">;
+  customProviders?: Pick<CustomProviderService["Service"], "subscribe">;
   runs: RunSupervisorService["Service"];
   settings: DesktopSettingsService["Service"];
   models: ModelCatalogService["Service"];
@@ -118,6 +121,7 @@ export function mobileRoutes({
       const stops = [
         catalog.subscribe(changed),
         credentials.subscribe(changed),
+        ...(customProviders ? [customProviders.subscribe(changed)] : []),
         runs.subscribe(changed),
         settings.subscribe(changed),
       ];

@@ -58,6 +58,12 @@ import type {
   WebSearchStatusSnapshot,
   WebSearchTestResult,
 } from "@eta/core/shared/web-search";
+import type {
+  CustomProviderSaveInput,
+  CustomProviderSummary,
+  CustomProviderTestInput,
+  CustomProviderTestResult,
+} from "@eta/core/shared/custom-providers";
 import type { SandboxMode } from "@eta/core/shared/sandbox";
 import type {
   SshBinding,
@@ -137,6 +143,8 @@ export interface DesktopLibrary {
   models: ReadonlyArray<AgentModel>;
   providers: ReadonlyArray<AuthProvider>;
   credentials: ReadonlyArray<{ providerId: string; type: "api_key" | "oauth" }>;
+  /** User-configured custom / relay providers (non-secret summaries only). */
+  customProviders?: ReadonlyArray<CustomProviderSummary>;
   /** Local, explicitly signed-in accounts with a supported quota reader; never credentials. */
   quotaConnections?: readonly QuotaConnection[];
 }
@@ -320,6 +328,10 @@ export interface DesktopBridge extends AgentBridge {
   cancelLogin(id: string): Promise<void>;
   openLoginLink(id: string, url: string): Promise<void>;
   removeCredential(provider: string, method: LoginMethod): Promise<void>;
+  saveCustomProvider(input: CustomProviderSaveInput): Promise<CustomProviderSummary>;
+  deleteCustomProvider(id: string): Promise<void>;
+  testCustomProvider(input: CustomProviderTestInput): Promise<CustomProviderTestResult>;
+  refreshCustomProvider(id: string): Promise<CustomProviderSummary>;
   subscriptionQuota(
     providerId: string,
     connectionId: string,

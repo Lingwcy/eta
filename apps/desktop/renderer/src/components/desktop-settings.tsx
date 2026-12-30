@@ -28,10 +28,11 @@ interface Props extends Omit<SettingsPanelProps, "active"> {
 export function DesktopSettings(props: Props) {
   useTranslation();
   const known = new Set(settingsGroups().flatMap((group) => group.items.map((item) => item.id)));
+  const defaultProvider = props.library.settings.defaultProvider;
   const fallback =
-    props.library.credentials.find(
-      (credential) => credential.providerId === props.library.settings.defaultProvider,
-    )?.type === "api_key"
+    props.library.credentials.find((credential) => credential.providerId === defaultProvider)
+      ?.type === "api_key" ||
+    props.library.customProviders?.some((provider) => provider.id === defaultProvider)
       ? "api-keys"
       : "accounts";
   const [category, setCategory] = useState(chooseCategory(props.initialCategory, known, fallback));

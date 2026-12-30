@@ -7,6 +7,13 @@ import type { RuntimeSettings } from "../../shared/runtime-settings.ts";
 import { createBuiltinModels } from "./builtin.ts";
 
 export { createBuiltinModels, registerBundledOAuthFlows } from "./builtin.ts";
+export {
+  createCustomProvider,
+  discoverCustomProviderModels,
+  probeCustomProvider,
+  resolveCustomProviderChatModels,
+} from "./custom.ts";
+export { CustomProviderService } from "./custom-store.ts";
 
 export class ModelCatalogService extends Context.Service<
   ModelCatalogService,
