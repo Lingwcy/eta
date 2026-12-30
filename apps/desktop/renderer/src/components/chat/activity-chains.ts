@@ -1,9 +1,8 @@
 import type { SnapshotTool } from "@eta/core/agent/protocol";
 import { messageText } from "@eta/core/agent/message-text";
 import { toolRows } from "@/components/task-list/tool-rows";
-import type { getChatMessages } from "./chat-messages";
+import type { ChatEntry } from "./chat-messages";
 
-type ChatEntry = ReturnType<typeof getChatMessages>[number];
 type ChatMessage = ChatEntry["message"];
 
 /** Steps left on screen while a chain is still the newest thing in the chat. */

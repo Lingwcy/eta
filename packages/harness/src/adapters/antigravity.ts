@@ -1,9 +1,15 @@
-import { findLocalBinary, runCommand } from "../binary.ts";
-import { runAntigravityTurn } from "./antigravity-acp.ts";
+import { runCommand } from "../binary.ts";
+import { createAcpAdapter, type AcpCache } from "../acp/adapter.ts";
+import { observeAntigravityChildSessions } from "../acp/antigravity/child-session-observer.ts";
+import { DIALECTS } from "../acp/dialects.ts";
+import type { SessionOptions } from "../acp/options.ts";
+import type { AcpAgentSpec } from "../acp/spec.ts";
 import type {
   HarnessAdapter,
+  HarnessCommand,
   HarnessModelSpec,
   HarnessQuotaWindow,
+  HarnessRunRequest,
   HarnessThinkingLevel,
 } from "../types.ts";
 
@@ -112,7 +118,28 @@ export function parseAntigravityModels(stdout: string): HarnessModelSpec[] {
   return models;
 }
 
-export { buildAntigravityArgs } from "./antigravity-acp.ts";
+export const ANTIGRAVITY_SPEC: AcpAgentSpec = {
+  id: "antigravity",
+  name: "Antigravity",
+  command: "agy",
+  args: ({ full }) => ["acp", "--stdio", ...(full ? ["--dangerously-skip-permissions"] : [])],
+  env: { AGY_CLI_DISABLE_AUTO_UPDATE: "true" },
+  login: "agy",
+  modes: { plan: "plan", edit: "accept-edits", full: "default" },
+  dialect: DIALECTS.antigravity,
+  observeChildren: observeAntigravityChildSessions,
+  supportsVideo: true,
+  strict: true,
+};
+
+/** The CLI lists suffixed IDs, but ACP normally splits the family and effort into two options. */
+function selectAntigravityModel(request: HarnessRunRequest, options: SessionOptions) {
+  const { modelId, thinkingLevel } = request;
+  const fixed = parseEffortSuffix(modelId);
+  if (!fixed) return { model: modelId, effort: thinkingLevel };
+  const exact = options.choices("model").some((item) => item.value === modelId);
+  return exact ? { model: modelId } : { model: fixed.family, effort: fixed.level };
+}
 
 function parseValidTimestamp(value: unknown): number | undefined {
   if (typeof value !== "string" || !value.trim()) return undefined;
@@ -240,20 +267,17 @@ function parseAntigravityUsageTsv(text: string): HarnessQuotaWindow[] {
 export interface AntigravityAdapterOptions {
   readonly binaryPath?: string;
   readonly runCmd?: typeof runCommand;
+  readonly commandCache?: AcpCache<HarnessCommand>;
 }
 
 export function createAntigravityAdapter(options: AntigravityAdapterOptions = {}): HarnessAdapter {
   const execCmd = options.runCmd ?? runCommand;
 
   return {
-    id: "antigravity",
-    name: "Antigravity",
-    supportsImages: true,
-    supportsVideo: true,
-
-    async detect() {
-      return options.binaryPath ?? findLocalBinary("agy");
-    },
+    ...createAcpAdapter(ANTIGRAVITY_SPEC, {
+      ...options,
+      selectModel: selectAntigravityModel,
+    }),
 
     async listModels(binaryPath, signal) {
       const result = await execCmd(binaryPath, ["models"], { timeoutMs: 8000, signal });
@@ -274,10 +298,6 @@ export function createAntigravityAdapter(options: AntigravityAdapterOptions = {}
         throw new Error(result.stderr || `Antigravity usage exited with code ${result.exitCode}`);
       }
       return parseAntigravityUsage(result.stdout);
-    },
-
-    runTurn(binaryPath, request, emit) {
-      return runAntigravityTurn(binaryPath, request, emit, parseEffortSuffix(request.modelId));
     },
   };
 }

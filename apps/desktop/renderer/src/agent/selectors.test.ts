@@ -395,7 +395,7 @@ test("indexed message tools retain order, shared descendants and missing-parent 
   const index = indexTools(tools);
   expect(
     toolsForMessage(index, ["missing", "other", "nested"]).map((tool) => tool.toolCallId),
-  ).toEqual(["leaf", "other", "nested"]);
+  ).toEqual(["other", "nested", "leaf"]);
   expect(toolsForMessage(index, ["unrelated:4500"])).toEqual([tools[4503]]);
   expect(toolsForMessage(index, [])).toEqual([]);
 });

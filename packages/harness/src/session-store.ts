@@ -93,6 +93,15 @@ export class ExternalHarnessSessionStore {
     await this.persist();
   }
 
+  /** Forget a conversation its agent can no longer continue. */
+  async delete(threadId: string, harnessId: ExternalHarnessId): Promise<void> {
+    await this.ensureLoaded();
+    const key = bindingKey(threadId, harnessId);
+    if (!Object.hasOwn(this.bindings, key)) return;
+    delete this.bindings[key];
+    await this.persist();
+  }
+
   /** Remove root and any subagent bindings belonging to a deleted Eta thread. */
   async deleteThread(threadId: string): Promise<void> {
     await this.ensureLoaded();

@@ -22,7 +22,15 @@ Chats carry a small touch of the season, such as falling snow and a snowman on t
 
 Install and sign in to `agy` on this computer, then restart Eta and choose an **Antigravity** model in a local chat. You can attach images, animated GIFs, and MP4 videos natively, choose a thinking level on supported models and continue the same native session after restarting Eta. If the CLI does not support image or video input over ACP, update `agy` and resend the message.
 
-Antigravity runs its own tools and enforces its own permissions. Read-only selects its Plan mode, not an operating-system sandbox. Workspace write lets it edit workspace files. When it requests permission, review the action and approve once or deny it. Full access skips permission prompts.
+Antigravity runs its own tools and enforces its own permissions. Read-only selects its Plan mode, not an operating-system sandbox. Workspace write lets it edit workspace files. When it requests permission, review the action and approve once or deny it. Full access skips permission prompts. If you set `agy` itself to always proceed, it does not ask in any mode.
+
+Type `/` in the message box to see the selected agent’s own commands, for example Antigravity’s `/swarm`. Choosing one puts it in the message; add your request after it and send. A command only works at the start of a message.
+
+Subagents and swarm workers appear under the step that started them, with their own tool calls, status and permission requests. If the saved Antigravity session is gone, Eta continues in a new one with the chat's history.
+
+### Other local agents
+
+Eta also finds these agents when they are installed and signed in on this computer; restart Eta after installing one: Gemini CLI, GitHub Copilot, Cursor, OpenCode, Kilo Code, MiMo Code, Grok, Hermes, Kimi, Qwen Code, Kiro, Goose, Droid, Auggie, Cline, Devin, CodeBuddy, Qoder CN, MiniMax Code and OMP. An agent may show only its default model until it has reported its list. Each agent applies the selected permission mode with its own controls, so review what it asks for.
 
 ## Use Magpie routing
 
@@ -68,11 +76,17 @@ Attach images, code and text files, PDFs, or folders from the attachment picker,
 
 ## Add instructions while Eta is working
 
-Keep typing while a reply or tool is running. The existing stop action becomes send again when you enter a new message. **Enter** or send adds a steering message at the next safe boundary, after the current request and tool round finish. **Cmd+Enter** sends a follow-up that waits until the current work and all steering messages finish. **Shift+Enter** still inserts a newline. Neither mode cancels an active request, tool, or approval wait; steering messages take priority even over earlier follow-ups.
+Keep typing while a reply or tool is running. The existing stop action becomes send again when you enter a new message. **Enter** or send adds a steering message at the next safe boundary, after the current request and tool round finish. **Cmd+Enter** sends a follow-up that waits until the current work and all steering messages finish. **Shift+Enter** still inserts a newline. Neither mode cancels an active request, tool, or approval wait, but a steering message ends a question the agent is waiting on; steering messages take priority even over earlier follow-ups.
 
 While Eta works through a run of thinking and tool calls, the chat keeps the latest steps on screen and folds earlier ones into a summary row. Once the reply continues, a longer run folds down to that row; click it to see every step. Running work, approval waits, scheduled tasks, screenshots and steps you have opened stay visible.
 
 Your message appears in the conversation immediately using the existing message style, and becomes the same saved message when it takes effect. Stopping cancels current work and pending messages; unexecuted messages are not silently sent again.
+
+## Answer an agent's questions
+
+When the agent needs a decision from you, a card with its questions appears above the message box. Choose an option or type another answer, then submit. **Skip** lets the agent decide for itself, and so does running a task on its automatic schedule, where nobody is there to answer. Unanswered questions from Eta's own agent return when you resume the task after a restart.
+
+Local agents such as Antigravity use the same card. Questions work in local Desktop chats, not in Bot chats, and subagents cannot ask you directly.
 
 A chat can hold up to 32 pending messages, subject to an attachment-size limit. If the queue is full, wait; rejected sends keep your draft. Remote chats require a Bot that supports input queues; older Bots keep the previous running-time restriction. Context compaction and interrupted work still require waiting or explicit recovery.
 

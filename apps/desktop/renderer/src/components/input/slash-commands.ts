@@ -1,3 +1,4 @@
+import type { HarnessCommand } from "@eta/harness/types";
 import { t } from "@/i18n";
 
 export type BuiltinSlashCommandId =
@@ -19,7 +20,7 @@ export interface SlashSkillEntry {
 export interface SlashCommandItem {
   readonly id: string;
   readonly command: string;
-  readonly section: "commands" | "skills";
+  readonly section: "commands" | "agent" | "skills";
   readonly label: string;
   readonly description: string;
   readonly aliases: readonly string[];
@@ -38,6 +39,8 @@ export interface SlashCommandContext {
   readonly hasDiff?: boolean;
   readonly hasSkills?: boolean;
   readonly hasStop?: boolean;
+  /** Commands the selected local agent runs itself. */
+  readonly agentCommands?: readonly HarnessCommand[];
   readonly skills?: readonly SlashSkillEntry[];
 }
 
@@ -56,6 +59,7 @@ export function buildSlashCommands(context: SlashCommandContext = {}): SlashComm
     hasDiff = true,
     hasSkills = true,
     hasStop = false,
+    agentCommands = [],
     skills = [],
   } = context;
 
@@ -144,8 +148,24 @@ export function buildSlashCommands(context: SlashCommandContext = {}): SlashComm
     builtinId: "clear",
   });
 
+  const native = new Set<string>();
+  for (const { name, description } of agentCommands) {
+    // Eta's own command of that name keeps its meaning.
+    if (items.some((item) => item.command === name)) continue;
+    native.add(name);
+    items.push({
+      id: `agent:${name}`,
+      command: name,
+      section: "agent",
+      label: name,
+      description,
+      aliases: [],
+    });
+  }
+
   for (const skill of skills) {
-    if (skill.enabled === false) continue;
+    // An agent lists the skills it shares with Eta as commands of its own.
+    if (skill.enabled === false || native.has(skill.name)) continue;
     items.push({
       id: `skill:${skill.id}`,
       command: skill.name,
@@ -159,6 +179,8 @@ export function buildSlashCommands(context: SlashCommandContext = {}): SlashComm
 
   return items;
 }
+
+const sections: readonly SlashCommandItem["section"][] = ["commands", "agent", "skills"];
 
 function matchScore(item: SlashCommandItem, normalizedQuery: string): number {
   const command = item.command.toLocaleLowerCase();
@@ -184,7 +206,7 @@ function matchScore(item: SlashCommandItem, normalizedQuery: string): number {
 
 /**
  * Filters slash commands by command id, aliases, localized label, or description,
- * preserving section grouping (`commands` before `skills`).
+ * preserving section grouping (`commands`, then `agent`, then `skills`).
  */
 export function filterSlashCommands(
   items: readonly SlashCommandItem[],
@@ -199,7 +221,7 @@ export function filterSlashCommands(
 
   scored.sort((a, b) => {
     if (a.item.section !== b.item.section) {
-      return a.item.section === "commands" ? -1 : 1;
+      return sections.indexOf(a.item.section) - sections.indexOf(b.item.section);
     }
     if (a.score !== b.score) return a.score - b.score;
     return a.index - b.index;

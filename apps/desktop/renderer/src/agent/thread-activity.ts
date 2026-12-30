@@ -29,6 +29,7 @@ export type ThreadActivityBadge =
   | "schedule"
   | "tool"
   | "approval"
+  | "question"
   | "compacting"
   | "writing"
   | "thinking";
@@ -504,6 +505,8 @@ export function classifyThreadActivity(snapshot: AgentSnapshot): ThreadActivityD
   const operation = snapshot.operation;
   const runningTools = operation?.runningTools ?? [];
   const waitingTool = runningTools.findLast((tool) => tool.status === "waiting");
+  const question = snapshot.approvals?.length ? undefined : snapshot.questions?.[0];
+  if (question) return { badge: "question", summary: question.questions[0]!.question };
   if (operation?.waitingForApproval || snapshot.approvals?.length || waitingTool) {
     const summary = waitingTool ? summarizeTool(waitingTool, unwrapArgs(waitingTool)) : undefined;
     return summary ? { badge: "approval", summary } : { badge: "approval" };

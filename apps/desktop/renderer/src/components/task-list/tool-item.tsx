@@ -51,7 +51,12 @@ function GenericToolItem({ tool }: { tool: SnapshotTool }) {
     : failed
       ? t("chat:toolItem.failed", { toolName: tool.toolName })
       : waiting
-        ? t("chat:toolItem.awaitingApproval", { toolName: tool.toolName })
+        ? t(
+            tool.toolName === "ask_user"
+              ? "chat:toolItem.awaitingAnswer"
+              : "chat:toolItem.awaitingApproval",
+            { toolName: tool.toolName },
+          )
         : tool.status === "settled"
           ? t("chat:toolItem.completed", { toolName: tool.toolName })
           : running
@@ -62,7 +67,12 @@ function GenericToolItem({ tool }: { tool: SnapshotTool }) {
   const busy = running || preparing;
   // Without a description, the tool and what it works on say more than its status.
   const target = tool.description || preparing ? undefined : toolTarget(tool);
-  const stateLabel = t(`chat:toolItem.state.${failed ? "failed" : tool.status}`);
+  const answering = waiting && tool.toolName === "ask_user";
+  const stateLabel = t(
+    answering
+      ? "chat:toolItem.state.answering"
+      : `chat:toolItem.state.${failed ? "failed" : tool.status}`,
+  );
   const screenshots = computerScreenshotImages(tool);
   return (
     <Reveal>

@@ -1,11 +1,13 @@
 const DEFAULT_MAX_LINE_BYTES = 4 * 1024 * 1024;
 const NEWLINE_BYTE = 0x0a;
 const CR_BYTE = 0x0d;
+const HEAD_BYTES = 4096;
 
 export interface NdjsonSplitterOptions {
   readonly maxLineBytes?: number;
   readonly onLine: (line: string) => void;
-  readonly onOversizedLine?: (byteLength: number) => void;
+  /** `head` is the start of the discarded line, enough to tell which request it answered. */
+  readonly onOversizedLine?: (byteLength: number, head: string) => void;
 }
 
 /**
@@ -16,11 +18,12 @@ export interface NdjsonSplitterOptions {
 export class NdjsonLineSplitter {
   private readonly maxLineBytes: number;
   private readonly onLine: (line: string) => void;
-  private readonly onOversizedLine?: (byteLength: number) => void;
+  private readonly onOversizedLine?: (byteLength: number, head: string) => void;
   private buffer = Buffer.alloc(0);
   private bufferedBytes = 0;
   private discarding = false;
   private discardedBytes = 0;
+  private discardedHead = "";
 
   constructor(options: NdjsonSplitterOptions) {
     this.maxLineBytes = options.maxLineBytes ?? DEFAULT_MAX_LINE_BYTES;
@@ -46,13 +49,14 @@ export class NdjsonLineSplitter {
       const segment = buffer.subarray(offset, nlIndex);
       if (this.discarding) {
         this.discardedBytes += segment.length;
-        this.onOversizedLine?.(this.discardedBytes);
+        this.onOversizedLine?.(this.discardedBytes, this.discardedHead);
         this.discarding = false;
         this.discardedBytes = 0;
       } else if (this.bufferedBytes + segment.length > this.maxLineBytes) {
         const total = this.bufferedBytes + segment.length;
+        const head = this.head(segment);
         this.resetBuffer();
-        this.onOversizedLine?.(total);
+        this.onOversizedLine?.(total, head);
       } else {
         this.emitLine(segment);
       }
@@ -62,7 +66,7 @@ export class NdjsonLineSplitter {
 
   flush(): void {
     if (this.discarding) {
-      this.onOversizedLine?.(this.discardedBytes);
+      this.onOversizedLine?.(this.discardedBytes, this.discardedHead);
       this.discarding = false;
       this.discardedBytes = 0;
       return;
@@ -80,6 +84,7 @@ export class NdjsonLineSplitter {
     if (this.bufferedBytes + fragment.length > this.maxLineBytes) {
       this.discarding = true;
       this.discardedBytes = this.bufferedBytes + fragment.length;
+      this.discardedHead = this.head(fragment);
       this.resetBuffer();
       return;
     }
@@ -108,6 +113,13 @@ export class NdjsonLineSplitter {
         : combined;
     if (trimmedEnd.length === 0) return;
     this.onLine(trimmedEnd.toString("utf8"));
+  }
+
+  private head(tail: Buffer): string {
+    const buffered = this.buffer.subarray(0, Math.min(this.bufferedBytes, HEAD_BYTES));
+    return Buffer.concat([buffered, tail.subarray(0, HEAD_BYTES - buffered.length)]).toString(
+      "utf8",
+    );
   }
 
   private resetBuffer(): void {

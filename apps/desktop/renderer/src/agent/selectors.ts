@@ -29,6 +29,7 @@ function extractHarnessTool(args: Record<string, unknown>): {
       ...(typeof rec.description === "string" ? { description: rec.description } : {}),
       ...(typeof rec.output === "string" ? { output: rec.output } : {}),
       ...(rec.isError === true ? { isError: true } : {}),
+      ...(typeof rec.parentCallId === "string" ? { parentCallId: rec.parentCallId } : {}),
     },
   };
 }
@@ -121,6 +122,7 @@ function applyTranscriptEntry(tools: Map<string, SnapshotTool>, entry: Transcrip
             toolName: content.name,
             args,
             ...(meta.description ? { description: meta.description } : {}),
+            ...(meta.parentCallId ? { parentToolCallId: meta.parentCallId } : {}),
             ...(meta.output !== undefined
               ? { result: { content: [{ type: "text", text: meta.output }] } }
               : {}),
@@ -220,25 +222,41 @@ export function indexTools(tools: readonly SnapshotTool[]) {
   return { byId, children };
 }
 
-/** Preserve transcript order even when nested results arrive before their parent. */
+/** Calls in transcript order, each followed by the calls made under it. */
 export function toolsForMessage(
   index: ReturnType<typeof indexTools>,
   callIds: readonly string[],
 ): readonly SnapshotTool[] {
   if (callIds.length === 0) return EMPTY_TOOLS;
   const visited = new Set<string>();
-  const selected: { tool: SnapshotTool; order: number }[] = [];
+  const selected = new Map<string, { tool: SnapshotTool; order: number }>();
   const pending = [...callIds];
   while (pending.length) {
     const id = pending.pop()!;
     if (visited.has(id)) continue;
     visited.add(id);
     const call = index.byId.get(id);
-    if (call) selected.push(call);
+    if (call) selected.set(id, call);
     for (const child of index.children.get(id) ?? []) pending.push(child);
   }
-  if (selected.length === 0) return EMPTY_TOOLS;
-  return selected.sort((a, b) => a.order - b.order).map(({ tool }) => tool);
+  if (selected.size === 0) return EMPTY_TOOLS;
+  const ordered = [...selected.values()].sort((a, b) => a.order - b.order);
+  const tools: SnapshotTool[] = [];
+  const placed = new Set<string>();
+  const place = (tool: SnapshotTool) => {
+    if (placed.has(tool.toolCallId)) return;
+    placed.add(tool.toolCallId);
+    tools.push(tool);
+    const children = (index.children.get(tool.toolCallId) ?? []).flatMap(
+      (id) => selected.get(id) ?? [],
+    );
+    for (const child of children.sort((a, b) => a.order - b.order)) place(child.tool);
+  };
+  for (const { tool } of ordered)
+    if (!tool.parentToolCallId || !selected.has(tool.parentToolCallId)) place(tool);
+  // Calls whose parents only name each other still belong to the message.
+  for (const { tool } of ordered) place(tool);
+  return tools;
 }
 
 function savedToolIntent(intents: AgentSnapshot["toolIntents"], id: string) {
@@ -283,6 +301,7 @@ export function getTools(snapshot: AgentSnapshot): SnapshotTool[] {
           args,
           status: harnessStatus(meta, part.id, snapshot),
           ...(meta.description ? { description: meta.description } : {}),
+          ...(meta.parentCallId ? { parentToolCallId: meta.parentCallId } : {}),
           ...(meta.output !== undefined
             ? { result: { content: [{ type: "text", text: meta.output }] } }
             : {}),

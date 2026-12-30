@@ -1,3 +1,4 @@
+import { UserAnswersSchema } from "@eta/core/shared/questions";
 import { ComputeError } from "@eta/compute";
 import {
   ComputeCommandSchemas,
@@ -169,6 +170,13 @@ const Command = Schema.Union([
     approved: Schema.Boolean,
     reuse: Schema.optionalKey(Schema.Literals(["call", "run"])),
   }),
+  Schema.Struct({
+    type: Schema.Literal("answer-question"),
+    id: Id,
+    requestId: Id,
+    answers: Schema.NullOr(UserAnswersSchema),
+  }),
+  Schema.Struct({ type: Schema.Literal("agent-commands"), provider: Id }),
   Schema.Struct({ type: Schema.Literal("review-stats") }),
   Schema.Struct({ type: Schema.Literal("computer-status") }),
   Schema.Struct({
@@ -476,6 +484,10 @@ export async function dispatchCommand(application: DesktopApplication, raw: unkn
         command.approved,
         command.reuse,
       );
+    case "answer-question":
+      return application.answerQuestion(command.id, command.requestId, command.answers);
+    case "agent-commands":
+      return application.agentCommands(command.provider);
     case "review-stats":
       return application.reviewStats();
     case "github-identity":

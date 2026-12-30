@@ -20,6 +20,8 @@ export interface CoreEnvironment {
   };
   /** Controls the host's own browser tabs; absent where there is no window to show them. */
   readonly browser?: BrowserService;
+  /** Whether someone can answer an agent's questions here; without it agents cannot ask any. */
+  readonly questions?: boolean;
   readonly compute?: {
     manager: ComputeManager;
   };
@@ -73,6 +75,7 @@ export class CoreEnvironmentService extends Context.Service<
       github: options.github,
       computer: options.computer,
       browser: options.browser,
+      questions: options.questions,
       compute: options.compute,
       plugins: options.plugins,
       harnesses: options.harnesses,

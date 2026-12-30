@@ -21,6 +21,9 @@ function text(text, id) {
   update({ sessionUpdate: "agent_message_chunk", content: { type: "text", text } }, id);
 }
 let promptId;
+let refused = false;
+let resumed = false;
+let afterDecision;
 const tool = {
   toolCallId: "native-call",
   name: "run_command",
@@ -51,10 +54,23 @@ createInterface({ input: process.stdin }).on("line", (line) => {
     case "session/new":
     case "session/load":
     case "session/resume":
-      if (scenario === "lost")
+      if (scenario === "lost" && method !== "session/new")
         return send({ id, error: { code: -32002, message: "session not found" } });
+      if (scenario === "signed-out")
+        return send({ id, error: { code: -32000, message: "Authentication required" } });
+      resumed = method !== "session/new";
       text("do not replay");
       send({ id, result: { sessionId, configOptions: configOptions() } });
+      if (scenario === "commands")
+        update({
+          sessionUpdate: "available_commands_update",
+          availableCommands: [
+            { name: "swarm", description: "Start a\n  team." },
+            { name: "/plan", description: "x".repeat(900) },
+            { name: "two words", description: "" },
+            { name: "swarm", description: "again" },
+          ],
+        });
       return;
     case "session/set_config_option":
       current[params.configId] = params.value;
@@ -62,10 +78,72 @@ createInterface({ input: process.stdin }).on("line", (line) => {
       return;
     case "session/prompt":
       promptId = id;
-      if (scenario === "malformed") return process.stdout.write("bad json\n");
-      if (scenario === "fail-exit") {
+      if (scenario === "malformed") {
+        process.stdout.write("bad json\n");
+        send({ id: 999, result: {} });
+        text("still here");
         send({ id, result: { stopReason: "end_turn" } });
-        process.exitCode = 7;
+        return;
+      }
+      if (scenario === "fail-exit") return process.exit(7);
+      if (scenario === "busy" && !refused) {
+        refused = true;
+        return send({ id, error: { code: -32603, message: "session_busy" } });
+      }
+      if (scenario === "quota") {
+        text("\n\u26a0 Individual quota reached. Resets in 2h30m0s.\n");
+        send({ id, result: { stopReason: "end_turn" } });
+        return;
+      }
+      if (scenario === "notice-error") {
+        text("\n\u26a0 Individual quota reached. Resets in 2h30m0s.\n");
+        return send({ id, error: { code: -32603, message: "turn_failed" } });
+      }
+      if (scenario === "rebuild" && resumed) {
+        text(
+          "Agent connection was lost and could not be re-established: Failed to rebuild agent: x",
+        );
+        send({ id, result: { stopReason: "end_turn" } });
+        return;
+      }
+      if (scenario === "pid") {
+        text(String(process.pid));
+        send({ id, result: { stopReason: "end_turn" } });
+        return;
+      }
+      if (scenario === "children") {
+        const child = (value) =>
+          send({
+            method: "orca/session/child_update",
+            params: { rootSessionId: sessionId, childSessionId: "worker", ...value },
+          });
+        child({ type: "status", state: "working", label: "Audit" });
+        const call = { toolCallId: "1", name: "run_command", rawInput: { command: "ls" } };
+        child({ type: "update", update: { sessionUpdate: "tool_call", ...call } });
+        send({
+          id: 24,
+          method: "session/request_permission",
+          params: {
+            sessionId: "worker",
+            toolCall: call,
+            options: [
+              { kind: "allow_once", optionId: "once" },
+              { kind: "reject_once", optionId: "deny" },
+            ],
+          },
+        });
+        afterDecision = () => {
+          // The parent answers first; its child's result only arrives, and wakes it, afterwards.
+          send({ id: promptId, result: { stopReason: "end_turn" } });
+          setTimeout(() => {
+            const update = { ...call, sessionUpdate: "tool_call_update", status: "completed" };
+            child({ type: "update", update });
+            const content = { type: "text", text: "All good" };
+            child({ type: "update", update: { sessionUpdate: "agent_message_chunk", content } });
+            child({ type: "status", state: "completed" });
+            text("Worker finished");
+          }, 300);
+        };
         return;
       }
       if (scenario === "stay-alive") {
@@ -117,6 +195,34 @@ createInterface({ input: process.stdin }).on("line", (line) => {
         send({ id, result: { stopReason: "end_turn" } });
         return;
       }
+      if (scenario === "question") {
+        // Recorded from agy 1.6.5.
+        send({
+          id: 24,
+          method: "elicitation/create",
+          params: {
+            sessionId,
+            toolCallId: "ask",
+            mode: "form",
+            message: "The agent has a question.",
+            requestedSchema: {
+              type: "object",
+              properties: {
+                q1: {
+                  type: "string",
+                  title: "Do you prefer red or blue?",
+                  oneOf: [
+                    { const: "1", title: "Red" },
+                    { const: "2", title: "Blue" },
+                  ],
+                },
+                q1_other: { type: "string", title: "Other", description: "Optional answer" },
+              },
+            },
+          },
+        });
+        return;
+      }
       if (scenario === "permission") {
         send({
           id: 24,
@@ -166,6 +272,7 @@ createInterface({ input: process.stdin }).on("line", (line) => {
       return;
     default:
       if (id === 24) {
+        if (afterDecision) return afterDecision();
         text("decision received");
         send({ id: promptId, result: { stopReason: "end_turn" } });
       }

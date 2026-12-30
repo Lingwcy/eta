@@ -5,6 +5,14 @@ import { CoreError } from "@eta/core/service/errors";
 
 test.each([
   { type: "skills", cwd: 123 },
+  { type: "answer-question", id: "thread", requestId: "", answers: null },
+  { type: "answer-question", id: "thread", requestId: "r" },
+  {
+    type: "answer-question",
+    id: "thread",
+    requestId: "r",
+    answers: [{ questionId: "q", optionIds: "a" }],
+  },
   { type: "open-skills-directory", path: "" },
   { type: "open-skills-directory", path: "/skills", cwd: 123 },
   { type: "open-skills-directory", path: "/skills", create: true },
@@ -715,4 +723,28 @@ test("dispatches web-search IPC commands and webSearch settings patches", async 
   });
 
   expect(calls.map((c) => c.kind)).toEqual(["status", "set-key", "remove-key", "test", "settings"]);
+});
+
+test("answers and skipped questions cross IPC unchanged", async () => {
+  const received: unknown[][] = [];
+  const application = {
+    answerQuestion: async (...args: unknown[]) => {
+      received.push(args);
+    },
+  } as unknown as DesktopApplication;
+  const answers = [
+    { questionId: "a", optionIds: ["0", "1"] },
+    { questionId: "b", optionIds: [], text: "typed" },
+  ];
+  for (const value of [answers, null])
+    await dispatchCommand(application, {
+      type: "answer-question",
+      id: "thread",
+      requestId: "r",
+      answers: value,
+    });
+  expect(received).toEqual([
+    ["thread", "r", answers],
+    ["thread", "r", null],
+  ]);
 });

@@ -82,6 +82,7 @@ export default {
   "threadActivity.thinking": "Thinking",
   "threadActivity.writing": "Responding",
   "threadActivity.compacting": "Compacting context",
+  "threadActivity.question": "Waiting for your answer",
   "threadActivity.approval": "Waiting for approval",
   "threadActivity.subagent": "Running subagent",
   "threadActivity.bash": "Running command",

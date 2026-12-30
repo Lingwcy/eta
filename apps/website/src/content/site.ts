@@ -1,7 +1,6 @@
 export const links = {
   github: "https://github.com/Lingwcy/eta",
   releases: "https://github.com/Lingwcy/eta/releases/latest",
-  docs: "https://github.com/Lingwcy/eta/blob/main/docs/user/desktop.md",
   bot: "https://github.com/Lingwcy/eta/blob/main/apps/bot/README.md",
   license: "https://github.com/Lingwcy/eta/blob/main/LICENSE",
 };
@@ -12,7 +11,7 @@ export const copy = {
     title: "Eta — Beyond the prompt.",
     description:
       "Your models. Your tools. Your orbit. Eta is an open-source AI agent for your desktop and your cloud. Turn a conversation into finished work.",
-    nav: { product: "Preview", faq: "FAQ", docs: "Documentation" },
+    nav: { product: "Preview", faq: "FAQ", docs: "Engineering notes" },
     skip: "Skip to content",
     menu: "Navigation",
     download: "Get Eta",
@@ -62,7 +61,7 @@ export const copy = {
     },
     faq: {
       title: "FAQs",
-      docs: "View docs",
+      docs: "Read engineering notes",
       items: [
         {
           q: "Is Eta free?",
@@ -96,7 +95,7 @@ export const copy = {
     title: "Eta — 越过对话，开始行动。",
     description:
       "你的模型，你的工具，你的轨道。Eta 是面向桌面与云端的开源 AI 智能体，让对话变成完成的工作。",
-    nav: { product: "产品预览", faq: "常见问题", docs: "使用文档" },
+    nav: { product: "产品预览", faq: "常见问题", docs: "技术笔记" },
     skip: "跳到正文",
     menu: "导航菜单",
     download: "获取 Eta",
@@ -145,7 +144,7 @@ export const copy = {
     },
     faq: {
       title: "常见问题。",
-      docs: "查看文档",
+      docs: "阅读技术笔记",
       items: [
         {
           q: "Eta 免费吗？",

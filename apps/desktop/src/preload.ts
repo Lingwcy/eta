@@ -169,6 +169,9 @@ const bridge: DesktopBridge = {
       approved,
       ...(reuse ? { reuse } : {}),
     }),
+  answerQuestion: (id, requestId, answers) =>
+    invoke("eta:command", { type: "answer-question", id, requestId, answers }),
+  agentCommands: (provider) => invoke("eta:command", { type: "agent-commands", provider }),
   reviewStats: () => invoke("eta:command", { type: "review-stats" }),
   githubIdentity: (projectId) => invoke("eta:command", { type: "github-identity", projectId }),
   githubQuery: (input) => invoke("eta:command", { type: "github-query", input }),

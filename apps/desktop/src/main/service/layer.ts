@@ -36,6 +36,7 @@ export function desktopServices(
         computer,
         compute,
         browser,
+        questions: true,
         plugins,
         harnesses,
         sshExecutionEnvironment: (binding, cwd) =>

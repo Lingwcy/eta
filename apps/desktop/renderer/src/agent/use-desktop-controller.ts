@@ -1,3 +1,4 @@
+import type { UserAnswer } from "@eta/core/shared/questions";
 import { describeError, localizedMessage, type Message } from "@/i18n/messages";
 import { t } from "@/i18n";
 import { isCloudId } from "../../../src/shared/bot.ts";
@@ -301,6 +302,16 @@ export function useDesktopController(
         if (threadId)
           void desktop.act(async () => {
             await window.eta.decideApproval(threadId, id, approved, reuse);
+          });
+      },
+    },
+    question: {
+      requests: snapshot?.questions ?? [],
+      busy: desktop.busy,
+      onAnswer: (id: string, answers: readonly UserAnswer[] | null) => {
+        if (threadId)
+          void desktop.act(async () => {
+            await window.eta.answerQuestion(threadId, id, answers);
           });
       },
     },

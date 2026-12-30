@@ -1,7 +1,13 @@
 import { expect, test } from "vite-plus/test";
 import { fauxAssistantMessage, fauxToolCall } from "@earendil-works/pi-ai";
 import type { AgentSnapshot } from "@eta/core/agent/protocol";
-import { getChatMessages, isActivityMessage } from "./chat-messages";
+import { messageText } from "@eta/core/agent/message-text";
+import {
+  getChatMessages,
+  isActivityMessage,
+  messageToolCallIds,
+  wholeReply,
+} from "./chat-messages";
 
 const message = { ...fauxAssistantMessage("Hello"), timestamp: 100 };
 function snapshot(): AgentSnapshot {
@@ -175,4 +181,60 @@ test("invisible assistant entries do not create empty transcript spacing", () =>
   expect(getChatMessages(value).map(({ message }) => message.content)).toEqual([
     fauxAssistantMessage("Visible reply").content,
   ]);
+});
+
+test("a local agent's reply shows its steps where they happened", () => {
+  const call = (id: string, parentCallId?: string) => ({
+    ...fauxToolCall("bash", {
+      __etaHarnessTool: {
+        rawName: "bash",
+        status: "settled",
+        ...(parentCallId ? { parentCallId } : {}),
+      },
+    }),
+    id,
+  });
+  const text = (value: string) => ({ type: "text" as const, text: value });
+  const reply = {
+    ...message,
+    provider: "antigravity",
+    content: [
+      { type: "thinking" as const, thinking: "Plan" },
+      text("Starting"),
+      call("agent"),
+      text("Started"),
+      call("nested", "agent"),
+      call("check"),
+      text("All done"),
+    ],
+  };
+  const value = { ...snapshot(), operation: null };
+  value.transcript = [{ id: "5:0", type: "message", message: reply }];
+  const shown = getChatMessages(value);
+  expect(
+    shown.map((entry) => [messageText(entry.message), messageToolCallIds(entry.message)]),
+  ).toEqual([
+    ["Starting", ["agent"]],
+    ["Started", ["check"]],
+    ["All done", []],
+  ]);
+  expect(new Set(shown.map((entry) => entry.id)).size).toBe(3);
+  // Actions belong to the end, and copy the whole reply.
+  expect(shown.map(({ message }) => message.role === "assistant" && message.stopReason)).toEqual([
+    "toolUse",
+    "toolUse",
+    "stop",
+  ]);
+  const last = shown.at(-1)!.message;
+  expect(last.role === "assistant" && messageText(wholeReply(last))).toBe(
+    "Starting\nStarted\nAll done",
+  );
+  // Unchanged history keeps its identity, so it does not render again while streaming.
+  expect(getChatMessages(value).map((entry) => entry.message)).toEqual(
+    shown.map((entry) => entry.message),
+  );
+  expect(getChatMessages(value)[0]!.message).toBe(shown[0]!.message);
+
+  value.transcript = [{ id: "5:0", type: "message", message: { ...reply, provider: "test" } }];
+  expect(getChatMessages(value)).toHaveLength(1);
 });

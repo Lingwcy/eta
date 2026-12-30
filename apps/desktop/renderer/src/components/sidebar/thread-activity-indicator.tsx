@@ -123,7 +123,7 @@ export function ThreadActivityIndicator({
 
   const label = t(`navigation:threadActivity.${detail.badge}`);
   const tooltip = detail.summary ? `${label} · ${detail.summary}` : label;
-  const warning = state.shown === "approval";
+  const warning = state.shown === "approval" || state.shown === "question";
 
   return (
     <span

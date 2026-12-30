@@ -355,10 +355,16 @@ export function runtimeCodemode(
 }
 
 /** Called only on new admission, or while creating a child in its parent's transaction. */
-export async function configureAgentMode(tx: Tx, id: ConversationId, mode: AgentMode) {
+export async function configureAgentMode(
+  tx: Tx,
+  id: ConversationId,
+  mode: AgentMode,
+  /** Tools the model calls itself, because scripts cannot. */
+  direct: readonly string[] = [],
+) {
   (await tx.doc(AgentModeDoc, id)).mode = mode;
   const agent = await tx.doc(AgentDoc, id);
-  agent.modelTools = mode === "codemode" ? ["codemode"] : { remove: ["codemode"] };
+  agent.modelTools = mode === "codemode" ? ["codemode", ...direct] : { remove: ["codemode"] };
 }
 
 export async function inheritAgentMode(tx: Tx, parent: ConversationId, child: ConversationId) {

@@ -397,10 +397,9 @@ describe("ExternalHarnessRegistry", () => {
     for (const provider of registry.createProviders()) models.setProvider(provider);
     const model = (await models.getAvailable("antigravity"))[0]!;
     expect(model.input).toContain("image");
-    const unregister = registry.registerThread("photo", {
-      cwd,
-      getSandboxMode: async () => "read-only",
-    });
+    const open = () =>
+      registry.registerThread("photo", { cwd, getSandboxMode: async () => "read-only" });
+    let unregister = open();
     const first = {
       type: "image" as const,
       mimeType: "image/gif",
@@ -417,16 +416,20 @@ describe("ExternalHarnessRegistry", () => {
       [{ type: "text" as const, text: "Compare" }, second, first],
       "Continue",
     ]) {
+      if (content === "Continue") {
+        unregister();
+        unregister = open();
+      }
       context.messages.push({ role: "user", content, timestamp: Date.now() });
       const reply = await models.completeSimple(model, context, { sessionId: "photo" });
       expect(reply.stopReason).toBe("stop");
       context.messages.push(reply);
     }
-    unregister();
+    await registry.dispose();
     const trace = await fixture.trace();
-    expect(trace.filter((line) => line.argv)).toEqual(Array(3).fill({ argv: ["acp", "--stdio"] }));
+    expect(trace.filter((line) => line.argv)).toEqual(Array(2).fill({ argv: ["acp", "--stdio"] }));
     expect(trace.filter((line) => line.method === "session/new")).toHaveLength(1);
-    expect(trace.filter((line) => line.method === "session/resume")).toHaveLength(2);
+    expect(trace.filter((line) => line.method === "session/resume")).toHaveLength(1);
     expect(
       trace.filter((line) => line.method === "session/prompt").map((line) => line.params),
     ).toEqual([
@@ -536,6 +539,80 @@ describe("ExternalHarnessRegistry", () => {
     );
     expect(calls[1]?.nativeSessionId).toBeUndefined();
     unregister();
+  });
+
+  it("keeps running tools up to date, nests subagent calls and forgets a lost conversation", async () => {
+    const cwd = await makeTempDir();
+    const native: (string | undefined)[] = [];
+    const tool = {
+      callId: "c1",
+      rawName: "run_command",
+      name: "bash",
+      args: {},
+      parentCallId: "agent:a",
+    };
+    const registry = new ExternalHarnessRegistry({
+      dataRoot: cwd,
+      adapters: [
+        {
+          id: "gemini",
+          name: "Fake",
+          detect: async () => "/fake",
+          listModels: async () => [
+            {
+              id: "default",
+              name: "Default",
+              contextWindow: 1000,
+              maxTokens: 100,
+              input: ["text"],
+              reasoning: false,
+              thinkingLevels: [],
+            },
+          ],
+          async runTurn(_binary, request, emit) {
+            native.push(request.nativeSessionId);
+            if (native.length === 2) {
+              expect(request.freshPrompt).toContain("one");
+              emit({ type: "session_reset" });
+              throw new Error("gone");
+            }
+            emit({ type: "session", sessionId: "s1" });
+            emit({ type: "tool_call", tool: { ...tool, status: "running" } });
+            emit({ type: "tool_call", tool: { ...tool, status: "running", output: "half" } });
+            return { finalText: "ok" };
+          },
+        },
+      ],
+    });
+    await registry.discover();
+    const models = createModels();
+    for (const provider of registry.createProviders()) models.setProvider(provider);
+    const model = (await models.getAvailable("gemini"))[0]!;
+    registry.registerThread("t", { cwd, getSandboxMode: async () => "read-only" });
+    const context: Context = {
+      messages: [{ role: "user", content: "one", timestamp: 1 }],
+    };
+    const seen: string[] = [];
+    const stream = models.streamSimple(model, context, { sessionId: "t" });
+    for await (const event of stream) {
+      if (!event.type.startsWith("toolcall")) continue;
+      const block = "partial" in event && event.partial.content[0];
+      const meta = block && block.type === "toolCall" && block.arguments.__etaHarnessTool;
+      seen.push(`${event.type}:${JSON.stringify(meta)}`);
+    }
+    // Ended before the update, so the update is read from the message instead of raw deltas.
+    expect(seen.map((line) => line.split(":")[0])).toEqual([
+      "toolcall_start",
+      "toolcall_delta",
+      "toolcall_end",
+      "toolcall_delta",
+    ]);
+    expect(seen.at(-1)).toContain('"output":"half"');
+    expect(seen.at(-1)).toContain('"parentCallId":"agent:a"');
+    context.messages.push(await stream.result(), { role: "user", content: "two", timestamp: 2 });
+    await models.completeSimple(model, context, { sessionId: "t" });
+    await models.completeSimple(model, context, { sessionId: "t" });
+    expect(native).toEqual([undefined, "s1", undefined]);
   });
 
   it("claims the turns of its own models only", async () => {

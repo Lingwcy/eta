@@ -178,6 +178,12 @@ export interface DesktopBridge extends AgentBridge {
     approved: boolean,
     reuse?: "call" | "run",
   ): Promise<SessionResponse>;
+  /** `null` skips the questions. */
+  answerQuestion(
+    id: string,
+    requestId: string,
+    answers: readonly import("@eta/core/shared/questions").UserAnswer[] | null,
+  ): Promise<SessionResponse>;
   /** Summary of this computer's automatic review log. */
   reviewStats(): Promise<ReviewStats>;
   /** Live repository state of a workspace in its own environment (this computer or the Bot). */
@@ -205,6 +211,8 @@ export interface DesktopBridge extends AgentBridge {
   reconnectBot(): Promise<BotState>;
   subagent(id: string, command: SubagentCommand): Promise<readonly SubagentSummary[]>;
   skills(cwd?: string, workspaceId?: string): Promise<SkillCatalog>;
+  /** Slash commands a local agent runs itself. */
+  agentCommands(provider: string): Promise<readonly import("@eta/harness/types").HarnessCommand[]>;
   openSkillsDirectory(path: string, cwd?: string): Promise<void>;
   unloadSkill(id: string, name: string): Promise<void>;
   subscribeLibrary(listener: (reason?: "credentials") => void): () => void;

@@ -30,6 +30,7 @@ const runtime = {
   ref: { metadata: { createdAt: 0 } },
   harness: { snapshot: async () => undefined },
   approvals: { list: async () => [], history: async () => [] },
+  questions: { list: () => [] },
   sandbox: async () => ({ mode: "workspace" }),
   subagents: { list: async () => [] },
   watches: new Set(),

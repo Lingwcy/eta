@@ -371,7 +371,8 @@ async function project(
       waiter.conversationId === runtime.conversation.id && waiter.taskId === live.run?.taskId,
   );
   const approvals = await runtime.approvals.list();
-  const approvalTaskIds = new Set(approvals.map((request) => request.toolTaskId));
+  const questions = runtime.questions.list();
+  const waitingTaskIds = new Set([...approvals, ...questions].map((request) => request.toolTaskId));
   const activeTools = live.run
     ? [...(live.tools ?? []), ...(live.nestedTools ?? [])].filter(
         (tool) => tool.status !== "done" || "parentCallId" in tool,
@@ -398,6 +399,7 @@ async function project(
     ),
     sandbox: await runtime.sandbox(),
     approvals,
+    questions,
     approvalHistory: await runtime.approvals.history(),
     subagents: (await runtime.subagents.list()).map((child) =>
       runtime.recoveryRequired && (child.status === "running" || child.status === "queued")
@@ -424,7 +426,7 @@ async function project(
           startedAt: inputTime(active),
           status: "running",
           ...(waiting ? { waitingForSubagents: true } : {}),
-          ...(approvals.length ? { waitingForApproval: true } : {}),
+          ...(approvals.length || questions.length ? { waitingForApproval: true } : {}),
           fromTipId: null,
           runningTools: activeTools.map((tool) => {
             const output = tool.output ?? ("summary" in tool ? tool.summary?.error : undefined);
@@ -432,7 +434,7 @@ async function project(
               status:
                 tool.status === "done"
                   ? "settled"
-                  : approvalTaskIds.has(String(tool.taskId))
+                  : waitingTaskIds.has(String(tool.taskId))
                     ? "waiting"
                     : tool.status === "pending"
                       ? "pending"

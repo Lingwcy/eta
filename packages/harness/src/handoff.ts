@@ -91,8 +91,13 @@ export function buildHarnessPrompt(
     historyText = `...\n${historyText.slice(-MAX_HANDOFF_CHARS)}`;
   }
 
+  const heading = "Previous conversation context from this Eta thread";
+  // Agents recognize a slash command only at the very start.
+  if (/^\/[^\s/]+(?:\s|$)/.test(latestPrompt))
+    return [latestPrompt, "---", `${heading}:`, historyText].join("\n\n");
+
   return [
-    "Previous conversation context from this Eta thread (continue naturally from here):",
+    `${heading} (continue naturally from here):`,
     historyText,
     "---",
     "Latest user request:",
