@@ -40,6 +40,7 @@ import { defaultSandboxMode } from "../../shared/sandbox.ts";
 import type { SandboxMode, SandboxStatus } from "../../shared/sandbox.ts";
 import { sandboxStatus } from "../../platform/sandbox/backend.ts";
 import { createSandboxApprovals, ApprovalsDoc } from "./approvals.ts";
+import { createUserQuestions } from "./questions.ts";
 import { SandboxedExecutionEnv } from "../../platform/sandbox/environment.ts";
 import { gitReadRoots } from "../git/metadata.ts";
 import {
@@ -82,6 +83,7 @@ export interface ThreadRuntime {
   readonly sandbox: () => Promise<SandboxStatus>;
   readonly configureSandbox: (mode: SandboxMode) => Promise<void>;
   readonly approvals: ReturnType<typeof createSandboxApprovals>;
+  readonly questions: ReturnType<typeof createUserQuestions>;
   readonly revokeSandboxGrants: () => Promise<void>;
 }
 
@@ -196,6 +198,12 @@ export class RuntimeRegistryService extends Context.Service<
           );
           // A worktree's shared Git metadata is readable without approval so status, log and diff work.
           const gitReadable = gitReadRoots(ref.metadata.cwd).catch(() => []);
+          const notifyRuntime = () => {
+            if (runtimeRecord && !runtimeRecord.disposed)
+              for (const notify of runtimeRecord.changes) notify();
+          };
+          const questions = createUserQuestions(() => harness!, notifyRuntime);
+          if (environment.questions) registry.install(questions.extension);
           const approvals = createSandboxApprovals(
             () => harness!,
             ref.metadata.cwd,
@@ -233,10 +241,7 @@ export class RuntimeRegistryService extends Context.Service<
                   }),
               },
             },
-            () => {
-              if (runtimeRecord && !runtimeRecord.disposed)
-                for (const notify of runtimeRecord.changes) notify();
-            },
+            notifyRuntime,
           );
           // SSH threads execute remotely with no local sandbox root; local path approvals would
           // mis-resolve remote POSIX paths against the empty temporary workspace and local $HOME.
@@ -263,8 +268,10 @@ export class RuntimeRegistryService extends Context.Service<
             processImage: resources.processImage,
           });
           registry.install(webTools.extension);
-          const excludedChildTools: ToolRegistration[] = [scheduled.tool];
-          const orchestratorTools: ToolRegistration[] = [];
+          const excludedChildTools: ToolRegistration[] = [scheduled.tool, questions.tool];
+          const orchestratorTools: ToolRegistration[] = environment.questions
+            ? [questions.tool]
+            : [];
           const subagents = createSubagentsExtension({
             inheritExecution: inheritAgentMode,
             excludedTools: excludedChildTools,
@@ -293,6 +300,7 @@ export class RuntimeRegistryService extends Context.Service<
             harness: () => harness,
             subagents,
             schedule: scheduled.tool,
+            direct: environment.questions ? [questions.tool] : [],
             readSettings: () => Effect.runPromise(preferences.read),
             skillCatalog: () => Effect.runPromise(skillsService.catalog(ref.metadata.cwd)),
             plugins: environment.plugins,
@@ -440,13 +448,29 @@ export class RuntimeRegistryService extends Context.Service<
             const activeHarness = harness;
             unregisterHarnessThread = environment.harnesses.registerThread(ref.metadata.id, {
               cwd: ref.metadata.cwd,
-              requestPermission: async (tool, signal) => {
+              requestPermission: async (tool, signal, agentName) => {
                 const scope = environmentScope;
                 const state = await activeHarness.snapshot(SandboxDoc, BACKGROUND_CONTEXT);
                 if (!scope.active || !runtimeRecord || runtimeRecord.disposed || !state)
                   return false;
-                return approvals.requestExternal(tool, signal, state.mode, state.revision);
+                return approvals.requestExternal(
+                  agentName,
+                  tool,
+                  signal,
+                  state.mode,
+                  state.revision,
+                );
               },
+              ...(environment.questions
+                ? {
+                    askUser: async (items, signal, agent) => {
+                      const outcome = await questions
+                        .ask({ agent, questions: items }, signal)
+                        .catch(() => undefined);
+                      return outcome?.type === "answered" ? outcome.answers : undefined;
+                    },
+                  }
+                : {}),
               getSandboxMode: async () => {
                 const state = await activeHarness.snapshot(SandboxDoc, BACKGROUND_CONTEXT);
                 return state?.mode ?? defaultSandboxMode;
@@ -509,6 +533,7 @@ export class RuntimeRegistryService extends Context.Service<
             harness,
             registry,
             approvals,
+            questions,
             subagents,
             hasWork: async () => {
               const inspection = await harness!.inspect(BACKGROUND_CONTEXT);
@@ -520,7 +545,12 @@ export class RuntimeRegistryService extends Context.Service<
               const settings = await Effect.runPromise(preferences.read);
               await conversation.commit(
                 (tx) =>
-                  configureAgentMode(tx, conversation.id, settings.agentMode ?? defaultAgentMode),
+                  configureAgentMode(
+                    tx,
+                    conversation.id,
+                    settings.agentMode ?? defaultAgentMode,
+                    environment.questions ? [questions.tool.name] : [],
+                  ),
                 BACKGROUND_CONTEXT,
               );
             },

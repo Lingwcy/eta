@@ -1,6 +1,7 @@
 import { useDeferredValue, useEffect, useMemo, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import {
+  Bot,
   Eraser,
   FileDiff,
   Folder,
@@ -22,6 +23,7 @@ export type AutocompleteRowIcon =
   | { readonly kind: "diff" }
   | { readonly kind: "terminal" }
   | { readonly kind: "skill" }
+  | { readonly kind: "agent" }
   | { readonly kind: "command"; readonly id: BuiltinSlashCommandId };
 
 export interface AutocompleteRow {
@@ -54,6 +56,8 @@ function RowIcon({ icon, active }: { icon: AutocompleteRowIcon; active: boolean 
       return <Terminal className={iconClass} aria-hidden="true" />;
     case "skill":
       return <Sparkles className={iconClass} aria-hidden="true" />;
+    case "agent":
+      return <Bot className={iconClass} aria-hidden="true" />;
     case "command":
       switch (icon.id) {
         case "compact":

@@ -32,6 +32,7 @@ export class ThinkingStatus {
         !snapshot.blockedReason &&
         !snapshot.compacting &&
         !snapshot.approvals?.length &&
+        !snapshot.questions?.length &&
         snapshot.subagents?.some(
           (child) => child.status === "running" || child.status === "queued",
         ),

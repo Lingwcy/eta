@@ -16,6 +16,10 @@ import {
   type ToolCall,
   type TranscriptContext,
 } from "@earendil-works/pi-ai";
+import { createAcpAdapter } from "./acp/adapter.ts";
+import { ACP_AGENTS } from "./acp/agents.ts";
+import { createCommandCache, createModelCache } from "./acp/model-cache.ts";
+import { DEFAULT_MODEL_ID } from "./acp/spec.ts";
 import { createAntigravityAdapter } from "./adapters/antigravity.ts";
 import { createCodexAdapter } from "./adapters/codex.ts";
 import { createPiAdapter } from "./adapters/pi.ts";
@@ -26,6 +30,7 @@ import {
   type DetectedHarness,
   type ExternalHarnessId,
   type HarnessAdapter,
+  type HarnessCommand,
   type HarnessModelSpec,
   type HarnessQuotaWindow,
   type HarnessRunRequest,
@@ -51,6 +56,7 @@ const MAX_TOOL_OUTPUT_CHARS = 32_768;
 
 export interface HarnessThreadContext {
   readonly requestPermission?: HarnessRunRequest["requestPermission"];
+  readonly askUser?: HarnessRunRequest["askUser"];
   readonly cwd: string;
   readonly getSandboxMode: () => Promise<HarnessSandboxMode>;
   /** Returns the root conversation's provider sessionId so subagents never share the root native session. */
@@ -138,6 +144,7 @@ function buildToolCallArguments(tool: HarnessToolCallUpdate): JsonObject {
   if (tool.description) meta.description = tool.description;
   if (tool.output !== undefined) meta.output = truncateToolOutput(tool.output);
   if (tool.isError || tool.status === "error") meta.isError = true;
+  if (tool.parentCallId) meta.parentCallId = tool.parentCallId;
   args[HARNESS_TOOL_META_KEY] = meta;
   return args;
 }
@@ -162,7 +169,7 @@ function applyUsage(target: AssistantMessage["usage"], usage: HarnessUsage): voi
 }
 
 /**
- * Discovers installed local coding harnesses (Antigravity, Codex, Pi),
+ * Discovers installed local coding harnesses (Antigravity, Codex, Pi and other ACP agents),
  * exposes them as `pi-ai` `Provider` instances, and maps open Eta threads to
  * their workspace `cwd`, sandbox policy, and durable native session IDs.
  */
@@ -178,10 +185,13 @@ export class ExternalHarnessRegistry {
 
   constructor(options: ExternalHarnessRegistryOptions) {
     this.customAdapters = options.adapters !== undefined;
+    const modelCache = createModelCache(options.dataRoot);
+    const commandCache = createCommandCache(options.dataRoot);
     this.adapters = options.adapters ?? [
-      createAntigravityAdapter(),
+      createAntigravityAdapter({ commandCache }),
       createCodexAdapter(),
       createPiAdapter({ getExtensionPaths: options.piExtensionPaths }),
+      ...ACP_AGENTS.map((spec) => createAcpAdapter(spec, { modelCache, commandCache })),
     ];
     this.discoverTimeoutMs = options.discoverTimeoutMs ?? DEFAULT_DISCOVER_TIMEOUT_MS;
     this.modelCacheTtlMs = options.modelCacheTtlMs ?? DEFAULT_MODEL_CACHE_TTL_MS;
@@ -261,18 +271,39 @@ export class ExternalHarnessRegistry {
     return adapter.readQuota(detected.binaryPath, signal);
   }
 
+  /** Slash commands a detected agent runs itself; none for Eta's own providers. */
+  async commands(providerId: string): Promise<readonly HarnessCommand[]> {
+    const detected = this.detectedById.get(providerId as ExternalHarnessId);
+    const adapter = this.adapters.find((entry) => entry.id === detected?.id);
+    return (detected && (await adapter?.listCommands?.(detected.binaryPath))) ?? [];
+  }
+
   /** Register an active Eta thread's workspace context; returns an owner-checked unregister fn. */
   registerThread(threadId: string, context: HarnessThreadContext): () => void {
     this.threadContexts.set(threadId, context);
     return () => {
       if (this.threadContexts.get(threadId) === context) {
         this.threadContexts.delete(threadId);
+        void this.closeSessions(threadId);
       }
     };
   }
 
+  /** End the agent processes a thread kept between its turns. Their conversations stay saved. */
+  private async closeSessions(threadId: string): Promise<void> {
+    await Promise.allSettled(
+      this.adapters.map(async (adapter) => adapter.closeSessions?.(threadId)),
+    );
+  }
+
+  /** End every agent process. Call after the threads using them have stopped. */
+  async dispose(): Promise<void> {
+    await Promise.allSettled(this.adapters.map(async (adapter) => adapter.dispose?.()));
+  }
+
   /** Delete persisted external harness session bindings for a removed Eta thread. */
   async deleteThread(threadId: string): Promise<void> {
+    await this.closeSessions(threadId);
     await this.sessions.deleteThread(threadId);
   }
 
@@ -298,7 +329,10 @@ export class ExternalHarnessRegistry {
   private buildProvider(adapter: HarnessAdapter, initial: DetectedHarness): Provider {
     let currentModels = initial.models.map((spec) => toPiModel(adapter, spec));
     let currentBinary = initial.binaryPath;
-    let lastRefreshedAt = Date.now();
+    // Only the default model means the agent has not listed its models yet.
+    const refreshedAt = (specs: readonly HarnessModelSpec[]) =>
+      specs.length === 1 && specs[0]!.id === DEFAULT_MODEL_ID ? 0 : Date.now();
+    let lastRefreshedAt = refreshedAt(initial.models);
 
     const executeStream = (
       model: Model<Api>,
@@ -324,7 +358,7 @@ export class ExternalHarnessRegistry {
         let openBlockType: "thinking" | "text" | undefined;
         let openBlockIndex = -1;
         let emittedText = false;
-        const toolSlots = new Map<string, { index: number; closed: boolean }>();
+        const toolSlots = new Map<string, number>();
 
         const closeOpenBlock = () => {
           if (!openBlockType || openBlockIndex < 0) return;
@@ -348,86 +382,49 @@ export class ExternalHarnessRegistry {
           openBlockIndex = -1;
         };
 
-        const closeOpenToolCalls = (finalizeRunning: boolean) => {
-          for (const slot of toolSlots.values()) {
-            if (slot.closed) continue;
-            const block = partial.content[slot.index];
-            if (block?.type === "toolCall") {
-              if (finalizeRunning || options?.signal?.aborted) {
-                const meta = block.arguments[HARNESS_TOOL_META_KEY];
-                if (
-                  isJsonObject(meta) &&
-                  (meta.status === "running" || meta.status === "pending")
-                ) {
-                  block.arguments = {
-                    ...block.arguments,
-                    [HARNESS_TOOL_META_KEY]: {
-                      ...meta,
-                      status: finalizeRunning ? "settled" : "stopped",
-                    },
-                  };
-                }
-              }
-              stream.push({
-                type: "toolcall_end",
-                contentIndex: slot.index,
-                toolCall: block,
-                partial,
-              });
-            }
-            slot.closed = true;
-          }
-        };
-
+        // The arguments of an open call are rebuilt from its raw deltas, so a later status or output
+        // would stay hidden until the call ended. Ending it at once makes each update visible.
         const upsertToolCall = (tool: HarnessToolCallUpdate) => {
           closeOpenBlock();
           const toolArgs = buildToolCallArguments(tool);
-          const existing = toolSlots.get(tool.callId);
-          if (!existing) {
-            const block: ToolCall = {
-              type: "toolCall",
-              id: tool.callId,
-              name: tool.name,
-              arguments: toolArgs,
-            };
-            const index = partial.content.push(block) - 1;
-            const slot = { index, closed: false };
-            toolSlots.set(tool.callId, slot);
-            stream.push({ type: "toolcall_start", contentIndex: index, partial });
-            stream.push({
-              type: "toolcall_delta",
-              contentIndex: index,
-              delta: JSON.stringify(toolArgs),
-              partial,
-            });
-            if (tool.status !== "running" && tool.status !== "pending") {
-              stream.push({ type: "toolcall_end", contentIndex: index, toolCall: block, partial });
-              slot.closed = true;
-            }
+          const index = toolSlots.get(tool.callId);
+          if (index !== undefined) {
+            const block = partial.content[index];
+            if (block?.type !== "toolCall") return;
+            block.name = tool.name;
+            block.arguments = toolArgs;
+            stream.push({ type: "toolcall_delta", contentIndex: index, delta: "", partial });
             return;
           }
+          const block: ToolCall = {
+            type: "toolCall",
+            id: tool.callId,
+            name: tool.name,
+            arguments: toolArgs,
+          };
+          const added = partial.content.push(block) - 1;
+          toolSlots.set(tool.callId, added);
+          stream.push({ type: "toolcall_start", contentIndex: added, partial });
+          stream.push({
+            type: "toolcall_delta",
+            contentIndex: added,
+            delta: JSON.stringify(toolArgs),
+            partial,
+          });
+          stream.push({ type: "toolcall_end", contentIndex: added, toolCall: block, partial });
+        };
 
-          const block = partial.content[existing.index];
-          if (block?.type !== "toolCall") return;
-          block.name = tool.name;
-          block.arguments = toolArgs;
-          if (!existing.closed) {
-            if (tool.status !== "running" && tool.status !== "pending") {
-              stream.push({
-                type: "toolcall_end",
-                contentIndex: existing.index,
-                toolCall: block,
-                partial,
-              });
-              existing.closed = true;
-            } else {
-              stream.push({
-                type: "toolcall_delta",
-                contentIndex: existing.index,
-                delta: "",
-                partial,
-              });
-            }
+        const finishToolCalls = (status: "settled" | "stopped") => {
+          for (const index of toolSlots.values()) {
+            const block = partial.content[index];
+            if (block?.type !== "toolCall") continue;
+            const meta = block.arguments[HARNESS_TOOL_META_KEY];
+            if (!isJsonObject(meta) || (meta.status !== "running" && meta.status !== "pending"))
+              continue;
+            block.arguments = {
+              ...block.arguments,
+              [HARNESS_TOOL_META_KEY]: { ...meta, status },
+            };
           }
         };
 
@@ -532,6 +529,9 @@ export class ExternalHarnessRegistry {
             hasNativeSession: Boolean(nativeSessionId),
             ephemeral,
           });
+          const freshPrompt = nativeSessionId
+            ? buildHarnessPrompt(context, { hasNativeSession: false })
+            : undefined;
 
           if (!prompt.trim() && !images.length) {
             throw new Error(`No user prompt provided for ${adapter.name} harness`);
@@ -549,8 +549,11 @@ export class ExternalHarnessRegistry {
               cwd,
               sandboxMode,
               requestPermission: ephemeral ? undefined : threadContext?.requestPermission,
+              askUser: ephemeral ? undefined : threadContext?.askUser,
               thinkingLevel: reasoning,
               nativeSessionId,
+              ...(freshPrompt ? { freshPrompt } : {}),
+              ...(!ephemeral && sessionKey ? { sessionKey } : {}),
               ephemeral,
               signal: options?.signal,
             },
@@ -561,6 +564,11 @@ export class ExternalHarnessRegistry {
                   if (!ephemeral && sessionKey && event.sessionId) {
                     void this.sessions.set(sessionKey, adapter.id, event.sessionId).catch(() => {});
                   }
+                  break;
+                case "session_reset":
+                  latestSessionId = undefined;
+                  if (!ephemeral && sessionKey)
+                    void this.sessions.delete(sessionKey, adapter.id).catch(() => {});
                   break;
                 case "thinking_delta":
                   appendThinking(event.delta);
@@ -593,7 +601,7 @@ export class ExternalHarnessRegistry {
           }
 
           closeOpenBlock();
-          closeOpenToolCalls(!options?.signal?.aborted);
+          finishToolCalls(options?.signal?.aborted ? "stopped" : "settled");
 
           if (options?.signal?.aborted) {
             partial.stopReason = "aborted";
@@ -613,7 +621,7 @@ export class ExternalHarnessRegistry {
           stream.push({ type: "done", reason: "stop", message: partial });
         } catch (error) {
           closeOpenBlock();
-          closeOpenToolCalls(false);
+          finishToolCalls("stopped");
           const aborted = Boolean(options?.signal?.aborted);
           partial.stopReason = aborted ? "aborted" : "error";
           partial.errorMessage = aborted
@@ -663,7 +671,7 @@ export class ExternalHarnessRegistry {
         currentBinary = binaryPath;
         const specs = await adapter.listModels(binaryPath, probeSignal);
         if (specs.length === 0) return currentModels;
-        lastRefreshedAt = Date.now();
+        lastRefreshedAt = refreshedAt(specs);
         currentModels = specs.map((spec) => toPiModel(adapter, spec));
         const nextDetected: DetectedHarness = {
           id: adapter.id,

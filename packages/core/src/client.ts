@@ -1,4 +1,5 @@
 import type { CreateThreadConfiguration, ForkThreadInput } from "./agent/protocol.ts";
+import type { UserAnswer } from "./shared/questions.ts";
 import type { SandboxMode } from "./shared/sandbox.ts";
 import { Effect, ManagedRuntime } from "effect";
 import type { JsonValue } from "@earendil-works/chord/json";
@@ -256,6 +257,8 @@ export async function createCore(options: CoreOptions) {
         runtime.runPromise(threads.configureSandbox(id, mode)),
       decideApproval: (id: string, requestId: string, approved: boolean, reuse?: "call" | "run") =>
         runtime.runPromise(threads.decideApproval(id, requestId, approved, reuse)),
+      answerQuestion: (id: string, requestId: string, answers: readonly UserAnswer[] | null) =>
+        runtime.runPromise(threads.answerQuestion(id, requestId, answers)),
       renameThread: (id: string, title: string) => runtime.runPromise(threads.rename(id, title)),
       archiveThread: (id: string, archived: boolean) =>
         runtime.runPromise(threads.archive(id, archived)),

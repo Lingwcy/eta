@@ -30,6 +30,7 @@ export default {
   "bot.theBotForThisCloudProjectOrChat":
     "此云端项目或会话所属的 Bot 未连接，请在设置中连接原来的 Bot",
   "bot.connectToABotFirst": "请先连接 Bot",
+  "bot.thisBotDoesNotSupportQuestions": "此 Bot 上的智能体不支持提问。",
   "bot.thisBotDoesNotSupportSandboxingUpdateIt": "当前 Bot 尚不支持沙盒，请更新 Bot 并重新连接。",
   "bot.thisBotVersionDoesNotSupportThisFeature":
     "当前 Bot 版本不支持此功能，请更新 Bot 后重新连接。",

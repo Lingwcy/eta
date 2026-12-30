@@ -56,6 +56,7 @@ export function createRuntimeTools({
   harness,
   subagents,
   schedule,
+  direct,
   readSettings,
   skillCatalog,
   plugins,
@@ -65,6 +66,8 @@ export function createRuntimeTools({
   harness: () => Harness | undefined;
   subagents: ReturnType<typeof createSubagentsExtension>;
   schedule: ReturnType<typeof import("../schedules/extension.ts").createScheduleExtension>["tool"];
+  /** Tools an orchestrator keeps besides delegation. */
+  direct: readonly ToolRegistration[];
   readSettings: () => Promise<RuntimeSettings>;
   skillCatalog: () => Promise<SkillCatalog>;
   plugins?: CoreEnvironment["plugins"];
@@ -193,6 +196,7 @@ export function createRuntimeTools({
                   ...(hasDiscoverableDeferred ? [toolSearch] : []),
                   subagents.tool,
                   schedule,
+                  ...direct,
                   ...(registry.snapshot().extension("computer")?.tools ?? []),
                   ...(registry.snapshot().extension("browser")?.tools ?? []),
                   ...(registry.snapshot().extension("compute")?.tools ?? []),

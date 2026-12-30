@@ -602,6 +602,7 @@ export function ThreadActivityGlyph({
       return <SubagentGlyph />;
     case "schedule":
       return <ScheduleGlyph />;
+    case "question":
     case "approval":
       return <ApprovalGlyph />;
     case "compacting":

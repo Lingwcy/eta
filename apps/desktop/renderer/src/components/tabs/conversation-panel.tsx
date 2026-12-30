@@ -26,6 +26,7 @@ import { SkillPicker } from "@/components/input/skill-picker";
 import { cn } from "@/lib/utils";
 import { SeasonLedge, SeasonSky } from "@/components/season/season-scene";
 import { resolveSeason } from "@/components/season/season";
+import { QuestionNotice } from "@/components/chat/question-notice";
 import { ApprovalNotice } from "@/components/chat/approval-notice";
 
 export function ConversationPanel({
@@ -211,12 +212,18 @@ export function ConversationPanel({
         <div className="w-full shrink-0 px-4 pb-4 min-[901px]:px-8">
           <div className="mx-auto w-full max-w-[794px]">
             <ScheduleRunNotice threadId={tab.threadId} controller={schedules} />
-            {/* An approval needs an undistracted look. */}
-            {season && !view.approval.requests.length && (
+            {/* An approval or a question needs an undistracted look. */}
+            {season && !view.approval.requests.length && !view.question.requests.length && (
               <SeasonLedge season={season} calm={!view.welcome} cheering={running} />
             )}
             {view.composerContext && <ComposerContext {...view.composerContext} />}
-            <ApprovalNotice {...view.approval} />
+            {/* One card at a time; a hidden question keeps what was typed until the approval is done. */}
+            {(view.approval.requests.length > 0 || !view.question.requests.length) && (
+              <ApprovalNotice {...view.approval} />
+            )}
+            <div className={view.approval.requests.length ? "hidden" : "contents"}>
+              <QuestionNotice {...view.question} />
+            </div>
             {/* Thread binding can precede admission; keep the submitting composer's draft alive. */}
             <CompositeInput
               key={tab.id}

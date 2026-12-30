@@ -458,6 +458,7 @@ export function createSandboxApprovals(
       ],
     },
     requestExternal(
+      agentName: string,
       tool: HarnessToolCallUpdate,
       signal: AbortSignal,
       mode: SandboxApproval["mode"],
@@ -481,7 +482,7 @@ export function createSandboxApprovals(
             conversationId: String(ROOT_CONVERSATION_ID),
             tool: tool.name,
             args: tool.args,
-            reason: `Antigravity: ${tool.description || tool.rawName}`,
+            reason: `${agentName}: ${tool.description || tool.rawName}`,
             mode,
             revision,
             status: "pending",

@@ -1,0 +1,248 @@
+---
+import { ClientRouter } from "astro:transitions";
+import { docs, docsCopy, docsRoot } from "../content/docs";
+import { copy, links, type Locale } from "../content/site";
+import Layout from "../layouts/Layout.astro";
+import Icon from "./Icon.astro";
+import DocsSearch from "./DocsSearch.astro";
+import "../styles/docs.css";
+
+interface Props {
+  locale: Locale;
+  slug?: string;
+}
+
+const { locale, slug } = Astro.props;
+const other = locale === "zh" ? "en" : "zh";
+const t = docsCopy[locale];
+const root = docsRoot(locale);
+const home = locale === "zh" ? "/zh/" : "/";
+const { posts, sections, preview } = docs[locale];
+const post = posts.find((item) => item.slug === slug);
+const translation = docs[other].posts.find((item) => item.slug === slug);
+const section = sections.find((item) => item.title === post?.section);
+const article = post?.article;
+const Content = article?.Content;
+const title = post?.title ?? t.title;
+const headings = post
+  ? article?.getHeadings().filter(({ depth }) => depth === 2 || depth === 3) ?? []
+  : sections.map(({ id, title }) => ({ slug: id, text: title, depth: 2 }));
+const markdown = article?.rawContent() ?? (post ? "" : [t.description, ...sections.map((group) =>
+  `## ${group.title}\n\n${group.posts.map((page) => `- [${page.title}](${page.href})`).join("\n")}`
+)].join("\n\n"));
+---
+
+<Layout
+  locale={locale}
+  title={`${title} · Eta`}
+  description={article?.frontmatter.description ?? t.description}
+  noindex={preview}
+  translated={!post || !!translation}
+>
+  <Fragment slot="head">
+    <script is:inline>
+      // Apply the saved palette before CSS paints, including on a full reload.
+      (() => {
+        const key = "eta-docs-theme";
+        function apply(doc, light) {
+          doc.documentElement.dataset.docsTheme = light ? "light" : "dark";
+          doc.querySelector('meta[name="theme-color"]').content = light ? "#ffffff" : "#000000";
+        }
+        function restore() {
+          try {
+            apply(document, localStorage.getItem(key) !== "dark");
+          } catch {
+            apply(document, true);
+          }
+        }
+        restore();
+        window.addEventListener("pageshow", (event) => { if (event.persisted) restore(); });
+        document.addEventListener("astro:before-swap", (event) => {
+          apply(event.newDocument, document.documentElement.dataset.docsTheme === "light");
+        });
+        document.addEventListener("click", (event) => {
+          if (!event.target.closest(".docs-theme")) return;
+          apply(document, document.documentElement.dataset.docsTheme !== "light");
+          try {
+            localStorage.setItem(key, document.documentElement.dataset.docsTheme);
+          } catch {
+            // Keep the per-tab preference when storage is blocked.
+          }
+        });
+      })();
+    </script>
+    <ClientRouter fallback="swap" />
+  </Fragment>
+  <div class="docs">
+    <header class="docs-header">
+      <div class="docs-toolbar">
+        <a class="brand" data-astro-reload href={home} aria-label="Eta">
+          <img src="/favicon.svg" alt="" width="36" height="36" /><span>ETA</span>
+        </a>
+        <a class="docs-home" href={docsRoot(locale)}>{locale === "zh" ? "文档" : "Docs"}</a>
+        <DocsSearch locale={locale} posts={posts} />
+        <div class="docs-actions">
+          <a class="docs-github" href={links.github} aria-label="GitHub"><Icon name="github" size={17} /><span>GitHub</span></a>
+          <a data-astro-reload class="button button-small" href={`${home}#download`}>{copy[locale].download}<Icon name="diagonal" size={13} /></a>
+          <a class="docs-language" href={translation?.href ?? docsRoot(other)} lang={copy[other].lang} aria-label={other === "zh" ? "切换到中文" : "Switch to English"}>{other === "zh" ? "中文" : "EN"}</a>
+          <button class="docs-theme">
+            <span title={t.light}><Icon name="sun" size={19} /><span class="sr-only">{t.light}</span></span>
+            <span title={t.dark}><Icon name="moon" size={18} /><span class="sr-only">{t.dark}</span></span>
+          </button>
+        </div>
+      </div>
+      <nav class="docs-tabs" aria-label={t.index}>
+        <a href={root} aria-current={!post ? "page" : undefined}>{t.overview}{!post && <span class="docs-indicator" />}</a>
+        {sections.map((group) => (
+          <a href={group.posts[0].href} aria-current={group === section ? "true" : undefined}>{group.title}{group === section && <span class="docs-indicator" />}</a>
+        ))}
+        <a class="docs-releases" href={`${links.github}/releases`}>{copy[locale].releases}<Icon name="diagonal" size={13} /></a>
+      </nav>
+    </header>
+
+    <div class="docs-grid">
+      <details open class="docs-sidebar">
+        <summary aria-label={t.index}><Icon name="menu" size={17} /></summary>
+        <nav aria-label={t.index}>
+          <a href={root} aria-current={!post ? "page" : undefined}>{t.overview}</a>
+          {sections.map((group) => (
+            <div>
+              <strong>{group.title}</strong>
+              {group.posts.map((page) => (
+                <a href={page.href} aria-current={page === post ? "page" : undefined}>{page.title}</a>
+              ))}
+            </div>
+          ))}
+        </nav>
+      </details>
+
+      <details open class="docs-toc">
+        <summary>{t.contents}<Icon name="chevron" size={16} /></summary>
+        <nav aria-label={t.contents}>
+          {!headings.length && <a href="#top">{title}</a>}
+          {headings.map(({ slug, text, depth }) => <a href={`#${slug}`} data-depth={depth}>{text}</a>)}
+        </nav>
+      </details>
+
+      <main id="main">
+        <div class="docs-meta">
+          <nav aria-label={locale === "zh" ? "面包屑" : "Breadcrumb"}>
+            <a href={root}>{t.title}</a><Icon name="chevron" size={14} />
+            {section && <><a href={`${root}#${section.id}`}>{section.title}</a><Icon name="chevron" size={14} /></>}
+            <span aria-current="page">{post?.title ?? t.overview}</span>
+          </nav>
+          <button class="docs-copy" hidden data-markdown={`# ${title}\n\n${markdown}`} data-copied={t.copied} data-failed={t.failed}>
+            <Icon name="copy" size={14} /><span aria-live="polite">{t.copy}</span>
+          </button>
+        </div>
+        <article class="docs-prose">
+          <h1>{title}</h1>
+          {Content && <Content />}
+          {!post && (
+            <>
+              <p>{t.description}</p>
+              {sections.map((group) => (
+                <section>
+                  <h2 id={group.id}>{group.title}</h2>
+                  <ul>{group.posts.map((page) => <li><a href={page.href}>{page.title}</a></li>)}</ul>
+                </section>
+              ))}
+            </>
+          )}
+        </article>
+      </main>
+    </div>
+  </div>
+</Layout>
+
+<script>
+  function bindPage() {
+    // Each swap replaces the controls. Retire window and media listeners with their document.
+    const controller = new AbortController();
+    const { signal } = controller;
+    document.addEventListener("astro:before-swap", () => controller.abort(), { once: true });
+    for (const [selector, query] of [[".docs-sidebar", "(width < 800px)"], [".docs-toc", "(width < 1152px)"]]) {
+      const panel = document.querySelector<HTMLDetailsElement>(selector)!;
+      const compact = matchMedia(query);
+      const sync = () => { panel.open = !compact.matches; };
+      compact.addEventListener("change", sync, { signal });
+      sync();
+      document.addEventListener("click", (event) => {
+        if (!compact.matches || !panel.open || !(event.target instanceof Element)) return;
+        if (!panel.contains(event.target) || event.target.closest("a")) panel.open = false;
+      }, { signal });
+      document.addEventListener("keydown", (event) => {
+        if (compact.matches && panel.open && event.key === "Escape") {
+          panel.open = false;
+          panel.querySelector("summary")?.focus();
+        }
+      }, { signal });
+    }
+
+    const toc = document.querySelector<HTMLDetailsElement>(".docs-toc")!;
+    const sections = Array.from(toc.querySelectorAll("a"), (link) => ({
+      link,
+      heading: document.getElementById(decodeURIComponent(link.hash.slice(1))),
+    }));
+    let active: HTMLAnchorElement | undefined;
+    function highlight() {
+      if (!toc.open) return;
+      const atEnd = Math.ceil(scrollY + innerHeight) >= document.documentElement.scrollHeight;
+      const target = atEnd && sections.find(({ link, heading }) =>
+        link.hash === location.hash && heading && heading.getBoundingClientRect().top >= 115
+      );
+      const section = target || (atEnd && scrollY > 0
+        ? sections.at(-1)
+        : sections.findLast(({ heading }) => heading && heading.getBoundingClientRect().top <= 120));
+      const next = (section ?? sections[0])?.link;
+      if (active === next) return;
+      active?.removeAttribute("aria-current");
+      next?.setAttribute("aria-current", "location");
+      active = next;
+    }
+    toc.addEventListener("toggle", highlight);
+    window.addEventListener("scroll", highlight, { passive: true, signal });
+    window.addEventListener("resize", highlight, { signal });
+    window.addEventListener("hashchange", highlight, { signal });
+    highlight();
+
+    const copy = document.querySelector<HTMLButtonElement>(".docs-copy");
+    const label = copy?.querySelector("span");
+    if (copy && label && navigator.clipboard) {
+      copy.hidden = false;
+      const initial = label.textContent;
+      let timer: number;
+      signal.addEventListener("abort", () => clearTimeout(timer));
+      copy.addEventListener("click", async () => {
+        copy.disabled = true;
+        clearTimeout(timer);
+        try {
+          await navigator.clipboard.writeText(copy.dataset.markdown ?? "");
+          label.textContent = copy.dataset.copied ?? initial;
+        } catch {
+          label.textContent = copy.dataset.failed ?? initial;
+        }
+        if (signal.aborted) return;
+        copy.disabled = false;
+        copy.dataset.feedback = "";
+        timer = window.setTimeout(() => {
+          label.textContent = initial;
+          delete copy.dataset.feedback;
+        }, 1800);
+      });
+    }
+  }
+
+  let sidebarTop = 0;
+  let tabsLeft = 0;
+  document.addEventListener("astro:before-swap", () => {
+    sidebarTop = document.querySelector(".docs-sidebar")!.scrollTop;
+    tabsLeft = document.querySelector(".docs-tabs")!.scrollLeft;
+  });
+  document.addEventListener("astro:after-swap", () => {
+    bindPage();
+    document.querySelector(".docs-sidebar")!.scrollTop = sidebarTop;
+    document.querySelector(".docs-tabs")!.scrollLeft = tabsLeft;
+  });
+  bindPage();
+</script>

@@ -10,7 +10,6 @@ export {
   normalizeHarnessToolArgs,
 } from "./tool-normalizer.ts";
 export {
-  buildAntigravityArgs,
   createAntigravityAdapter,
   parseAntigravityModels,
   parseAntigravityUsage,
@@ -21,6 +20,8 @@ export {
   parseCodexModelsCache,
   parseCodexWhamUsage,
 } from "./adapters/codex.ts";
+export { ACP_AGENTS } from "./acp/agents.ts";
+export { createAcpAdapter } from "./acp/adapter.ts";
 export { buildPiArgs, createPiAdapter, parsePiModelsList } from "./adapters/pi.ts";
 export {
   ExternalHarnessRegistry,

@@ -80,6 +80,7 @@ export default {
   "threadActivity.thinking": "思考中",
   "threadActivity.writing": "正在回复",
   "threadActivity.compacting": "正在压缩上下文",
+  "threadActivity.question": "等待你回答",
   "threadActivity.approval": "等待审批",
   "threadActivity.subagent": "正在运行子任务",
   "threadActivity.bash": "正在执行命令",

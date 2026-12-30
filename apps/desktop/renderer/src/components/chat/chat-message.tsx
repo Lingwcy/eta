@@ -10,7 +10,7 @@ import type { AgentSnapshot, SnapshotTool } from "@eta/core/agent/protocol";
 import { TaskList } from "@/components/task-list";
 import { MessageFooter, type MessageForkAction } from "./message-footer";
 import { ThinkingMessage } from "./thinking-message";
-import { isActivityMessage } from "./chat-messages";
+import { isActivityMessage, wholeReply } from "./chat-messages";
 import { ActivitySummary } from "./activity-summary";
 import {
   thinkingStep,
@@ -208,7 +208,7 @@ export function ChatMessage({
                 <MarkdownMessage text={text} />
                 {(message.stopReason === "stop" || message.stopReason === "length") && (
                   <MessageFooter
-                    text={text}
+                    text={messageText(wholeReply(message))}
                     usage={message.usage}
                     durationMs={durationMs}
                     completedAt={completedAt}

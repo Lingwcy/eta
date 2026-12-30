@@ -7,7 +7,6 @@ import {
   parseAntigravityModels,
   parseAntigravityUsage,
 } from "../src/adapters/antigravity.ts";
-import { withAcpProcess } from "../src/acp.ts";
 import {
   buildCodexArgs,
   createCodexAdapter,
@@ -253,7 +252,7 @@ describe("Antigravity adapter", () => {
     ).rejects.toThrow(/Antigravity video/);
   });
 
-  it("retracts an unanswered permission when the caller stops the turn", async () => {
+  it("answers an open permission as cancelled when the caller stops the turn", async () => {
     const cwd = await makeTempDir();
     const { bin, trace } = await agyFixture(cwd, "permission");
     const controller = new AbortController();
@@ -277,7 +276,9 @@ describe("Antigravity adapter", () => {
       ),
     ).rejects.toThrow(/aborted/i);
     expect(retracted).toBe(true);
-    expect((await trace()).some((row) => row.id === 24)).toBe(false);
+    expect((await trace()).find((row) => row.id === 24)?.result).toEqual({
+      outcome: { outcome: "cancelled" },
+    });
   });
 
   it.each(["full", "ask", "deny", "ephemeral"])(
@@ -335,8 +336,8 @@ describe("Antigravity adapter", () => {
 
   it.each([
     ["lost", /session not found/],
+    ["signed-out", /not signed in.*`agy`/],
     ["text-only", /image attachments/],
-    ["malformed", /Malformed ACP/],
     ["fail-exit", /exited .*7/],
   ] as const)("fails closed on %s", async (scenario, error) => {
     const cwd = await makeTempDir();
@@ -425,32 +426,6 @@ describe("Antigravity adapter", () => {
       usage: undefined,
     });
   }, 10_000);
-
-  it("clears pending state when ACP send throws synchronously so subsequent calls and teardown succeed", async () => {
-    const cwd = await makeTempDir();
-    const { bin } = await agyFixture(cwd);
-    const circular: Record<string, unknown> = {};
-    circular.self = circular;
-    const result = await withAcpProcess(
-      bin,
-      ["acp", "--stdio"],
-      {
-        cwd,
-        update: () => {},
-        permission: async () => ({ outcome: { outcome: "cancelled" } }),
-      },
-      async (call) => {
-        await expect(call("initialize", circular)).rejects.toThrow();
-        const init = await call("initialize", {
-          protocolVersion: 1,
-          clientCapabilities: {},
-          clientInfo: { name: "eta", version: "1" },
-        });
-        return init.protocolVersion;
-      },
-    );
-    expect(result).toBe(1);
-  });
 
   it("parses `agy usage --json` grouped quota buckets and TSV fallback", () => {
     const json = JSON.stringify({

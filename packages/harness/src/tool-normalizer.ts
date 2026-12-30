@@ -156,7 +156,17 @@ export function canonicalHarnessToolName(rawName: string): string {
     normalized === "invoke_subagent" ||
     normalized === "run_workflow" ||
     normalized === "manage_subagents" ||
-    normalized === "collab_tool_call"
+    normalized === "collab_tool_call" ||
+    normalized === "swarm" ||
+    normalized === "swarm_wait" ||
+    normalized === "post_message" ||
+    normalized === "read_board" ||
+    normalized === "send_message" ||
+    normalized === "task" ||
+    normalized === "agent" ||
+    normalized === "subagent" ||
+    normalized === "delegate_task" ||
+    normalized === "spawn_subagent"
   ) {
     return "subagent";
   }
@@ -171,6 +181,8 @@ export function canonicalHarnessToolName(rawName: string): string {
 
   return rawName.trim();
 }
+
+const isText = (value: unknown) => typeof value === "string" && value.trim() !== "";
 
 function compact(value: string, maxLen = 96): string {
   const oneLine = value.replace(/\s+/gu, " ").trim();
@@ -260,7 +272,11 @@ export function describeHarnessToolCall(
       "Prompt",
       "prompt",
     ]);
-    return role ? compact(role, 80) : rawName;
+    if (role) return compact(role, 80);
+    // Team chatter: the message, or what is done to whom, says more than the tool's name.
+    const message = firstString(args, ["Message", "message", "text"]);
+    const about = message ?? [args.action, args.name ?? args.title].filter(isText).join(" ");
+    return about ? `${rawName}: ${compact(about, 72)}` : rawName;
   }
 
   if (canonicalName === "mcp") {

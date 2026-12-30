@@ -9,6 +9,7 @@ import type {
 } from "@earendil-works/pi-ai";
 import type { ImageAttachment } from "../images/types.ts";
 import type { ActiveSkill } from "../skills/types.ts";
+import type { QuestionRequest } from "../shared/questions.ts";
 import type { SandboxApproval, SandboxMode, SandboxStatus } from "../shared/sandbox.ts";
 import type { AgentMode } from "../shared/runtime-settings.ts";
 import type { SshBinding } from "../shared/ssh.ts";
@@ -106,6 +107,8 @@ export interface AgentSnapshot {
   toolIntents?: Record<string, string>;
   sandbox?: SandboxStatus;
   approvals?: readonly SandboxApproval[];
+  /** Questions agents are waiting on, oldest first. */
+  questions?: readonly QuestionRequest[];
   /** Recent automatic and reused approvals, oldest first. */
   approvalHistory?: readonly SandboxApproval[];
   subagents?: readonly SubagentSummary[];
@@ -136,6 +139,7 @@ export interface AgentSnapshot {
         retry?: { attempt: number; maxAttempts: number };
         deferred?: { pollAt: number };
         waitingForSubagents?: boolean;
+        /** The run waits for the user: an approval or an answer. */
         waitingForApproval?: boolean;
       })
     | null;

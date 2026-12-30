@@ -423,7 +423,7 @@ test("detected local external harnesses run full native turns and persist native
           args: { command: "echo approved" },
         };
         emit({ type: "tool_call", tool });
-        const approved = await request.requestPermission!(tool, request.signal!);
+        const approved = await request.requestPermission!(tool, request.signal!, "Antigravity");
         emit({ type: "tool_call", tool: { ...tool, status: approved ? "settled" : "error" } });
         if (!approved) throw new Error("not approved");
       }

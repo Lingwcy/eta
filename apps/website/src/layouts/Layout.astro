@@ -7,10 +7,16 @@ import { copy, type Locale } from "../content/site";
 
 interface Props {
   locale: Locale;
+  title?: string;
+  description?: string;
+  translated?: boolean;
+  noindex?: boolean;
 }
 
 const { locale } = Astro.props;
 const t = copy[locale];
+const { title = t.title, description = t.description, translated = true } = Astro.props;
+const path = Astro.url.pathname.replace(/^\/zh\//, "/");
 // Set SITE_URL at build time once the production domain is chosen.
 const siteUrl = Astro.site;
 const canonical = siteUrl ? new URL(Astro.url.pathname, siteUrl).href : undefined;
@@ -21,16 +27,18 @@ const canonical = siteUrl ? new URL(Astro.url.pathname, siteUrl).href : undefine
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <meta name="description" content={t.description} />
+    <meta name="description" content={description} />
     <meta name="theme-color" content="#000000" />
+    {Astro.props.noindex && <meta name="robots" content="noindex" />}
+    <slot name="head" />
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content="Eta" />
-    <meta property="og:title" content={t.title} />
-    <meta property="og:description" content={t.description} />
+    <meta property="og:title" content={title} />
+    <meta property="og:description" content={description} />
     <meta property="og:locale" content={locale === "zh" ? "zh_CN" : "en_US"} />
     <meta name="twitter:card" content="summary_large_image" />
-    <meta name="twitter:title" content={t.title} />
-    <meta name="twitter:description" content={t.description} />
+    <meta name="twitter:title" content={title} />
+    <meta name="twitter:description" content={description} />
     {siteUrl && (
       <>
         <link rel="canonical" href={canonical} />
@@ -39,13 +47,17 @@ const canonical = siteUrl ? new URL(Astro.url.pathname, siteUrl).href : undefine
         <meta property="og:image:width" content="1200" />
         <meta property="og:image:height" content="630" />
         <meta property="og:image:alt" content="Eta — Beyond the prompt." />
-        <link rel="alternate" hreflang="en" href={new URL("/", siteUrl).href} />
-        <link rel="alternate" hreflang="zh-CN" href={new URL("/zh/", siteUrl).href} />
-        <link rel="alternate" hreflang="x-default" href={new URL("/", siteUrl).href} />
+        {translated && (
+          <>
+            <link rel="alternate" hreflang="en" href={new URL(path, siteUrl).href} />
+            <link rel="alternate" hreflang="zh-CN" href={new URL(`/zh${path}`, siteUrl).href} />
+            <link rel="alternate" hreflang="x-default" href={new URL(path, siteUrl).href} />
+          </>
+        )}
       </>
     )}
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
-    <title>{t.title}</title>
+    <title>{title}</title>
   </head>
   <body id="top">
     <a class="skip-link" href="#main">{t.skip}</a>

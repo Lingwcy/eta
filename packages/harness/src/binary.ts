@@ -25,7 +25,8 @@ function isExecutable(filePath: string): boolean {
   }
 }
 
-function compareSemverDesc(a: string, b: string): number {
+/** Positive when `a` is newer. Ignores a leading `v` and any prerelease tag. */
+export function compareVersions(a: string, b: string): number {
   const parse = (value: string) =>
     value
       .replace(/^v/, "")
@@ -34,10 +35,14 @@ function compareSemverDesc(a: string, b: string): number {
   const pa = parse(a);
   const pb = parse(b);
   for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
-    const diff = (pb[i] ?? 0) - (pa[i] ?? 0);
+    const diff = (pa[i] ?? 0) - (pb[i] ?? 0);
     if (diff !== 0) return diff;
   }
-  return b.localeCompare(a);
+  return 0;
+}
+
+function compareSemverDesc(a: string, b: string): number {
+  return compareVersions(b, a) || b.localeCompare(a);
 }
 
 function collectVersionedBins(parentDir: string, suffix: readonly string[]): string[] {

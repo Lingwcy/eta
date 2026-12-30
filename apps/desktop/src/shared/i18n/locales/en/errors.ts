@@ -34,6 +34,7 @@ export default {
   "bot.theBotForThisCloudProjectOrChat":
     "The Bot for this cloud project or chat is disconnected. Connect to the original Bot in Settings.",
   "bot.connectToABotFirst": "Connect to a Bot first",
+  "bot.thisBotDoesNotSupportQuestions": "Agents on this Bot cannot ask questions.",
   "bot.thisBotDoesNotSupportSandboxingUpdateIt":
     "This Bot does not support sandboxing. Update it and reconnect.",
   "bot.thisBotVersionDoesNotSupportThisFeature":

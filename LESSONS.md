@@ -145,6 +145,13 @@ that the rest of the history has been reviewed or that those fixes pass today.
 - Check: a turn owned by an external agent ends when it answers, its process exits or the user stops it, not after a silence (`HarnessSettings.delegatesTurn`). Do not resend after a failure, because the CLI may already have changed files. Keep the idle timeout and retries for direct model requests, and bound short control calls separately. An unattended turn that really hangs now holds its workspace until someone stops it. These are controlled tests, not a live CLI run.
 - Seen: 2026-12-28, 2026-12-29.
 
+**Publish later tool states where the consumer reads them, not only on the block.**
+
+- Evidence: on 2026-12-30, source review found that Core rebuilds an open call's arguments from its raw deltas, while the harness registry announced a running tool's new status and output with an empty delta. Those updates stayed hidden until the call ended. The registry now ends each call at once and sends later states as updates to the finished block; `packages/harness/test/registry.test.ts` checks the event order and the output of a tool that is still running.
+- Same-date evidence: an ACP agent's subagents and swarm members never appear on Antigravity's wire. A real `agy` 1.6.5 swarm run through the registry showed the worker, its command and its stop only after the files the CLI keeps for them were read as well. A protocol that answers correctly does not prove that it reports all the work.
+- Check: follow an update to the projection that displays it, while the tool is still running. For delegated agents, exercise work done by their children, not only the parent's reply.
+- Seen: 2026-12-30.
+
 **Validate derived numeric deadlines before caching them.**
 
 - Evidence: on 2026-11-07, #609 gives the actual subscription-quota service oversized all-digit Retry-After headers. Finite parsed seconds become Infinity or exceed Date range after conversion; cached deadlines block the next manual refresh even after the normal fallback interval. Validating the resulting timestamp restores querying while retaining ordinary seconds and past/future HTTP-date cooldowns.

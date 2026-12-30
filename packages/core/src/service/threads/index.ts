@@ -41,6 +41,7 @@ import { readOperation, readRecovery } from "./operations.ts";
 import type { JsonValue } from "@earendil-works/chord/json";
 import { enqueueTask, readTask } from "./tasks.ts";
 import { SandboxModeSchema } from "../../shared/sandbox.ts";
+import type { UserAnswer } from "../../shared/questions.ts";
 import type { SandboxMode } from "../../shared/sandbox.ts";
 import { SshBindingSchema, sshBindingEquals, type SshBinding } from "../../shared/ssh.ts";
 import { Schema } from "effect";
@@ -77,6 +78,12 @@ export class ThreadService extends Context.Service<
       requestId: string,
       approved: boolean,
       reuse?: "call" | "run",
+    ): Effect.Effect<OpenThread, ThreadError>;
+    /** `null` skips the questions. */
+    answerQuestion(
+      id: string,
+      requestId: string,
+      answers: readonly UserAnswer[] | null,
     ): Effect.Effect<OpenThread, ThreadError>;
     operation(id: string, operationId: string): Effect.Effect<OperationResult, ThreadError>;
     operationByRequest(
@@ -288,6 +295,17 @@ export class ThreadService extends Context.Service<
                   approved,
                   reuse,
                 ),
+              );
+              return yield* open(id);
+            }),
+          ),
+        answerQuestion: (id, requestId, answers) =>
+          lockedThread(
+            id,
+            Effect.gen(function* () {
+              const runtime = yield* runtimeFor(id, true);
+              yield* adapter("无法提交回答", async () =>
+                runtime.questions.answer(requestId, answers),
               );
               return yield* open(id);
             }),
@@ -928,6 +946,7 @@ export class ThreadService extends Context.Service<
                     .model)
                 : undefined;
               const admission = yield* runs.submit(runtime, prompt, requestId, images, whenBusy);
+              if (whenBusy === "steer") runtime.questions.supersede();
               yield* change(id, (thread) => ({
                 ...applyInputTitle(
                   thread,

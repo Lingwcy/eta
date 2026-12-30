@@ -1358,6 +1358,11 @@ export function withBot(local: LocalDesktopApplication, bot: DesktopBot) {
       isCloudId(args[0]) ? choose(bot.configureSandbox(...args)) : local.configureSandbox(...args),
     decideApproval: (...args: Parameters<LocalDesktopApplication["decideApproval"]>) =>
       isCloudId(args[0]) ? choose(bot.decideApproval(...args)) : local.decideApproval(...args),
+    answerQuestion: (...args: Parameters<LocalDesktopApplication["answerQuestion"]>) => {
+      // Bots run unattended and never offer agents a way to ask.
+      if (isCloudId(args[0])) throw new LocalizedError("errors:bot.thisBotDoesNotSupportQuestions");
+      return local.answerQuestion(...args);
+    },
     withdrawInput: (id: string, operationId: string) =>
       isCloudId(id) ? bot.withdrawInput(id, operationId) : local.withdrawInput(id, operationId),
     submit: (...args: Parameters<LocalDesktopApplication["submit"]>) =>

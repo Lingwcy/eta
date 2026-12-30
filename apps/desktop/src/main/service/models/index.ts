@@ -40,7 +40,7 @@ export class ModelCatalogService extends CoreModelCatalogService {
           ),
         );
       }
-      // Scan locally installed native harnesses (Antigravity, Codex, Pi) without blocking startup.
+      // Scan locally installed native harnesses (Antigravity, Codex, Pi, other ACP agents) without blocking startup.
       if (environment.harnesses) {
         const harnesses = environment.harnesses;
         yield* Effect.tryPromise((signal) =>

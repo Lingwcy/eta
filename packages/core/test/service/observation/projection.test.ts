@@ -76,6 +76,7 @@ test("ObservationService caches history-derived indexes across streaming ticks a
     ref: { metadata: { createdAt: 100 } },
     harness: { snapshot: async () => undefined },
     approvals: { list: async () => [], history: async () => [] },
+    questions: { list: () => [] },
     sandbox: async () => ({ mode: "workspace-write" }),
     subagents: { list: async () => [] },
     watches: new Set(),

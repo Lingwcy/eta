@@ -325,6 +325,7 @@ async function createLocalDesktopApplication(
         };
       },
       storage: async () => scanStorage(dataRoot, await run(catalog.read)),
+      agentCommands: (provider: string) => harnesses.commands(provider),
       reviewStats: () => readReviewStats(makeAppPaths(dataRoot).reviewLogPath),
       workspaceChanges: (input: WorkspaceChangesInput) =>
         run(workspaceDiff.workspaceChanges(input)),
@@ -492,6 +493,11 @@ async function createLocalDesktopApplication(
         selectThread(threads.configureSandbox(id, mode)),
       decideApproval: (id: string, requestId: string, approved: boolean, reuse?: "call" | "run") =>
         selectThread(threads.decideApproval(id, requestId, approved, reuse)),
+      answerQuestion: (
+        id: string,
+        requestId: string,
+        answers: readonly import("@eta/core/shared/questions").UserAnswer[] | null,
+      ) => selectThread(threads.answerQuestion(id, requestId, answers)),
       submit: (
         id: string,
         prompt: string,
@@ -556,7 +562,11 @@ async function createLocalDesktopApplication(
             try {
               await authentication.close();
             } finally {
-              await runtime.dispose();
+              try {
+                await runtime.dispose();
+              } finally {
+                await harnesses.dispose();
+              }
             }
           }
         })()),
@@ -565,7 +575,11 @@ async function createLocalDesktopApplication(
     await plugins.dispose();
     await sshConnect.dispose();
     compute.dispose();
-    await runtime.dispose();
+    try {
+      await runtime.dispose();
+    } finally {
+      await harnesses.dispose();
+    }
     throw error;
   }
 }

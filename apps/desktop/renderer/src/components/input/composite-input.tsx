@@ -8,6 +8,11 @@ import {
   supportsNativeMedia,
   type ImageSource,
 } from "@eta/core/images/types";
+import {
+  EXTERNAL_HARNESS_LABELS,
+  isExternalHarnessProvider,
+  type HarnessCommand,
+} from "@eta/harness/types";
 import type { SkillCatalog } from "@eta/core/skills/types";
 import {
   MAX_COMPOSER_CONTEXT_ITEMS,
@@ -313,6 +318,10 @@ export function CompositeInput({
 
   const [skillsCatalog, setSkillsCatalog] = useState<SkillCatalog | undefined>();
   const [skillsLoading, setSkillsLoading] = useState(false);
+  const [agentCommands, setAgentCommands] = useState<
+    { agent: string; commands: readonly HarnessCommand[] } | undefined
+  >();
+  const [agentCommandsLoading, setAgentCommandsLoading] = useState(false);
   const [searchItems, setSearchItems] = useState<readonly WorkspaceFileSearchItem[]>([]);
   const [searchUnavailable, setSearchUnavailable] = useState<
     WorkspaceFileSearchUnavailableReason | undefined
@@ -412,6 +421,29 @@ export function CompositeInput({
     };
   }, [menuOpen, trigger?.kind, cwd, workspaceId]);
 
+  // A local agent runs its own commands; ask for them when the menu opens.
+  const agentId = toolbar.model?.provider;
+  const localAgent = agentId && isExternalHarnessProvider(agentId) ? agentId : undefined;
+  useEffect(() => {
+    if (!menuOpen || trigger?.kind !== "slash" || !localAgent) return;
+    if (typeof window.eta?.agentCommands !== "function") return;
+    let cancelled = false;
+    setAgentCommandsLoading(true);
+    void window.eta
+      .agentCommands(localAgent)
+      .then((commands) => {
+        if (!cancelled) setAgentCommands({ agent: localAgent, commands });
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (!cancelled) setAgentCommandsLoading(false);
+      });
+    return () => {
+      cancelled = true;
+      setAgentCommandsLoading(false);
+    };
+  }, [menuOpen, trigger?.kind, localAgent]);
+
   // Snapshot active terminal buffer once per @ mention trigger open.
   useEffect(() => {
     if (!menuOpen || trigger?.kind !== "mention") return;
@@ -480,6 +512,7 @@ export function CompositeInput({
         hasDiff: Boolean(onOpenDiff),
         hasSkills: Boolean(onOpenSkills),
         hasStop: Boolean(toolbar.onStop),
+        agentCommands: agentCommands?.agent === localAgent ? agentCommands?.commands : undefined,
         skills: skillsCatalog?.skills,
       });
       const filtered = filterSlashCommands(commands, trigger.query);
@@ -491,13 +524,19 @@ export function CompositeInput({
           section:
             command.section === "skills"
               ? t("chat:composerAutocomplete.skills")
-              : t("chat:composerAutocomplete.commands"),
+              : command.section === "agent"
+                ? t("chat:composerAutocomplete.agentCommands", {
+                    agent: localAgent ? EXTERNAL_HARNESS_LABELS[localAgent] : "",
+                  })
+                : t("chat:composerAutocomplete.commands"),
           label: `/${command.command}`,
           detail: command.description,
           icon:
             command.section === "skills"
               ? { kind: "skill" }
-              : { kind: "command", id: command.builtinId! },
+              : command.section === "agent"
+                ? { kind: "agent" }
+                : { kind: "command", id: command.builtinId! },
           disabled: command.disabled,
         },
       }));
@@ -620,6 +659,8 @@ export function CompositeInput({
     onOpenSkills,
     toolbar.onStop,
     skillsCatalog,
+    agentCommands,
+    localAgent,
     parsedMention,
     terminalSnapshot,
     openFiles,
@@ -1259,6 +1300,14 @@ export function CompositeInput({
           return;
         }
 
+        if (command.section === "agent") {
+          // The agent reads it from the message, usually followed by a request.
+          const replaced = replaceTriggerRange(text, trigger, `/${command.command} `);
+          setText(replaced.value);
+          restoreCaret(replaced.caret, true);
+          return;
+        }
+
         const replaced = removeTriggerWithSpacing(text, trigger);
         const nextValue = replaced.value.trim() ? replaced.value : "";
         setText(nextValue);
@@ -1648,7 +1697,7 @@ export function CompositeInput({
           selectionSource={selectionSource}
           loading={
             trigger.kind === "slash"
-              ? skillsLoading && autocompleteRows.length === 0
+              ? (skillsLoading || agentCommandsLoading) && autocompleteRows.length === 0
               : searchLoading
           }
           emptyMessage={autocompleteEmptyMessage}

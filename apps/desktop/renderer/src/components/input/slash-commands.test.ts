@@ -45,6 +45,32 @@ describe("buildSlashCommands", () => {
     expect(idleThreadCommands.find((cmd) => cmd.command === "stop")).toBeUndefined();
   });
 
+  test("lists agent commands after Eta's own, which win a shared name, and before skills", () => {
+    const items = buildSlashCommands({
+      threadId: "thread-1",
+      isRunning: false,
+      diffAvailable: false,
+      hasCompact: true,
+      agentCommands: [
+        { name: "compact", description: "" },
+        { name: "swarm", description: "Start a team" },
+        { name: "readme", description: "" },
+      ],
+      skills: [
+        { id: "readme", name: "readme", description: "", enabled: true },
+        { id: "swarm-notes", name: "swarm-notes", description: "", enabled: true },
+      ],
+    });
+    expect(items.filter((item) => item.command === "compact")).toHaveLength(1);
+    expect(items.filter((item) => item.command === "readme").map((item) => item.section)).toEqual([
+      "agent",
+    ]);
+    expect(filterSlashCommands(items, "swarm").map((item) => item.id)).toEqual([
+      "agent:swarm",
+      "skill:swarm-notes",
+    ]);
+  });
+
   test("includes enabled skills in skills section and omits disabled skills", () => {
     const items = buildSlashCommands({
       threadId: "thread-1",

@@ -5,7 +5,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vite-plus/test";
 import type { DesktopBridge } from "../../../../src/bridge.ts";
 import type { ImageAttachment } from "@eta/core/images/types";
 import { CompositeInput } from "./composite-input";
-import type { CompositeInputProps } from "./types";
+import type { CompositeInputProps, InputModel } from "./types";
 import { ChatMessage } from "@/components/chat/chat-message";
 import { MarkdownActionsProvider } from "@/agent/markdown-actions";
 import {
@@ -436,6 +436,28 @@ test("slash menu opens on / and Chinese 、, guards IME, inserts skills, and run
   await dispatchKey("Enter");
   expect(document.querySelector("textarea")!.value).toBe("");
   expect(document.querySelector('img[alt="snap.png"]')).toBeNull();
+});
+
+test("slash menu offers the selected local agent's commands and leaves them in the message", async () => {
+  const agentCommands = vi.fn(async () => [{ name: "swarm", description: "Start a team" }]);
+  vi.stubGlobal("eta", { prepareImage: prepare, agentCommands });
+  const model = (provider: string) =>
+    ({ id: "neon", name: "Neon", provider, thinkingLevels: [] }) as unknown as InputModel;
+  await renderComposer({ model: model("antigravity") });
+  await typeDraft("/swarm");
+  const listbox = () => document.querySelector('[role="listbox"]');
+  expect(agentCommands).toHaveBeenCalledWith("antigravity");
+  expect(listbox()!.textContent).toContain("Start a team");
+  await dispatchKey("Enter");
+  expect(document.querySelector("textarea")!.value).toBe("/swarm ");
+  expect(submit).not.toHaveBeenCalled();
+  expect(listbox()).toBeNull();
+
+  // Another provider does not run them.
+  await renderComposer({ model: model("anthropic") });
+  await typeDraft("/swarm");
+  expect(listbox()!.textContent).not.toContain("Start a team");
+  expect(agentCommands).toHaveBeenCalledOnce();
 });
 
 test("@diff attaches live workspace diff summary and rejected submit preserves context chips", async () => {
