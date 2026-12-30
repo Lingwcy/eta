@@ -293,6 +293,40 @@ if (!process.env[ISOLATED_TEMP_ENV]) {
     assert.equal(library.projects.length, 1);
     assert.ok(library.models.length > 0, "Bundled model catalog must be available");
     assert.ok(library.providers.length > 0, "Bundled authentication providers must be available");
+    // Exercise a bundled OAuth flow offline to verify OAuth loaders are registered on the same pi-ai instance as builtinModels.
+    {
+      const flow = application.startLogin("anthropic", "oauth");
+      try {
+        const waitForLogin = async (predicate, description) => {
+          const deadline = Date.now() + 5_000;
+          let state = application.loginState(flow.id);
+          while (!predicate(state)) {
+            if (state.status !== "running")
+              assert.fail(
+                `Bundled OAuth flow terminated before ${description}: ${JSON.stringify(state)}`,
+              );
+            if (Date.now() >= deadline)
+              assert.fail(`Timed out waiting for ${description}: ${JSON.stringify(state)}`);
+            await new Promise((resolveWait) => setTimeout(resolveWait, 20));
+            state = application.loginState(flow.id);
+          }
+          return state;
+        };
+        const methodStep = await waitForLogin(
+          (state) => state.prompt?.type === "select",
+          "Anthropic login method selection",
+        );
+        application.answerLogin(flow.id, methodStep.prompt.id, "copy_code");
+        const codeStep = await waitForLogin(
+          (state) => state.prompt?.type === "manual_code" && state.links.length > 0,
+          "Anthropic OAuth authorization URL and code prompt",
+        );
+        assert.match(codeStep.links[0].url, /^https:\/\/claude\.ai\/oauth\/authorize\?/);
+      } finally {
+        await application.cancelLogin(flow.id);
+      }
+      assert.equal(application.loginState(flow.id).status, "cancelled");
+    }
     const workspaceId = library.workspaces[0].id;
     const thread = await application.createThread(workspaceId);
     assert.equal(thread.snapshot.sandbox.mode, "danger-full-access");

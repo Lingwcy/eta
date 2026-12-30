@@ -23,6 +23,7 @@ vi.mock("@eta/core/service/models/builtin", async () => {
   const { createModels, fauxAssistantMessage, fauxProvider } =
     await import("@earendil-works/pi-ai");
   return {
+    registerBundledOAuthFlows: () => {},
     createBuiltinModels: () => {
       const models = createModels();
       const direct = fauxProvider({
