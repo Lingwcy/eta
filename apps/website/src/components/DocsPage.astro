@@ -41,32 +41,51 @@ const markdown = article?.rawContent() ?? (post ? "" : [t.description, ...sectio
 >
   <Fragment slot="head">
     <script is:inline>
-      // Apply the saved palette before CSS paints, including on a full reload.
+      // Apply saved theme and sidebar state before CSS paints, including on a full reload.
       (() => {
-        const key = "eta-docs-theme";
-        function apply(doc, light) {
+        const themeKey = "eta-docs-theme";
+        const sidebarKey = "eta-docs-sidebar";
+        function applyTheme(doc, light) {
           doc.documentElement.dataset.docsTheme = light ? "light" : "dark";
           doc.querySelector('meta[name="theme-color"]').content = light ? "#ffffff" : "#000000";
         }
+        function applySidebar(doc, collapsed) {
+          doc.documentElement.dataset.docsSidebar = collapsed ? "collapsed" : "open";
+          doc.querySelector(".docs-sidebar-toggle")?.setAttribute("aria-expanded", String(!collapsed));
+        }
         function restore() {
           try {
-            apply(document, localStorage.getItem(key) !== "dark");
+            applyTheme(document, localStorage.getItem(themeKey) !== "dark");
+            applySidebar(document, localStorage.getItem(sidebarKey) === "collapsed");
           } catch {
-            apply(document, true);
+            applyTheme(document, true);
+            applySidebar(document, false);
           }
         }
         restore();
         window.addEventListener("pageshow", (event) => { if (event.persisted) restore(); });
         document.addEventListener("astro:before-swap", (event) => {
-          apply(event.newDocument, document.documentElement.dataset.docsTheme === "light");
+          applyTheme(event.newDocument, document.documentElement.dataset.docsTheme === "light");
+          applySidebar(
+            event.newDocument,
+            document.documentElement.dataset.docsSidebar === "collapsed",
+          );
         });
         document.addEventListener("click", (event) => {
-          if (!event.target.closest(".docs-theme")) return;
-          apply(document, document.documentElement.dataset.docsTheme !== "light");
-          try {
-            localStorage.setItem(key, document.documentElement.dataset.docsTheme);
-          } catch {
-            // Keep the per-tab preference when storage is blocked.
+          if (event.target.closest(".docs-theme")) {
+            applyTheme(document, document.documentElement.dataset.docsTheme !== "light");
+            try {
+              localStorage.setItem(themeKey, document.documentElement.dataset.docsTheme);
+            } catch {
+              // Keep the per-tab preference when storage is blocked.
+            }
+          } else if (event.target.closest(".docs-sidebar-toggle")) {
+            applySidebar(document, document.documentElement.dataset.docsSidebar !== "collapsed");
+            try {
+              localStorage.setItem(sidebarKey, document.documentElement.dataset.docsSidebar);
+            } catch {
+              // Keep the per-tab preference when storage is blocked.
+            }
           }
         });
       })();
@@ -92,6 +111,16 @@ const markdown = article?.rawContent() ?? (post ? "" : [t.description, ...sectio
         </div>
       </div>
       <nav class="docs-tabs" aria-label={t.index}>
+        <button
+          type="button"
+          class="docs-sidebar-toggle"
+          aria-controls="docs-sidebar"
+          aria-expanded="true"
+          aria-label={t.sidebar}
+          title={t.sidebar}
+        >
+          <Icon name="sidebar" size={17} />
+        </button>
         <a href={root} aria-current={!post ? "page" : undefined}>{t.overview}{!post && <span class="docs-indicator" />}</a>
         {sections.map((group) => (
           <a href={group.posts[0].href} aria-current={group === section ? "true" : undefined}>{group.title}{group === section && <span class="docs-indicator" />}</a>
@@ -101,17 +130,17 @@ const markdown = article?.rawContent() ?? (post ? "" : [t.description, ...sectio
     </header>
 
     <div class="docs-grid">
-      <details open class="docs-sidebar">
+      <details open id="docs-sidebar" class="docs-sidebar">
         <summary aria-label={t.index}><Icon name="menu" size={17} /></summary>
         <nav aria-label={t.index}>
           <a href={root} aria-current={!post ? "page" : undefined}>{t.overview}</a>
           {sections.map((group) => (
-            <div>
-              <strong>{group.title}</strong>
+            <details open class="docs-group">
+              <summary>{group.title}<Icon name="chevron" size={14} /></summary>
               {group.posts.map((page) => (
                 <a href={page.href} aria-current={page === post ? "page" : undefined}>{page.title}</a>
               ))}
-            </div>
+            </details>
           ))}
         </nav>
       </details>
@@ -161,6 +190,12 @@ const markdown = article?.rawContent() ?? (post ? "" : [t.description, ...sectio
     const controller = new AbortController();
     const { signal } = controller;
     document.addEventListener("astro:before-swap", () => controller.abort(), { once: true });
+    document
+      .querySelector(".docs-sidebar-toggle")
+      ?.setAttribute(
+        "aria-expanded",
+        String(document.documentElement.dataset.docsSidebar !== "collapsed"),
+      );
     for (const [selector, query] of [[".docs-sidebar", "(width < 800px)"], [".docs-toc", "(width < 1152px)"]]) {
       const panel = document.querySelector<HTMLDetailsElement>(selector)!;
       const compact = matchMedia(query);
@@ -174,7 +209,7 @@ const markdown = article?.rawContent() ?? (post ? "" : [t.description, ...sectio
       document.addEventListener("keydown", (event) => {
         if (compact.matches && panel.open && event.key === "Escape") {
           panel.open = false;
-          panel.querySelector("summary")?.focus();
+          panel.querySelector<HTMLElement>(":scope > summary")?.focus();
         }
       }, { signal });
     }

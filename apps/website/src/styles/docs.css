@@ -31,7 +31,8 @@ html:has(.docs) {
   color: #131418;
 }
 .docs {
-  --rail: 300px;
+  --sidebar: 236px;
+  --toc: 248px;
   --gutter: 48px;
   min-height: 100vh;
   font-size: 14px;
@@ -106,12 +107,27 @@ html:has(.docs) {
 }
 .docs-tabs {
   height: 40px;
-  gap: 26px;
+  gap: 24px;
   padding-inline: 24px;
   overflow-x: auto;
   scrollbar-width: none;
   white-space: nowrap;
   color: var(--body);
+}
+.docs .docs-sidebar-toggle {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  margin-left: -6px;
+  margin-right: -8px;
+  border-radius: 6px;
+  color: var(--muted);
+}
+.docs .docs-sidebar-toggle:hover {
+  color: var(--ink);
+  background: var(--surface);
 }
 .docs-tabs a {
   position: relative;
@@ -191,7 +207,15 @@ html:has(.docs) {
 .docs-grid {
   display: grid;
   /* The index stays at the left edge while the reading column centers on wide screens. */
-  grid-template-columns: var(--rail) max(0px, (100% - 1528px) / 2) minmax(0, 928px) var(--rail);
+  grid-template-columns:
+    var(--sidebar)
+    clamp(
+      0px,
+      (100% - 928px) / 2 - var(--sidebar),
+      max(0px, 100% - var(--sidebar) - var(--toc) - 928px)
+    )
+    minmax(0, 928px)
+    var(--toc);
   align-items: start;
   overflow-wrap: anywhere;
 }
@@ -201,6 +225,7 @@ html:has(.docs) {
   top: var(--docs-top);
   max-height: calc(100dvh - var(--docs-top));
   overflow: auto;
+  overscroll-behavior: contain;
   scrollbar-width: thin;
 }
 .docs summary::-webkit-details-marker {
@@ -210,24 +235,51 @@ html:has(.docs) {
   grid-column: 1;
   height: calc(100dvh - var(--docs-top));
   border-right: 1px solid var(--line);
-  padding: 20px 16px 24px;
+  padding: 16px 12px 24px;
   color: var(--body);
 }
 .docs-sidebar > summary {
   display: none;
 }
-.docs-sidebar nav div {
-  margin-top: 18px;
+.docs-group {
+  margin-top: 16px;
 }
-.docs-sidebar strong {
-  display: block;
+.docs-group > summary {
+  justify-content: space-between;
   padding: 4px 8px;
+  border-radius: 6px;
   line-height: 1.4;
   text-transform: uppercase;
   color: var(--muted);
   font-size: 12px;
   font-weight: 650;
   letter-spacing: 0.08em;
+}
+.docs-group > summary:hover {
+  color: var(--ink);
+  background: var(--surface);
+}
+.docs-group > summary svg {
+  transition: transform 0.15s ease;
+}
+.docs-group:not([open]) > summary svg {
+  transform: rotate(-90deg);
+}
+@media (prefers-reduced-motion: reduce) {
+  .docs-group > summary svg {
+    transition: none;
+  }
+}
+@media (width >= 800px) {
+  :root[data-docs-sidebar="collapsed"] .docs {
+    --sidebar: 0px;
+  }
+  :root[data-docs-sidebar="collapsed"] .docs-sidebar {
+    display: none;
+  }
+  :root[data-docs-sidebar="collapsed"] .docs .docs-sidebar-toggle {
+    color: var(--ink);
+  }
 }
 .docs-sidebar a {
   display: block;
@@ -456,11 +508,16 @@ html:has(.docs-dialog[open]) {
   }
   .docs-grid {
     position: relative;
-    grid-template-columns: var(--rail) minmax(0, 1fr);
+    grid-template-columns: var(--sidebar) minmax(0, 1fr);
   }
   .docs main {
     grid-column: 2;
     padding-top: 0;
+  }
+  :root[data-docs-sidebar="collapsed"] .docs main {
+    width: 100%;
+    max-width: 928px;
+    margin-inline: auto;
   }
   .docs-meta {
     min-height: 40px;
@@ -511,7 +568,7 @@ html:has(.docs-dialog[open]) {
 }
 @media (800px <= width <= 1088px) {
   .docs {
-    --rail: 248px;
+    --sidebar: 216px;
   }
 }
 @media (width < 800px) {
@@ -520,6 +577,9 @@ html:has(.docs-dialog[open]) {
   }
   .docs {
     --gutter: 16px;
+  }
+  .docs .docs-sidebar-toggle {
+    display: none;
   }
   .docs-toolbar {
     padding-inline: 12px;

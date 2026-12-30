@@ -15,6 +15,7 @@ export const docsCopy = {
     failed: "Couldn't copy",
     light: "Switch to light mode",
     dark: "Switch to dark mode",
+    sidebar: "Sidebar",
     concepts: "Core concepts",
     implementation: "Implementation",
   },
@@ -31,13 +32,19 @@ export const docsCopy = {
     failed: "复制失败",
     light: "切换到浅色模式",
     dark: "切换到深色模式",
+    sidebar: "侧边栏",
     concepts: "核心概念",
     implementation: "技术实现",
   },
 };
 
 // Matching docs/{en,zh}/slug.md filenames link translations. `section` groups the sidebar.
-type Article = MarkdownInstance<{ title?: string; section?: string; description?: string }>;
+type Article = MarkdownInstance<{
+  title?: string;
+  section?: string;
+  description?: string;
+  order?: number;
+}>;
 const files = import.meta.glob<Article>("./docs/{en,zh}/*.md", { eager: true });
 
 export function docsRoot(locale: Locale) {
@@ -52,9 +59,15 @@ function collectDocs(locale: Locale) {
     .filter(([path]) => path.startsWith(prefix))
     .map(([path, article]) => {
       const slug = path.slice(prefix.length, -3);
-      const { title = slug, section = t.concepts } = article.frontmatter;
-      return { slug, title, section, article };
-    });
+      const {
+        title = slug,
+        section = t.concepts,
+        order = Number.POSITIVE_INFINITY,
+      } = article.frontmatter;
+      return { slug, title, section, order, article };
+    })
+    .sort((a, b) => a.order - b.order || a.slug.localeCompare(b.slug))
+    .map(({ order: _order, ...page }) => page);
 
   // Navigation only. The first real article replaces the empty layout for its locale.
   const outline = [
