@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 import { join } from "node:path";
 import { Effect, Layer, ManagedRuntime } from "effect";
 import type { Models } from "@earendil-works/pi-ai";
-import { createBuiltinModels } from "@eta/core/service/models/index";
+import { createBuiltinModels, registerBundledOAuthFlows } from "@eta/core/service/models/index";
 import { botScheduleAdapter } from "./schedules.ts";
 import { createCore, CoreError } from "@eta/core";
 import type { CoreEnvironment } from "@eta/core";
@@ -13,7 +13,6 @@ import { processImage } from "@eta/core/node/images";
 import type { BotConfig } from "./config.ts";
 import { CredentialService } from "@eta/core/service/credentials/index";
 import { AppPathsService } from "@eta/core/platform/app-paths";
-import { registerBunOAuthFlows } from "@earendil-works/pi-ai/bun-oauth";
 import { BotStore, lockDataRoot } from "./store.ts";
 import { BotProjects } from "./projects.ts";
 import { BotController } from "./controller.ts";
@@ -35,7 +34,7 @@ export async function createBotApplication(
   const worker = fileURLToPath(new URL("./sandbox-worker.mjs", import.meta.url));
   await mkdir(config.dataRoot, { recursive: true });
   const unlock = lockDataRoot(join(config.dataRoot, "writer-lock.sqlite"));
-  registerBunOAuthFlows();
+  registerBundledOAuthFlows();
   const credentialsRuntime = ManagedRuntime.make(
     CredentialService.layer.pipe(Layer.provide(AppPathsService.layer(config.dataRoot))),
   );

@@ -36,7 +36,7 @@ import {
   type ImageProcessor,
 } from "@eta/core/images/types";
 import { randomUUID } from "node:crypto";
-import { registerBunOAuthFlows as registerBundledOAuthFlows } from "@earendil-works/pi-ai/bun-oauth";
+import { registerBundledOAuthFlows } from "@eta/core/service/models/index";
 import { createModels } from "@earendil-works/pi-ai";
 import { createSubscriptionQuotaService } from "@eta/core/service/subscription-quota/index";
 import { Schema } from "effect";

@@ -200,3 +200,23 @@ test("builtin catalog exposes latest pi-ai 1.11.0 models across OpenAI, Codex, A
     true,
   );
 });
+
+test("builtin catalog OAuth providers start using bundled loaders on the same pi-ai instance", async () => {
+  const models = createBuiltinModels();
+  const controller = new AbortController();
+  const authUrls: string[] = [];
+  const login = models.login("anthropic", "oauth", {
+    signal: controller.signal,
+    notify: (event) => {
+      if (event.type === "auth_url") authUrls.push(event.url);
+    },
+    prompt: async (prompt) => {
+      if (prompt.type === "select") return "copy_code";
+      controller.abort();
+      throw new Error("cancelled");
+    },
+  });
+  await expect(login).rejects.toThrow();
+  expect(authUrls).toHaveLength(1);
+  expect(authUrls[0]).toMatch(/^https:\/\/claude\.ai\/oauth\/authorize\?/);
+});
