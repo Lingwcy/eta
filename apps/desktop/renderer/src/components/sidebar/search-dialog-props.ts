@@ -15,4 +15,5 @@ export interface SearchDialogProps {
   onSchedules?: () => void;
   onSkills: () => void;
   onToggleTerminal?: () => void;
+  onFindInChat?: () => void;
 }

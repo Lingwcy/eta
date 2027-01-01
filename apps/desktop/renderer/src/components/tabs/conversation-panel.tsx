@@ -43,6 +43,7 @@ export function ConversationPanel({
   diffAvailable,
   onOpenDiff,
   onToggleTerminal,
+  findRequestId,
   readActiveTerminalOutput,
   onOpenFile,
 }: {
@@ -59,6 +60,7 @@ export function ConversationPanel({
   diffAvailable?: boolean;
   onOpenDiff?: () => void;
   onToggleTerminal?: () => void;
+  findRequestId?: number;
   readActiveTerminalOutput?: () => string;
   onOpenFile?: (request: { path: string; line?: number; endLine?: number }) => void;
 }) {
@@ -171,6 +173,7 @@ export function ConversationPanel({
                   draft={childDrafts[key] ?? ""}
                   onDraft={(draft) => setChildDrafts((current) => ({ ...current, [key]: draft }))}
                   active={active && visible}
+                  findRequestId={active && visible ? findRequestId : 0}
                   blocked={Boolean(
                     view.transcript.snapshot?.recoveryRequired ||
                     view.transcript.snapshot?.blockedReason,
@@ -189,6 +192,7 @@ export function ConversationPanel({
             origins={origins}
             fork={forkAction}
             active={active && !child}
+            findRequestId={active && !child ? findRequestId : 0}
           >
             {view.welcome && <ChatWelcome {...view.welcome} />}
             {view.loading && <ThreadLoading {...view.loading} />}

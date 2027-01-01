@@ -3,7 +3,7 @@ import { useTranslation } from "react-i18next";
 import { t } from "@/i18n";
 import { ThreadContextMenu } from "../threads/thread-actions";
 import { useMemo, useState } from "react";
-import { Clock, FolderClosed, SquarePen, BookOpen, SquareTerminal } from "lucide-react";
+import { Clock, FolderClosed, Search, SquarePen, BookOpen, SquareTerminal } from "lucide-react";
 import { DialogContent, DialogTitle } from "@/components/ui/dialog";
 import {
   Command,
@@ -41,6 +41,19 @@ export function ThreadSearchContent(props: SearchDialogProps & { onClose: () => 
   }));
   const actionSearch = query.trim().toLocaleLowerCase();
   const actions = [
+    ...(props.onFindInChat
+      ? [
+          {
+            id: "find-in-chat",
+            label: t("navigation:threadSearchContent.findInChat"),
+            kind: "action",
+            icon: Search,
+            shortcut: navigator.userAgent.includes("Mac") ? "⌘F" : "Ctrl+F",
+            disabled: false,
+            run: props.onFindInChat,
+          },
+        ]
+      : []),
     ...(props.onToggleTerminal
       ? [
           {
