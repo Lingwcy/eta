@@ -1,4 +1,4 @@
-import { createRegistry, Harness, MemoryStorage } from "@eta/agent";
+import { createRegistry, defineTask, Harness, MemoryStorage } from "@eta/agent";
 import { NodeExecutionEnv } from "@eta/agent/env/node";
 import { BACKGROUND_CONTEXT as context } from "@earendil-works/chord/context";
 import {
@@ -217,5 +217,101 @@ test("a stalled final settings check cannot approve after the review deadline", 
     });
   } finally {
     await f.harness.close(context);
+  }
+});
+
+test("sandbox approvals block all DEFAULT_PROTECTED_HOME_PATHS and tilde bash roots, and require user for case-variant .git writes", async () => {
+  const faux = fauxProvider({ tokensPerSecond: 100000 });
+  const models = createModels();
+  models.setProvider(faux.provider);
+  let harness!: Harness;
+  const approvals = createSandboxApprovals(
+    () => harness,
+    process.cwd(),
+    async () => {},
+    [],
+    {
+      reviewer: async () => ({ mode: "auto" }),
+      available: async () => true,
+      record: async () => {},
+    },
+  );
+  const dummyOwner = defineTask<Record<string, never>, { phase: "hold" }, void>({
+    name: "test.owner",
+    version: 1,
+    initial: () => ({ phase: "hold" }),
+    phases: {
+      hold: async () => new Promise(() => {}),
+    },
+    abort: (_task, runtime, abortContext) =>
+      runtime.commit(() => ({ status: "terminal", outcome: { status: "aborted" } }), abortContext),
+  });
+  const registry = createRegistry();
+  registry.install(approvals.extension);
+  registry.install({ name: "owner-test", tasks: [dummyOwner] });
+  harness = await Harness.open(new MemoryStorage(), { models, registry }, context);
+  const root = await harness.root(context, {
+    agent: { model: { provider: "faux", modelId: "faux-1" } },
+  });
+  const ownerTaskId = await root.commit(
+    (tx) => tx.createTask(dummyOwner, {}, { ownership: { kind: "conversation" } }),
+    context,
+  );
+  const authorize = (
+    approvals.extension.hooks[0]!.handlers as {
+      authorizeTool: (
+        call: ReturnType<typeof fauxToolCall>,
+        api: unknown,
+        ctx: typeof context,
+      ) => Promise<unknown>;
+    }
+  ).authorizeTool;
+  const api = {
+    conversationId: root.id,
+    taskId: ownerTaskId,
+    snapshot: (doc: never, ...rest: unknown[]) =>
+      rest.length === 2
+        ? harness.snapshot(doc, rest[0] as never, rest[1] as never)
+        : harness.snapshot(doc, rest[0] as never),
+  };
+
+  try {
+    for (const target of [
+      "~/.kube/config",
+      "~/.docker/config.json",
+      "~/.npmrc",
+      "~/.netrc",
+      "~/.config/gh/hosts.yml",
+      "~/.claude/settings.json",
+    ]) {
+      await expect(authorize(fauxToolCall("read", { path: target }), api, context)).rejects.toThrow(
+        "沙盒禁止访问 Eta 应用数据或凭证目录",
+      );
+    }
+
+    await expect(
+      authorize(
+        fauxToolCall("bash", {
+          command: "cat ~/.kube/config",
+          sandbox: { readableRoots: ["~/.kube"], reason: "inspect kube" },
+        }),
+        api,
+        context,
+      ),
+    ).rejects.toThrow("沙盒禁止访问 Eta 应用数据或凭证目录");
+
+    // Case-variant `.GIT` write scope must require user approval (never auto-reviewed).
+    await authorize(
+      fauxToolCall("bash", {
+        command: "touch config",
+        sandbox: { writableRoots: ["/tmp/some-repo/.GIT/hooks"], reason: "write hook" },
+      }),
+      api,
+      context,
+    );
+    const created = (await harness.snapshot(ApprovalsDoc, context))!.requests.at(-1);
+    expect(created?.review).toEqual({ status: "skipped", skippedReason: "requires-user" });
+  } finally {
+    await harness.close(context);
   }
 });

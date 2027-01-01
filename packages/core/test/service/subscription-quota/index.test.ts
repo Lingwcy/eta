@@ -488,4 +488,129 @@ describe("subscription quota", () => {
       windows: [],
     });
   });
+
+  test.each(["", "   "])(
+    "empty or whitespace Retry-After (%j) falls back to TTL instead of zero cooldown",
+    async (header) => {
+      const f = fixture();
+      await f.credentials.modify("openai-codex", async () => oauth);
+      f.fetcher.mockResolvedValueOnce(
+        response({}, { status: 429, headers: { "retry-after": header } }),
+      );
+      try {
+        const limited = await f.service.query("openai-codex", "a");
+        expect(limited).toMatchObject({
+          status: "error",
+          error: "rate-limit",
+          retryAt: 1_060_000,
+        });
+      } finally {
+        f.service.close();
+      }
+    },
+  );
+
+  test.each([
+    ["huge finite seconds", String(365 * 24 * 60 * 60)],
+    ["far-future HTTP-date", "Thu, 01 Jan 2099 00:00:00 GMT"],
+  ])("excessive finite Retry-After (%s) clamps to 24 hours", async (_name, header) => {
+    const f = fixture();
+    await f.credentials.modify("openai-codex", async () => oauth);
+    f.fetcher
+      .mockResolvedValueOnce(response({}, { status: 429, headers: { "retry-after": header } }))
+      .mockResolvedValueOnce(response(codex));
+    try {
+      const limited = await f.service.query("openai-codex", "a");
+      expect(limited).toMatchObject({
+        status: "error",
+        error: "rate-limit",
+        retryAt: 1_000_000 + 24 * 60 * 60 * 1000,
+      });
+      f.advance(24 * 60 * 60 * 1000);
+      expect(await f.service.query("openai-codex", "a", true)).toMatchObject({ status: "ready" });
+      expect(f.fetcher).toHaveBeenCalledTimes(2);
+    } finally {
+      f.service.close();
+    }
+  });
+
+  test("aborting a freshly woken concurrency waiter hands the freed slot to the next queued waiter", async () => {
+    const credentials = new InMemoryCredentialStore();
+    const models = createModels({ credentials });
+    const activeProviders = new Set(["p1", "p2", "p3", "p4", "p5"]);
+    const started = new Map<string, PromiseWithResolvers<void>>();
+    const gates = new Map<string, PromiseWithResolvers<void>>();
+    for (const id of activeProviders) {
+      started.set(id, Promise.withResolvers<void>());
+      gates.set(id, Promise.withResolvers<void>());
+    }
+    let p1Done = false;
+    let p4Invalidated = false;
+    let p4EnteredQuery = false;
+    const service = createSubscriptionQuotaService({
+      models,
+      credentials,
+      connections: async () => [],
+      isCurrent: () => false,
+      externalQuotas: {
+        list: () => [...activeProviders].map((providerId) => ({ providerId, connectionId: "c1" })),
+        isCurrent: (providerId, connectionId) => {
+          // Immediately after p1's release() wakes p4, p1 runs its post-query eligibility check
+          // in the same microtask before p4 resumes — abort p4 right in that window.
+          if (providerId === "p1" && p1Done && !p4Invalidated) {
+            p4Invalidated = true;
+            activeProviders.delete("p4");
+            service.invalidate();
+          }
+          return connectionId === "c1" && activeProviders.has(providerId);
+        },
+        query: async (providerId, signal) => {
+          if (providerId === "p4") p4EnteredQuery = true;
+          started.get(providerId)!.resolve();
+          await new Promise<void>((resolve, reject) => {
+            signal.addEventListener("abort", () => reject(new Error("aborted")), { once: true });
+            void gates.get(providerId)!.promise.then(resolve);
+          });
+          if (providerId === "p1") p1Done = true;
+          return [{ id: "primary", name: "Primary", usedPercent: 10 }];
+        },
+      },
+    });
+    try {
+      // Fill all 3 concurrency slots.
+      const q1 = service.query("p1", "c1");
+      const q2 = service.query("p2", "c1");
+      const q3 = service.query("p3", "c1");
+      await Promise.all([
+        started.get("p1")!.promise,
+        started.get("p2")!.promise,
+        started.get("p3")!.promise,
+      ]);
+
+      // Queue two more waiters: p4 first, then p5.
+      const q4 = service.query("p4", "c1");
+      const q5 = service.query("p5", "c1");
+      await Promise.resolve();
+      await Promise.resolve();
+
+      // Release p1: release() wakes p4, then p1's post-query check aborts p4 before p4 resumes.
+      gates.get("p1")!.resolve();
+      await q1;
+      expect(p4Invalidated).toBe(true);
+      expect(p4EnteredQuery).toBe(false);
+
+      // p5 must be woken by p4's abort handoff even while p2 and p3 remain occupied.
+      await started.get("p5")!.promise;
+      expect(await q4).toBeNull();
+
+      gates.get("p2")!.resolve();
+      gates.get("p3")!.resolve();
+      gates.get("p5")!.resolve();
+      expect(await q5).toMatchObject({ status: "ready", providerId: "p5" });
+      await Promise.all([q2, q3]);
+    } finally {
+      for (const gate of gates.values()) gate.resolve();
+      service.close();
+    }
+  });
 });

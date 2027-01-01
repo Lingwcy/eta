@@ -11,6 +11,7 @@ import {
   renderCustomPluginScript,
 } from "../src/plugins.ts";
 import { ComputeManager } from "../src/service.ts";
+import { TunnelManager } from "../src/tunnels.ts";
 import {
   DEFAULT_COST_GUARD_POLICY,
   type ComputeAccount,
@@ -411,5 +412,77 @@ describe("targeted GPU retry, tunnels, plugins, and switch preview", () => {
       name: "Valid Custom",
       defaultRemotePort: 8080,
     });
+  });
+
+  it("hardens Colab ProxyCommand escaping, session names, and TunnelManager sync errors/teardown/retention", () => {
+    const adapter = new ColabAdapter({ binaryPath: "/opt/100%/colab" });
+    const account: ComputeAccount = {
+      id: "acc-1",
+      provider: "colab",
+      label: "Pro",
+      authStrategy: "oauth2",
+      configPath: "/tmp/cfg%h/sessions.json",
+      connected: true,
+      costGuard: DEFAULT_COST_GUARD_POLICY,
+    };
+
+    // Leading-dash and dot session names are rejected to prevent CLI flag smuggling.
+    expect(() => adapter.buildSshProxyCommand(account, "-oProxyCommand=id")).toThrow(
+      /Invalid session name/i,
+    );
+    expect(() => adapter.buildSshProxyCommand(account, "..")).toThrow(/Invalid session name/i);
+
+    // Percent signs are escaped as %% for OpenSSH ProxyCommand, and newlines/NULs are rejected.
+    const proxyCmd = adapter.buildSshProxyCommand(account, "gpu_1");
+    expect(proxyCmd).toContain("'/opt/100%%/colab'");
+    expect(proxyCmd).toContain("'/tmp/cfg%%h/sessions.json'");
+    expect(() =>
+      adapter.buildSshProxyCommand({ ...account, configPath: "/tmp/bad\nline" }, "gpu_1"),
+    ).toThrow(/NUL or newline/i);
+
+    // TunnelManager observes synchronous error events during listener registration, terminates --,
+    // bounds terminated history, and isolates kill() throws during dispose().
+    let lastArgs: readonly string[] = [];
+    const manager = new TunnelManager({
+      onChange: () => {},
+      spawner: (_cmd, args) => {
+        lastArgs = args;
+        return {
+          kill: () => {
+            throw new Error("already dead");
+          },
+          onStdout: () => {},
+          onStderr: () => {},
+          onExit: () => {},
+          onError: (listener) => listener(new Error("spawn ENOENT")),
+        };
+      },
+    });
+    const failed = manager.start({
+      account,
+      adapter,
+      sessionName: "gpu_1",
+      localPort: 18081,
+      remotePort: 8080,
+    });
+    expect(lastArgs.slice(-2)).toEqual(["--", "root@colab"]);
+    expect(failed.status).toBe("error");
+    expect(failed.lastError).toBe("spawn ENOENT");
+
+    // Bound retained terminated tunnels to 50.
+    for (let i = 0; i < 60; i++) {
+      manager.start({
+        account,
+        adapter,
+        sessionName: "gpu_1",
+        localPort: 18100 + i,
+        remotePort: 8080,
+      });
+    }
+    expect(manager.list().length).toBeLessThanOrEqual(50);
+
+    // dispose() completes cleanly even if kill() throws on every process.
+    expect(() => manager.dispose()).not.toThrow();
+    expect(manager.list()).toEqual([]);
   });
 });

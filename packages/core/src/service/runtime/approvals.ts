@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { access } from "node:fs/promises";
-import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { homedir } from "node:os";
 import { fileURLToPath } from "node:url";
 import type { Context } from "@earendil-works/chord/context";
@@ -12,7 +12,7 @@ import type { ToolCall } from "@earendil-works/pi-ai";
 import { Schema } from "effect";
 import type { SandboxApproval } from "../../shared/sandbox.ts";
 import { SandboxDoc } from "./sandbox.ts";
-import { canonicalRoot } from "../../platform/sandbox/backend.ts";
+import { canonicalRoot, DEFAULT_PROTECTED_HOME_PATHS } from "../../platform/sandbox/backend.ts";
 import { CoreError } from "../errors.ts";
 import { ApprovalsDoc } from "./approval-doc.ts";
 import { activeRootRun, runGrant } from "./approval-doc.ts";
@@ -42,14 +42,27 @@ const Access = Schema.Struct({
   writableRoots: Schema.optionalKey(Schema.Array(Schema.String)),
   reason: Schema.NonEmptyString,
 });
+const CASE_INSENSITIVE_FS = process.platform === "darwin" || process.platform === "win32";
+
 const contains = (root: string, path: string) => {
-  const suffix = relative(root, path);
+  const left = CASE_INSENSITIVE_FS ? root.toLowerCase() : root;
+  const right = CASE_INSENSITIVE_FS ? path.toLowerCase() : path;
+  const suffix = relative(left, right);
   return (
     suffix !== ".." &&
     !suffix.startsWith(`..${process.platform === "win32" ? "\\" : "/"}`) &&
     !isAbsolute(suffix)
   );
 };
+
+const expandUserPath = (raw: string, workspaceRoot: string) =>
+  raw.startsWith("file:")
+    ? fileURLToPath(raw)
+    : raw === "~"
+      ? homedir()
+      : raw.startsWith("~/") || (process.platform === "win32" && raw.startsWith("~\\"))
+        ? resolve(homedir(), raw.slice(2))
+        : resolve(workspaceRoot, raw);
 
 export function createSandboxApprovals(
   harness: () => Harness,
@@ -127,10 +140,9 @@ export function createSandboxApprovals(
     let reason = "";
     let git: GitMetadataScope | undefined;
     const protectedRoots = await Promise.all(
-      [
-        ...deniedRoots,
-        ...[".ssh", ".aws", ".azure", ".gnupg", ".codex"].map((path) => resolve(homedir(), path)),
-      ].map(canonicalRoot),
+      [...deniedRoots, ...DEFAULT_PROTECTED_HOME_PATHS.map((path) => resolve(homedir(), path))].map(
+        canonicalRoot,
+      ),
     );
     const assertUnprotected = (path: string) => {
       if (protectedRoots.some((root) => contains(root, path)))
@@ -138,16 +150,7 @@ export function createSandboxApprovals(
     };
     if (["read", "write", "edit"].includes(call.name)) {
       if (typeof call.arguments.path !== "string") throw new Error("无效文件路径");
-      const raw = call.arguments.path;
-      const path = await canonicalRoot(
-        raw.startsWith("file:")
-          ? fileURLToPath(raw)
-          : raw === "~"
-            ? homedir()
-            : raw.startsWith("~/")
-              ? resolve(homedir(), raw.slice(2))
-              : resolve(workspaceRoot, raw),
-      );
+      const path = await canonicalRoot(expandUserPath(call.arguments.path, workspaceRoot));
       assertUnprotected(path);
       if (!contains(await canonicalRoot(workspaceRoot), path)) {
         reason = `需要访问工作区外的文件：${path}`;
@@ -184,14 +187,14 @@ export function createSandboxApprovals(
         readableRoots.push(
           ...(await Promise.all(
             (requested.readableRoots ?? []).map((path) =>
-              canonicalRoot(resolve(workspaceRoot, path)),
+              canonicalRoot(expandUserPath(path, workspaceRoot)),
             ),
           )),
         );
         writableRoots.push(
           ...(await Promise.all(
             (requested.writableRoots ?? []).map((path) =>
-              canonicalRoot(resolve(workspaceRoot, path)),
+              canonicalRoot(expandUserPath(path, workspaceRoot)),
             ),
           )),
         );
@@ -247,11 +250,11 @@ export function createSandboxApprovals(
   /** Scopes that automatic review may never grant: Git metadata outside the workspace, or the whole home. */
   const requiresUser = async (scope: { readableRoots: string[]; writableRoots: string[] }) => {
     const home = await canonicalRoot(homedir());
-    const covers = (root: string) => root === sep || contains(root, home);
+    const covers = (root: string) => dirname(root) === root || contains(root, home);
     if ([...scope.readableRoots, ...scope.writableRoots].some(covers)) return true;
     const workspace = await canonicalRoot(workspaceRoot);
     for (const root of scope.writableRoots) {
-      if (root.split(sep).includes(".git")) return true;
+      if (root.split(/[\\/]/).some((part) => part.toLowerCase() === ".git")) return true;
       // Workspace-write already exposes the workspace's own checkout; another repository's metadata is new reach.
       if (
         !contains(workspace, root) &&

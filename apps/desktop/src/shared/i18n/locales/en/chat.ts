@@ -11,6 +11,9 @@ export default {
   "find.previous": "Previous match",
   "find.next": "Next match",
   "find.close": "Close find",
+  "scrollToBottom.label": "Scroll to bottom",
+  "scrollToBottom.newOutput": "New output",
+  "scrollToBottom.jumpToNewOutput": "Scroll to bottom — new output",
 
   "useDesktopController.temporaryWorkspaceUnsupported":
     "Update this Bot to start a chat without a project, or choose a project.",

@@ -668,3 +668,95 @@ test("in-thread Find opens with Cmd/Ctrl+F, jumps to unmounted virtualized rows,
   });
   expect(findBar()).toBeNull();
 });
+
+test("scroll-to-bottom button appears when scrolled up, signals new output without false positives, and resumes end-follow", async () => {
+  const { container, render } = await setup();
+  const initial = snapshot();
+  await render(initial);
+
+  const viewport = container.querySelector<HTMLElement>('[data-id$="-viewport"]')!;
+  const scrollButton = () => container.querySelector<HTMLButtonElement>("[data-scroll-to-bottom]");
+
+  // Hidden on initial settled render at the bottom.
+  expect(scrollButton()).toBeNull();
+
+  // Scrolling up reveals the button without the new-output label.
+  await act(async () => {
+    viewport.scrollTop = 100;
+    viewport.dispatchEvent(new Event("scroll"));
+  });
+  expect(scrollButton()).not.toBeNull();
+  expect(scrollButton()!.getAttribute("data-new-output")).toBeNull();
+
+  // Expanding historical thinking/tool rows while scrolled up does NOT falsely signal new output.
+  await navigate(container, 1);
+  const firstResponse = container.querySelector<HTMLElement>('[data-index="1"]')!;
+  const toggle = firstResponse.querySelector<HTMLButtonElement>("button[aria-expanded]");
+  expect(toggle).not.toBeNull();
+  await act(async () => toggle!.click());
+  expect(scrollButton()).not.toBeNull();
+  expect(scrollButton()!.getAttribute("data-new-output")).toBeNull();
+
+  // Background streaming while scrolled up updates to the "New output" cue and survives tab hide/restore.
+  await render(initial, false);
+  expect(scrollButton()).toBeNull();
+
+  const streamed = fauxAssistantMessage("Fresh streamed output", { timestamp: 20000 });
+  const runningSnapshot: AgentSnapshot = {
+    ...initial,
+    operation: {
+      id: "run-2",
+      kind: "run",
+      startedAt: 20000,
+      status: "running",
+      fromTipId: null,
+      runningTools: [],
+      streamingMessage: streamed,
+    },
+  };
+  await render(runningSnapshot, false);
+  expect(scrollButton()).toBeNull();
+
+  await render(runningSnapshot, true);
+  expect(scrollButton()).not.toBeNull();
+  expect(scrollButton()!.getAttribute("data-new-output")).toBe("true");
+  expect(scrollButton()!.textContent).toBe("New output");
+
+  // Clicking the button jumps to the bottom, hides the button, and resumes end-follow for new tokens.
+  await act(async () => {
+    scrollButton()!.click();
+    await Promise.resolve();
+  });
+  expect(scrollButton()).toBeNull();
+  expect(viewport.scrollHeight - viewport.clientHeight - viewport.scrollTop).toBeLessThanOrEqual(1);
+  expect(container.textContent).toContain("Fresh streamed output");
+
+  await render({
+    ...runningSnapshot,
+    operation: {
+      ...runningSnapshot.operation!,
+      streamingMessage: {
+        ...streamed,
+        content: [{ type: "text", text: "Fresh streamed output continued" }],
+      },
+    },
+  });
+  expect(scrollButton()).toBeNull();
+  expect(container.textContent).toContain("Fresh streamed output continued");
+  expect(viewport.scrollHeight - viewport.clientHeight - viewport.scrollTop).toBeLessThanOrEqual(1);
+
+  // Focusing the button and scrolling back to bottom manually hands focus to the scroll viewport.
+  await act(async () => {
+    viewport.scrollTop = 100;
+    viewport.dispatchEvent(new Event("scroll"));
+  });
+  const refocused = scrollButton()!;
+  await act(async () => refocused.focus());
+  expect(document.activeElement).toBe(refocused);
+  await act(async () => {
+    viewport.scrollTop = viewport.scrollHeight - viewport.clientHeight;
+    viewport.dispatchEvent(new Event("scroll"));
+  });
+  expect(scrollButton()).toBeNull();
+  expect(document.activeElement).toBe(viewport);
+});
