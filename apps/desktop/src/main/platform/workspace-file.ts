@@ -115,11 +115,16 @@ export async function readWorkspaceFilePreview(
       };
     }
 
-    const targetBytes = Math.min(Math.max(fdInfo.size, 0), WORKSPACE_FILE_PREVIEW_MAX_BYTES + 1);
-    const buffer = Buffer.allocUnsafe(targetBytes);
+    const maxReadBytes = WORKSPACE_FILE_PREVIEW_MAX_BYTES + 1;
+    let buffer = Buffer.allocUnsafe(Math.min(Math.max(fdInfo.size, 4096), maxReadBytes));
     let bytesRead = 0;
-    while (bytesRead < targetBytes) {
-      const read = await handle.read(buffer, bytesRead, targetBytes - bytesRead, bytesRead);
+    while (bytesRead < maxReadBytes) {
+      if (bytesRead === buffer.length) {
+        const nextBuffer = Buffer.allocUnsafe(Math.min(maxReadBytes, buffer.length * 2));
+        buffer.copy(nextBuffer, 0, 0, bytesRead);
+        buffer = nextBuffer;
+      }
+      const read = await handle.read(buffer, bytesRead, buffer.length - bytesRead, bytesRead);
       if (read.bytesRead === 0) break;
       bytesRead += read.bytesRead;
     }
@@ -139,7 +144,7 @@ export async function readWorkspaceFilePreview(
       fdInfo.size > WORKSPACE_FILE_PREVIEW_MAX_BYTES;
     const sliceLength = Math.min(bytesRead, WORKSPACE_FILE_PREVIEW_MAX_BYTES);
     let content = new TextDecoder("utf-8", { fatal: false })
-      .decode(buffer.subarray(0, sliceLength))
+      .decode(buffer.subarray(0, sliceLength), { stream: truncatedByBytes })
       .replace(/\r\n?/g, "\n");
     if (truncatedByBytes) {
       const lastNewline = content.lastIndexOf("\n");
@@ -167,7 +172,7 @@ export async function readWorkspaceFilePreview(
       content,
       truncated,
       totalLines,
-      size: fdInfo.size,
+      size: Math.max(fdInfo.size, bytesRead),
     };
   } catch {
     return {
