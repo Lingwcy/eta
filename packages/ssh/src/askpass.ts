@@ -344,8 +344,14 @@ export class SshConnectManager {
     };
 
     const triggerTimeout = (message: string) => {
-      if (managed.abortController.signal.aborted) return;
+      if (
+        timedOut ||
+        managed.abortController.signal.aborted ||
+        managed.state.status === "cancelled"
+      )
+        return;
       timedOut = true;
+      clearTimers();
       const pending = managed.pendingPrompt;
       managed.pendingPrompt = undefined;
       pending?.reject();
@@ -430,7 +436,13 @@ export class SshConnectManager {
           if (body.length < 16 * 1024) body += chunk;
         });
         req.on("end", () => {
-          if (managed.abortController.signal.aborted || managed.state.status === "cancelled") {
+          if (
+            timedOut ||
+            managed.abortController.signal.aborted ||
+            managed.state.status === "cancelled" ||
+            managed.state.status === "failed" ||
+            managed.state.status === "connected"
+          ) {
             res.statusCode = 410;
             res.end();
             return;
@@ -471,6 +483,10 @@ export class SshConnectManager {
           managed.pendingPrompt = {
             prompt,
             resolve: (value: string) => {
+              if (timedOut || managed.abortController.signal.aborted) {
+                finishResponse(410);
+                return;
+              }
               armPhaseTimer();
               finishResponse(200, JSON.stringify({ ok: true, value }));
             },
