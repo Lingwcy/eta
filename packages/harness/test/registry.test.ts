@@ -1,4 +1,4 @@
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createModels, type Context } from "@earendil-works/pi-ai";
@@ -54,6 +54,24 @@ describe("ExternalHarnessSessionStore", () => {
     expect(await store3.get("constructor\0sub-1", "antigravity")).toBeUndefined();
     expect(await store3.get("__proto__", "codex")).toBe("native-2");
     expect(await store3.get("keep-thread", "antigravity")).toBe("native-keep");
+  });
+
+  it("cleans up temp files on rename failure and retries persistence on subsequent identical set", async () => {
+    const dir = await makeTempDir();
+    const store = new ExternalHarnessSessionStore(dir);
+    // Block rename by placing a directory at the target file path.
+    await mkdir(store.filePath, { recursive: true });
+
+    await expect(store.set("thread-1", "codex", "sess-1")).rejects.toThrow();
+    const entriesAfterFail = await readdir(join(dir, "harnesses"));
+    expect(entriesAfterFail.filter((name) => name.endsWith(".tmp"))).toEqual([]);
+
+    // Once the obstacle is cleared, re-setting the same binding must persist to disk.
+    await rm(store.filePath, { recursive: true, force: true });
+    await store.set("thread-1", "codex", "sess-1");
+
+    const reopened = new ExternalHarnessSessionStore(dir);
+    expect(await reopened.get("thread-1", "codex")).toBe("sess-1");
   });
 });
 
