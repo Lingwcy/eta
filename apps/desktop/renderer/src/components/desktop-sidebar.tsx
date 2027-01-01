@@ -2,6 +2,7 @@ import { threadTitle } from "@/i18n/thread-title";
 import { useTranslation } from "react-i18next";
 import { t } from "@/i18n";
 import type { ThreadVisit } from "@/agent/thread-recents";
+import { sortThreadsWithPins } from "@/agent/thread-pins";
 import type { ThreadActivityDetail } from "@/agent/thread-activity";
 import { RecentThreads } from "./sidebar/recent-threads";
 import type { SchedulesController } from "@/agent/use-schedules";
@@ -35,6 +36,9 @@ interface Props {
   library: DesktopLibrary | null;
   runningThreadIds: ReadonlySet<string>;
   threadActivities?: ReadonlyMap<string, ThreadActivityDetail>;
+  pinnedThreadIds?: ReadonlySet<string>;
+  pinnedThreadOrder?: ReadonlyMap<string, number>;
+  onTogglePinChat?: () => void;
   visits?: readonly ThreadVisit[];
   previews?: ReadonlyMap<string, string>;
   workspaceId: string | null;
@@ -164,11 +168,12 @@ export function DesktopSidebar(props: Props) {
           (workspace.kind === "worktree" ? workspace.cwd.split("/").at(-1) : project?.name) ??
           fallbackProjectName;
         const bucket = threadsByWorkspace.get(workspace.id);
-        const threads = bucket
+        const sorted = bucket
           ? bucket.toSorted(
               (a, b) => b.sessionRef.metadata.modifiedAt - a.sessionRef.metadata.modifiedAt,
             )
           : [];
+        const threads = sortThreadsWithPins(sorted, props.pinnedThreadOrder);
         return {
           workspace,
           name,
@@ -209,12 +214,12 @@ export function DesktopSidebar(props: Props) {
       worktrees: worktreesByRoot.get(group) ?? [],
     }));
     return {
-      ungrouped: ungroupedThreads,
+      ungrouped: sortThreadsWithPins(ungroupedThreads, props.pinnedThreadOrder),
       groups: builtGroups,
       projectGroups: builtProjectGroups,
       cloudProjects: builtProjectGroups.some((group) => isCloudId(group.workspace.id)),
     };
-  }, [props.library, props.runningThreadIds, i18n.language]);
+  }, [props.library, props.runningThreadIds, props.pinnedThreadOrder, i18n.language]);
   const storage = useMemo(() => browserStorage("localStorage"), []);
   const activeProjectGroup = props.threadId
     ? projectGroups.find(
@@ -356,6 +361,8 @@ export function DesktopSidebar(props: Props) {
                     threadActivities={props.threadActivities}
                     scheduled={scheduledThreadIds}
                     worktrees={worktreeThreadIds}
+                    pinned={props.pinnedThreadIds}
+                    pinnedOrder={props.pinnedThreadOrder}
                     onSelect={props.onSelect}
                   />
                 ) : (
@@ -392,6 +399,7 @@ export function DesktopSidebar(props: Props) {
                               threadActivities={props.threadActivities}
                               scheduledThreadIds={scheduledThreadIds}
                               worktreeThreadIds={worktreeThreadIds}
+                              pinnedThreadIds={props.pinnedThreadIds}
                               archived={false}
                               sidebarCollapsed={props.collapsed}
                               editors={props.editors}
@@ -423,6 +431,7 @@ export function DesktopSidebar(props: Props) {
                                 activity={props.threadActivities?.get(thread.id)}
                                 scheduled={scheduledThreadIds.has(thread.id)}
                                 worktree={worktreeThreadIds.has(thread.id)}
+                                pinned={props.pinnedThreadIds?.has(thread.id) ?? false}
                               />
                             </Button>
                           </ThreadContextMenu>
@@ -452,6 +461,10 @@ export function DesktopSidebar(props: Props) {
         runningThreadIds={props.runningThreadIds}
         threadActivities={props.threadActivities}
         scheduledThreadIds={scheduledThreadIds}
+        pinnedThreadIds={props.pinnedThreadIds}
+        pinnedThreadOrder={props.pinnedThreadOrder}
+        activeThreadPinned={Boolean(props.threadId && props.pinnedThreadIds?.has(props.threadId))}
+        onTogglePinChat={props.onTogglePinChat}
         onSelect={props.onSelect}
         onNew={() => props.onNew()}
         onChoose={props.onChoose}

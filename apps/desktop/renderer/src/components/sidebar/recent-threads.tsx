@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import { t } from "@/i18n";
 import type { DesktopLibrary } from "../../../../src/bridge.ts";
 import type { ThreadVisit } from "@/agent/thread-recents";
+import { sortThreadsWithPins } from "@/agent/thread-pins";
 import type { ThreadActivityDetail } from "@/agent/thread-activity";
 import { threadProjectId } from "@eta/core/shared/thread-project";
 import { Button } from "@/components/ui/button";
@@ -32,6 +33,8 @@ export function RecentThreads({
   threadActivities,
   scheduled,
   worktrees,
+  pinned,
+  pinnedOrder,
   onSelect,
 }: {
   library: DesktopLibrary | null;
@@ -43,18 +46,82 @@ export function RecentThreads({
   threadActivities?: ReadonlyMap<string, ThreadActivityDetail>;
   scheduled: ReadonlySet<string>;
   worktrees: ReadonlySet<string>;
+  pinned?: ReadonlySet<string>;
+  pinnedOrder?: ReadonlyMap<string, number>;
   onSelect: (id: string) => void;
 }) {
   useTranslation();
   const threads = new Map(library?.threads.map((thread) => [thread.id, thread]));
   const projects = new Map(library?.projects.map((project) => [project.id, project.name]));
+  const visitsByThreadId = new Map(visits.map((visit) => [visit.threadId, visit]));
+  const pinnedRows =
+    pinned && pinned.size > 0
+      ? sortThreadsWithPins(
+          (library?.threads ?? []).filter(
+            (thread) => pinned.has(thread.id) && (thread.archivedAt !== undefined) === archived,
+          ),
+          pinnedOrder,
+        ).map((thread) => ({ thread, visit: visitsByThreadId.get(thread.id) }))
+      : [];
+  const pinnedRowIds = new Set(pinnedRows.map(({ thread }) => thread.id));
   const rows = visits.flatMap((visit) => {
+    if (pinnedRowIds.has(visit.threadId)) return [];
     const thread = threads.get(visit.threadId);
     return thread && (thread.archivedAt !== undefined) === archived ? [{ visit, thread }] : [];
   });
   const now = Date.now();
+  const renderRow = (thread: DesktopLibrary["threads"][number], visit?: ThreadVisit) => (
+    <ThreadContextMenu key={thread.id} id={thread.id}>
+      <Button
+        variant="ghost"
+        size="row-sm"
+        selected={selected === thread.id}
+        aria-current={selected === thread.id ? "page" : undefined}
+        title={thread.title}
+        onClick={() => onSelect(thread.id)}
+      >
+        <span className="flex min-w-0 flex-1 flex-col gap-1">
+          <span className="flex min-w-0 items-center gap-1.5">
+            <span
+              className={`min-w-0 flex-1 truncate ${selected === thread.id ? "font-medium" : ""}`}
+            >
+              {threadTitle(thread)}
+            </span>
+            <span className="max-w-20 truncate text-xs text-secondary">
+              {thread.ssh
+                ? `SSH · ${thread.ssh.label ?? thread.ssh.target}`
+                : (projects.get(threadProjectId(thread, library!) ?? "") ??
+                  t("navigation:recentThreads.ungrouped"))}
+            </span>
+            <ThreadItemStatus
+              running={running.has(thread.id)}
+              activity={threadActivities?.get(thread.id)}
+              scheduled={scheduled.has(thread.id)}
+              worktree={worktrees.has(thread.id)}
+              pinned={pinned?.has(thread.id) ?? false}
+            />
+          </span>
+          {(previews?.get(thread.id) || visit) && (
+            <span className="line-clamp-2 text-xs leading-4 text-secondary">
+              {previews?.get(thread.id) || scheduleTime(visit!.visitedAt)}
+            </span>
+          )}
+        </span>
+      </Button>
+    </ThreadContextMenu>
+  );
   return (
     <div>
+      {pinnedRows.length > 0 && (
+        <section>
+          <p className="px-2 pt-2 pb-1 text-xs text-secondary">
+            {t("navigation:recentThreads.pinned")}
+          </p>
+          <div className="flex flex-col gap-1">
+            {pinnedRows.map(({ thread, visit }) => renderRow(thread, visit))}
+          </div>
+        </section>
+      )}
       {[
         t("navigation:recentThreads.today"),
         t("navigation:recentThreads.yesterday"),
@@ -66,48 +133,12 @@ export function RecentThreads({
           <section key={index}>
             <p className="px-2 pt-2 pb-1 text-xs text-secondary">{day}</p>
             <div className="flex flex-col gap-1">
-              {group.map(({ visit, thread }) => (
-                <ThreadContextMenu key={thread.id} id={thread.id}>
-                  <Button
-                    variant="ghost"
-                    size="row-sm"
-                    selected={selected === thread.id}
-                    aria-current={selected === thread.id ? "page" : undefined}
-                    title={thread.title}
-                    onClick={() => onSelect(thread.id)}
-                  >
-                    <span className="flex min-w-0 flex-1 flex-col gap-1">
-                      <span className="flex min-w-0 items-center gap-1.5">
-                        <span
-                          className={`min-w-0 flex-1 truncate ${selected === thread.id ? "font-medium" : ""}`}
-                        >
-                          {threadTitle(thread)}
-                        </span>
-                        <span className="max-w-20 truncate text-xs text-secondary">
-                          {thread.ssh
-                            ? `SSH · ${thread.ssh.label ?? thread.ssh.target}`
-                            : (projects.get(threadProjectId(thread, library!) ?? "") ??
-                              t("navigation:recentThreads.ungrouped"))}
-                        </span>
-                        <ThreadItemStatus
-                          running={running.has(thread.id)}
-                          activity={threadActivities?.get(thread.id)}
-                          scheduled={scheduled.has(thread.id)}
-                          worktree={worktrees.has(thread.id)}
-                        />
-                      </span>
-                      <span className="line-clamp-2 text-xs leading-4 text-secondary">
-                        {previews?.get(thread.id) || scheduleTime(visit.visitedAt)}
-                      </span>
-                    </span>
-                  </Button>
-                </ThreadContextMenu>
-              ))}
+              {group.map(({ visit, thread }) => renderRow(thread, visit))}
             </div>
           </section>
         );
       })}
-      {!rows.length && (
+      {!pinnedRows.length && !rows.length && (
         <p className="px-2 py-3 text-xs text-secondary">
           {t("navigation:recentThreads.sentMessagesWillAppearHere")}
         </p>
