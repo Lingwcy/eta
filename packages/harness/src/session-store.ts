@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rename, unlink, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { EXTERNAL_HARNESS_IDS, type ExternalHarnessId } from "./types.ts";
 
@@ -26,6 +26,8 @@ export class ExternalHarnessSessionStore {
   private loadPromise: Promise<void> | undefined;
   private persistChain: Promise<void> = Promise.resolve();
   private bindings = emptyDict();
+  private mutationSeq = 0;
+  private persistedSeq = 0;
 
   constructor(dataRoot: string) {
     this.filePath = join(dataRoot, "harnesses", "sessions.json");
@@ -84,12 +86,14 @@ export class ExternalHarnessSessionStore {
     const key = bindingKey(threadId, harnessId);
     if (
       Object.prototype.hasOwnProperty.call(this.bindings, key) &&
-      this.bindings[key] === nativeSessionId
+      this.bindings[key] === nativeSessionId &&
+      this.persistedSeq === this.mutationSeq
     ) {
       await this.persistChain;
       return;
     }
     this.bindings[key] = nativeSessionId;
+    this.mutationSeq++;
     await this.persist();
   }
 
@@ -97,8 +101,16 @@ export class ExternalHarnessSessionStore {
   async delete(threadId: string, harnessId: ExternalHarnessId): Promise<void> {
     await this.ensureLoaded();
     const key = bindingKey(threadId, harnessId);
-    if (!Object.hasOwn(this.bindings, key)) return;
+    if (!Object.hasOwn(this.bindings, key)) {
+      if (this.persistedSeq < this.mutationSeq) {
+        await this.persist();
+      } else {
+        await this.persistChain;
+      }
+      return;
+    }
     delete this.bindings[key];
+    this.mutationSeq++;
     await this.persist();
   }
 
@@ -117,7 +129,12 @@ export class ExternalHarnessSessionStore {
       }
     }
     if (changed) {
+      this.mutationSeq++;
       await this.persist();
+    } else if (this.persistedSeq < this.mutationSeq) {
+      await this.persist();
+    } else {
+      await this.persistChain;
     }
   }
 
@@ -126,12 +143,22 @@ export class ExternalHarnessSessionStore {
     for (const key of Object.keys(this.bindings)) {
       copy[key] = this.bindings[key]!;
     }
+    const targetSeq = this.mutationSeq;
     const payload: PersistedHarnessSessions = { version: 1, bindings: copy };
     const next = this.persistChain.then(async () => {
       await mkdir(dirname(this.filePath), { recursive: true });
       const tempPath = `${this.filePath}.${process.pid}.${randomUUID()}.tmp`;
-      await writeFile(tempPath, `${JSON.stringify(payload, null, 2)}\n`, "utf8");
-      await rename(tempPath, this.filePath);
+      try {
+        await writeFile(tempPath, `${JSON.stringify(payload, null, 2)}\n`, {
+          encoding: "utf8",
+          mode: 0o600,
+        });
+        await rename(tempPath, this.filePath);
+        if (targetSeq > this.persistedSeq) this.persistedSeq = targetSeq;
+      } catch (error) {
+        await unlink(tempPath).catch(() => {});
+        throw error;
+      }
     });
     this.persistChain = next.catch(() => {});
     return next;
