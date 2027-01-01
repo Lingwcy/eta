@@ -37,6 +37,12 @@ test("parseMacFilenamesPlist decodes multiple paths, Unicode, and XML entities s
   ]);
   expect(parseMacFilenamesPlist("")).toEqual([]);
   expect(parseMacFilenamesPlist("<plist><array></array></plist>")).toEqual([]);
+  // Lone UTF-16 surrogate and NUL XML entities must not produce ill-formed UTF-16 or NUL bytes.
+  const withSurrogate = parseMacFilenamesPlist(
+    "<plist><array><string>/tmp/&#xD800;&#57343;&#0;.txt</string></array></plist>",
+  );
+  expect(withSurrogate).toEqual(["/tmp/&#xD800;&#57343;&#0;.txt"]);
+  expect(withSurrogate[0]?.isWellFormed()).toBe(true);
 });
 
 test("parseFileUriList decodes file:// URIs, skips comments/blank/non-file lines, and handles Windows paths", () => {
@@ -58,6 +64,14 @@ test("parseFileUriList decodes file:// URIs, skips comments/blank/non-file lines
   expect(parseFileUriList("file:///C:/Users/Alice/My%20Docs/a.pdf\n", "win32")).toEqual([
     "C:\\Users\\Alice\\My Docs\\a.pdf",
   ]);
+  expect(
+    parseFileUriList(
+      ["file://attacker.example/share/evil.txt", "file://localhost/C:/Users/Alice/local.pdf"].join(
+        "\r\n",
+      ),
+      "win32",
+    ),
+  ).toEqual(["C:\\Users\\Alice\\local.pdf"]);
 });
 
 test("parseWindowsFilenameBuffer decodes UTF-16LE NUL-terminated paths and ignores trailing garbage", () => {
@@ -69,6 +83,8 @@ test("parseWindowsFilenameBuffer decodes UTF-16LE NUL-terminated paths and ignor
   expect(parseWindowsFilenameBuffer(buf)).toEqual([path]);
   expect(parseWindowsFilenameBuffer(Buffer.alloc(0))).toEqual([]);
   expect(parseWindowsFilenameBuffer(Buffer.from("\0\0", "utf16le"))).toEqual([]);
+  // Reject lone UTF-16 surrogates from malformed clipboard buffers.
+  expect(parseWindowsFilenameBuffer(Buffer.from([0x00, 0xd8, 0x00, 0x00]))).toEqual([]);
 });
 
 test("readClipboardFilePaths supports legacy sync buffer clipboard across macOS, Linux, and Windows", async () => {
