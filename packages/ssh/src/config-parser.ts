@@ -60,6 +60,7 @@ function parseConfigLine(rawLine: string): { keyword: string; args: string[] } |
   const tokens: string[] = [];
   let current = "";
   let inQuotes = false;
+  let consumedEquals = false;
 
   for (let i = 0; i < trimmed.length; i += 1) {
     const ch = trimmed[i]!;
@@ -77,10 +78,17 @@ function parseConfigLine(rawLine: string): { keyword: string; args: string[] } |
       }
       continue;
     }
-    if (!inQuotes && ch === "=" && tokens.length === 0 && current.length > 0) {
-      tokens.push(current);
-      current = "";
-      continue;
+    if (!inQuotes && ch === "=" && !consumedEquals) {
+      if (tokens.length === 0 && current.length > 0) {
+        tokens.push(current);
+        current = "";
+        consumedEquals = true;
+        continue;
+      }
+      if (tokens.length === 1 && current.length === 0) {
+        consumedEquals = true;
+        continue;
+      }
     }
     current += ch;
   }
@@ -332,6 +340,16 @@ export async function parseSshConfigFile(
             for (const target of targets) {
               await parseFile(target, depth + 1, nextConditions);
             }
+          }
+          // Start a continuation rule so directives written after Include do not outrank included rules.
+          if (currentRule) {
+            currentRule = {
+              patterns: currentRule.patterns,
+              conditions: currentRule.conditions,
+              directives: emptyBag(),
+              sourceFile: filePath,
+            };
+            rules.push(currentRule);
           }
           continue;
         }

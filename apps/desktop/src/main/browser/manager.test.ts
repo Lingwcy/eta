@@ -331,3 +331,37 @@ test("a background tab the window never lists, or a cancelled one, is removed", 
     vi.useRealTimers();
   }
 });
+
+test("pending background tab adoptions reject immediately on close, reset, and dispose", async () => {
+  const { manager, pages, events } = setup();
+
+  // 1. closeTab settles pending adoption immediately without waiting for timeout.
+  const first = manager.openInBackground("https://a.test/", new AbortController().signal);
+  const firstId = (events.find((item) => item.type === "open") as { background: { id: string } })
+    .background.id;
+  manager.closeTab(firstId);
+  await expect(first).rejects.toThrow();
+  expect(pages.get(firstId)?.closed).toBe(true);
+  expect(events.filter((item) => item.type === "close" && item.id === firstId)).toHaveLength(1);
+
+  // 2. command({ type: "close" }) settles pending adoption immediately.
+  const second = manager.openInBackground("https://b.test/", new AbortController().signal);
+  const secondId = (
+    events.filter((item) => item.type === "open").at(-1) as { background: { id: string } }
+  ).background.id;
+  await manager.command({ type: "close", id: secondId });
+  await expect(second).rejects.toThrow();
+  expect(pages.get(secondId)?.closed).toBe(true);
+
+  // 3. reset() settles pending adoption immediately and keeps manager usable.
+  const third = manager.openInBackground("https://c.test/", new AbortController().signal);
+  manager.reset();
+  await expect(third).rejects.toThrow();
+  expect(manager.ids()).toEqual([]);
+
+  // 4. dispose() settles pending adoption immediately.
+  const fourth = manager.openInBackground("https://d.test/", new AbortController().signal);
+  manager.dispose();
+  await expect(fourth).rejects.toThrow();
+  expect([...pages.values()].every((page) => page.closed)).toBe(true);
+});
