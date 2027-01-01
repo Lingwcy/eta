@@ -57,7 +57,10 @@ export class BrowserManager {
   >();
   private activeId?: string;
   private disposed = false;
-  private readonly adoptions = new Map<string, () => void>();
+  private readonly adoptions = new Map<
+    string,
+    { resolve: () => void; reject: (error: Error) => void }
+  >();
 
   constructor(
     private readonly createPage: (id: string, changed: () => void) => BrowserPage,
@@ -91,7 +94,7 @@ export class BrowserManager {
         page.visible(false);
         void this.load(id, url);
       }
-      this.adoptions.get(id)?.();
+      this.adoptions.get(id)?.resolve();
       return this.snapshot(id);
     }
     const record = this.pages.get(id);
@@ -158,6 +161,7 @@ export class BrowserManager {
       case "close": {
         this.pages.delete(id);
         if (this.activeId === id) this.activeId = undefined;
+        this.rejectAdoption(id, new LocalizedError("errors:manager.theBrowserTabIsClosed"));
         page.close();
         return null;
       }
@@ -225,13 +229,15 @@ export class BrowserManager {
           () => reject(new LocalizedError("errors:windows.theBrowserWindowIsUnavailable")),
           ADOPT_TIMEOUT_MS,
         );
-        this.adoptions.set(id, resolve);
+        timer.unref?.();
+        this.adoptions.set(id, { resolve, reject });
         this.emit({ type: "open", url, background: { id } });
       });
+      if (this.disposed) throw new LocalizedError("errors:manager.theBrowserWindowIsClosed");
       if (this.page(id) !== page) throw new LocalizedError("errors:manager.theBrowserTabIsClosed");
       return id;
     } catch (error) {
-      this.closeTab(id);
+      if (this.page(id) === page) this.closeTab(id);
       throw error;
     } finally {
       clearTimeout(timer);
@@ -240,11 +246,25 @@ export class BrowserManager {
     }
   }
 
+  private rejectAdoption(id: string, error: Error) {
+    const adoption = this.adoptions.get(id);
+    if (!adoption) return;
+    this.adoptions.delete(id);
+    adoption.reject(error);
+  }
+
+  private rejectAllAdoptions(error: Error) {
+    const pending = [...this.adoptions.values()];
+    this.adoptions.clear();
+    for (const adoption of pending) adoption.reject(error);
+  }
+
   /** Close a page together with its tab in the window. */
   closeTab(id: string) {
     const page = this.page(id);
     this.pages.delete(id);
     if (this.activeId === id) this.activeId = undefined;
+    this.rejectAdoption(id, new LocalizedError("errors:manager.theBrowserTabIsClosed"));
     page?.close();
     if (!this.disposed) this.emit({ type: "close", id });
   }
@@ -281,6 +301,7 @@ export class BrowserManager {
     const pages = [...this.pages.values()];
     this.pages.clear();
     this.activeId = undefined;
+    this.rejectAllAdoptions(new LocalizedError("errors:manager.theBrowserTabIsClosed"));
     for (const { page } of pages) page.close();
   }
 
@@ -290,6 +311,7 @@ export class BrowserManager {
     const pages = [...this.pages.values()];
     this.pages.clear();
     this.activeId = undefined;
+    this.rejectAllAdoptions(new LocalizedError("errors:manager.theBrowserWindowIsClosed"));
     for (const { page } of pages) page.close();
   }
 }
