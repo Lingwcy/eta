@@ -106,15 +106,23 @@ export function parseCodexModelsCache(rawJson: string): HarnessModelSpec[] {
       (typeof row.display_name === "string" && row.display_name.trim()) ||
       id;
     const contextWindow =
-      typeof row.contextWindow === "number" && row.contextWindow > 0
+      typeof row.contextWindow === "number" &&
+      Number.isFinite(row.contextWindow) &&
+      row.contextWindow > 0
         ? row.contextWindow
-        : typeof row.context_window === "number" && row.context_window > 0
+        : typeof row.context_window === "number" &&
+            Number.isFinite(row.context_window) &&
+            row.context_window > 0
           ? row.context_window
           : 272_000;
     const maxTokens =
-      typeof row.maxOutputTokens === "number" && row.maxOutputTokens > 0
+      typeof row.maxOutputTokens === "number" &&
+      Number.isFinite(row.maxOutputTokens) &&
+      row.maxOutputTokens > 0
         ? row.maxOutputTokens
-        : typeof row.max_output_tokens === "number" && row.max_output_tokens > 0
+        : typeof row.max_output_tokens === "number" &&
+            Number.isFinite(row.max_output_tokens) &&
+            row.max_output_tokens > 0
           ? row.max_output_tokens
           : Math.min(128_000, contextWindow);
     const thinkingLevels = extractThinkingLevels(
@@ -144,8 +152,8 @@ function validateCliToken(value: string, label: string): string {
 }
 
 async function readBoundedJson(response: Response, maxBytes: number): Promise<unknown> {
-  const declared = Number(response.headers.get("content-length") ?? "0");
-  if (Number.isFinite(declared) && declared > maxBytes) {
+  const headerLength = response.headers.get("content-length")?.trim();
+  if (headerLength && /^\d+$/u.test(headerLength) && Number(headerLength) > maxBytes) {
     void response.body?.cancel().catch(() => {});
     throw new Error("Codex usage response exceeds maximum allowed size");
   }
@@ -159,10 +167,14 @@ async function readBoundedJson(response: Response, maxBytes: number): Promise<un
   const reader = response.body.getReader();
   const chunks: Uint8Array[] = [];
   let total = 0;
+  let completed = false;
   try {
     for (;;) {
       const part = await reader.read();
-      if (part.done) break;
+      if (part.done) {
+        completed = true;
+        break;
+      }
       total += part.value.byteLength;
       if (total > maxBytes) {
         throw new Error("Codex usage response exceeds maximum allowed size");
@@ -170,7 +182,9 @@ async function readBoundedJson(response: Response, maxBytes: number): Promise<un
       chunks.push(part.value);
     }
   } finally {
-    void reader.cancel().catch(() => {});
+    if (!completed) {
+      void reader.cancel().catch(() => {});
+    }
     reader.releaseLock();
   }
   return JSON.parse(Buffer.concat(chunks, total).toString("utf8"));
@@ -200,6 +214,27 @@ export function buildCodexArgs(request: HarnessRunRequest): string[] {
   return args;
 }
 
+const MAX_EPOCH_MS = 8.64e15;
+
+function validEpochMs(candidate: number): number | undefined {
+  return Number.isFinite(candidate) && candidate >= 0 && candidate <= MAX_EPOCH_MS
+    ? candidate
+    : undefined;
+}
+
+/** Extract the top-level `model` setting from `~/.codex/config.toml`, ignoring nested `[table]` sections. */
+export function parseCodexConfiguredModel(toml: string): string | undefined {
+  for (const rawLine of toml.split(/\r?\n/)) {
+    const line = rawLine.trim();
+    if (!line || line.startsWith("#")) continue;
+    if (line.startsWith("[")) break;
+    const match = line.match(/^model\s*=\s*(?:"([^"\\]+)"|'([^']+)')(?:\s*(?:#.*)?)?$/);
+    const configured = (match?.[1] ?? match?.[2])?.trim();
+    if (configured) return configured;
+  }
+  return undefined;
+}
+
 export function parseCodexWhamUsage(value: unknown, now = Date.now()): HarnessQuotaWindow[] {
   if (!value || typeof value !== "object" || Array.isArray(value)) return [];
   const rate = (value as Record<string, unknown>).rate_limit;
@@ -219,14 +254,18 @@ export function parseCodexWhamUsage(value: unknown, now = Date.now()): HarnessQu
         : undefined;
     if (usedPercent === undefined) continue;
     const seconds =
-      typeof row.limit_window_seconds === "number" && row.limit_window_seconds > 0
+      typeof row.limit_window_seconds === "number" &&
+      Number.isFinite(row.limit_window_seconds) &&
+      row.limit_window_seconds > 0
         ? row.limit_window_seconds
         : undefined;
     const resetAt =
-      typeof row.reset_at === "number" && row.reset_at > 0 ? row.reset_at * 1000 : undefined;
+      typeof row.reset_at === "number" && row.reset_at > 0
+        ? validEpochMs(row.reset_at * 1000)
+        : undefined;
     const resetAfter =
       typeof row.reset_after_seconds === "number" && row.reset_after_seconds > 0
-        ? now + row.reset_after_seconds * 1000
+        ? validEpochMs(now + row.reset_after_seconds * 1000)
         : undefined;
     const resetsAt = resetAt ?? resetAfter;
     windows.push({
@@ -234,9 +273,7 @@ export function parseCodexWhamUsage(value: unknown, now = Date.now()): HarnessQu
       name: id === "primary" ? "5h limit" : "Weekly limit",
       usedPercent,
       ...(seconds !== undefined ? { windowMinutes: seconds / 60 } : {}),
-      ...(resetsAt !== undefined && Number.isFinite(resetsAt) && resetsAt <= 8.64e15
-        ? { resetsAt }
-        : {}),
+      ...(resetsAt !== undefined ? { resetsAt } : {}),
     });
   }
   return windows;
@@ -300,8 +337,7 @@ export function createCodexAdapter(options: CodexAdapterOptions = {}): HarnessAd
       // Check configured default model in ~/.codex/config.toml if present.
       try {
         const toml = await readFile(join(codexHome, "config.toml"), "utf8");
-        const match = toml.match(/^\s*model\s*=\s*["']([^"']+)["']/m);
-        const configuredId = match?.[1]?.trim();
+        const configuredId = parseCodexConfiguredModel(toml);
         if (configuredId && !models.some((m) => m.id === configuredId)) {
           models.unshift({
             id: configuredId,
