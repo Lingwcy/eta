@@ -117,6 +117,18 @@ function decodeTextBytes(bytes: Uint8Array, rawContentType: string): string {
   }
 }
 
+function sliceSurrogateSafe(text: string, maxChars: number): string {
+  if (text.length <= maxChars) return text;
+  let end = maxChars;
+  if (end > 0) {
+    const code = text.charCodeAt(end - 1);
+    if (code >= 0xd800 && code <= 0xdbff) {
+      end -= 1;
+    }
+  }
+  return text.slice(0, end);
+}
+
 export function createWebFetchEngine(
   options: {
     readonly fetchImpl?: FetchImpl;
@@ -256,8 +268,9 @@ export function createWebFetchEngine(
 
       const totalChars = rendered.length;
       const truncated = totalChars > maxChars;
+      const sliced = truncated ? sliceSurrogateSafe(rendered, maxChars) : rendered;
       const body = truncated
-        ? `${rendered.slice(0, maxChars).trimEnd()}\n\n[Content truncated: showing ${maxChars} of ${totalChars} characters]`
+        ? `${sliced.trimEnd()}\n\n[Content truncated: showing ${sliced.length} of ${totalChars} characters]`
         : rendered;
       const headerLines = [title ? `# ${title}` : undefined, `Source: ${finalUrl}`].filter(Boolean);
       const fullText = body

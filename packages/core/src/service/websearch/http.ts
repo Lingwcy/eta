@@ -178,10 +178,10 @@ export async function readBoundedBytes(
   maxBytes: number,
   label: string,
 ): Promise<Uint8Array> {
-  const headerLength = response.headers.get("content-length");
-  if (headerLength) {
-    const declared = Number.parseInt(headerLength, 10);
-    if (Number.isSafeInteger(declared) && declared > maxBytes) {
+  const headerLength = response.headers.get("content-length")?.trim();
+  if (headerLength && /^\d+$/u.test(headerLength)) {
+    const declared = Number(headerLength);
+    if (declared > maxBytes) {
       await response.body?.cancel().catch(() => {});
       throw new BoundedResponseError(label, maxBytes);
     }
@@ -194,19 +194,25 @@ export async function readBoundedBytes(
   const reader = response.body.getReader();
   const chunks: Uint8Array[] = [];
   let total = 0;
+  let completed = false;
   try {
     while (true) {
       const { done, value } = await reader.read();
-      if (done) break;
+      if (done) {
+        completed = true;
+        break;
+      }
       if (!value || value.byteLength === 0) continue;
       total += value.byteLength;
       if (total > maxBytes) {
-        await reader.cancel().catch(() => {});
         throw new BoundedResponseError(label, maxBytes);
       }
       chunks.push(value);
     }
   } finally {
+    if (!completed) {
+      await reader.cancel().catch(() => {});
+    }
     reader.releaseLock();
   }
   const out = new Uint8Array(total);
@@ -248,7 +254,9 @@ function buildRedirectRequest(init: RequestInit, status: number, from: URL, to: 
       "authorization",
       "cookie",
       "proxy-authorization",
+      "api-key",
       "x-api-key",
+      "x-auth-token",
       "x-goog-api-key",
       "x-subscription-token",
       "chatgpt-account-id",
