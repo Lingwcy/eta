@@ -7,6 +7,7 @@ import { ChatMessage } from "./chat-message";
 import {
   buildImageDownloadName,
   dataUrlToBlob,
+  downloadLightboxImage,
   extensionForImageMime,
   formatZoomPercent,
   stepLightboxIndex,
@@ -71,12 +72,24 @@ test("lightbox state helpers wrap gallery indices, step zoom cleanly, decode dat
   );
   expect(buildImageDownloadName("Attached image 2", "image/webp", 1)).toBe("Attached-image-2.webp");
   expect(buildImageDownloadName("   ", "image/jpeg", 2)).toBe("image-3.jpg");
+  expect(buildImageDownloadName("..", "image/png", 0)).toBe("image-1.png");
+  expect(buildImageDownloadName(".png", "image/png", 0)).toBe("image-1.png");
+  expect(buildImageDownloadName("CON", "image/png", 0)).toBe("image-CON.png");
+  expect(buildImageDownloadName("nul.png", "image/png", 0)).toBe("image-nul.png");
 
   const blob = dataUrlToBlob("data:image/png;base64,AA==");
   expect(blob).not.toBeNull();
   expect(blob?.type).toBe("image/png");
   expect(blob?.size).toBe(1);
+  const parameterized = dataUrlToBlob("data:image/svg+xml;charset=utf-8;base64,PHN2Zz4=");
+  expect(parameterized).not.toBeNull();
+  expect(parameterized?.type).toBe("image/svg+xml");
   expect(dataUrlToBlob("https://example.com/a.png")).toBeNull();
+
+  const clickSpy = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+  expect(downloadLightboxImage({ src: "javascript:alert(1)", alt: "bad" }, 0)).toBe(false);
+  expect(downloadLightboxImage({ src: "file:///etc/passwd", alt: "bad" }, 0)).toBe(false);
+  expect(clickSpy).not.toHaveBeenCalled();
 });
 
 test("ChatMessage opens ImageLightbox with gallery navigation, zoom shortcuts, copy, download, and video exclusion", async () => {

@@ -80,6 +80,7 @@ const bridge: DesktopBridge = {
   },
   openThreadWindow: (id) => invoke("eta:thread-window", id),
   openThreadFile: (id, mode) => invoke("eta:thread-file", id, mode),
+  saveMarkdownFile: (input) => invoke("eta:save-markdown-file", input),
   readWorkspaceFile: (input) => invoke("eta:command", { type: "read-workspace-file", input }),
   searchWorkspaceFiles: (input) => invoke("eta:command", { type: "search-workspace-files", input }),
   prepareAttachment: (input) => invoke("eta:command", { type: "prepare-attachment", input }),
