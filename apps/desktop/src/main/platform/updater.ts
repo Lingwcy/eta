@@ -9,7 +9,8 @@ const checkInterval = 4 * 60 * 60 * 1000;
 type Backend = Pick<
   AppUpdater,
   "autoDownload" | "autoInstallOnAppQuit" | "on" | "checkForUpdates" | "quitAndInstall"
->;
+> &
+  Partial<Pick<AppUpdater, "off">>;
 
 /**
  * Owns the single update lifecycle for the app. `backend` is electron-updater's `autoUpdater`;
@@ -35,19 +36,21 @@ export function createUpdater(options: {
   // A finished download stays ready to install; later background checks must not hide it.
   const settled = () => state.status === "downloaded";
 
+  let detachListeners: (() => void) | undefined;
+
   if (backend) {
     backend.autoDownload = true;
     backend.autoInstallOnAppQuit = true;
-    backend.on("checking-for-update", () => {
+    const onChecking = () => {
       if (!disposed && !settled()) set({ status: "checking" });
-    });
-    backend.on("update-not-available", () => {
+    };
+    const onNotAvailable = () => {
       if (!disposed && !settled()) set({ status: "not-available" });
-    });
-    backend.on("update-available", (info) => {
+    };
+    const onAvailable = (info: { version: string }) => {
       if (!disposed && !settled()) set({ status: "available", version: info.version });
-    });
-    backend.on("download-progress", (progress) => {
+    };
+    const onProgress = (progress: { percent: number }) => {
       if (disposed || settled()) return;
       const percent = Number.isFinite(progress.percent)
         ? Math.max(0, Math.min(100, Math.floor(progress.percent)))
@@ -56,13 +59,29 @@ export function createUpdater(options: {
       if (state.status === "downloading" && state.percent === percent) return;
       const version = "version" in state ? state.version : "";
       set({ status: "downloading", version, percent });
-    });
-    backend.on("update-downloaded", (info) => {
+    };
+    const onDownloaded = (info: { version: string }) => {
       if (!disposed) set({ status: "downloaded", version: info.version });
-    });
-    backend.on("error", (error) => {
+    };
+    const onError = (error: unknown) => {
       if (!disposed && !settled()) set({ status: "error", message: describe(error), releaseUrl });
-    });
+    };
+
+    backend.on("checking-for-update", onChecking);
+    backend.on("update-not-available", onNotAvailable);
+    backend.on("update-available", onAvailable);
+    backend.on("download-progress", onProgress);
+    backend.on("update-downloaded", onDownloaded);
+    backend.on("error", onError);
+    detachListeners = () => {
+      backend.off?.("checking-for-update", onChecking);
+      backend.off?.("update-not-available", onNotAvailable);
+      backend.off?.("update-available", onAvailable);
+      backend.off?.("download-progress", onProgress);
+      backend.off?.("update-downloaded", onDownloaded);
+      // Keep the guarded "error" listener attached so late in-flight updater errors during
+      // shutdown never become unhandled EventEmitter exceptions.
+    };
   }
 
   const busy = () =>
@@ -70,10 +89,20 @@ export function createUpdater(options: {
   const check = async () => {
     if (disposed || !backend || busy() || settled()) return state;
     if (inFlightCheck) return inFlightCheck;
-    // Failures also arrive through the "error" event, which owns the visible state.
-    inFlightCheck = backend
-      .checkForUpdates()
-      .catch(() => undefined)
+    let pending: Promise<unknown>;
+    try {
+      pending = Promise.resolve(backend.checkForUpdates());
+    } catch (error) {
+      pending = Promise.reject(error);
+    }
+    // Failures usually arrive via the "error" event; recover here if checkForUpdates rejects without emitting one.
+    inFlightCheck = pending
+      .catch((error) => {
+        if (!disposed && !settled() && state.status !== "error") {
+          set({ status: "error", message: describe(error), releaseUrl });
+        }
+        return undefined;
+      })
       .then(() => state)
       .finally(() => {
         inFlightCheck = undefined;
@@ -106,6 +135,8 @@ export function createUpdater(options: {
     dispose: () => {
       disposed = true;
       schedule(false);
+      detachListeners?.();
+      detachListeners = undefined;
     },
   };
 }
