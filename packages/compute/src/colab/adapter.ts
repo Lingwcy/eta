@@ -31,7 +31,7 @@ export interface ColabAdapterOptions {
   timeoutMs?: number;
 }
 
-const SESSION_NAME_PATTERN = /^[A-Za-z0-9._-]+$/;
+const SESSION_NAME_PATTERN = /^[A-Za-z0-9_][A-Za-z0-9._-]*$/;
 
 const HARDWARE_PROBE_PYTHON = `
 import json, os, shutil, subprocess
@@ -68,8 +68,15 @@ except Exception:
 print("__ETA_HW__" + json.dumps(out) + "__ETA_HW__")
 `.trim();
 
-function shellQuote(arg: string): string {
-  return `'${arg.replaceAll("'", "'\\''")}'`;
+function quoteSshProxyCommandArg(arg: string): string {
+  if (/[\0\r\n]/.test(arg)) {
+    throw new ComputeError(
+      "InvalidInput",
+      "SSH ProxyCommand arguments must not contain NUL or newline characters.",
+    );
+  }
+  // OpenSSH expands `%` tokens in ProxyCommand before passing the string to /bin/sh.
+  return `'${arg.replaceAll("%", "%%").replaceAll("'", "'\\''")}'`;
 }
 
 function buildGlobalArgs(account: ComputeAccount): string[] {
@@ -350,7 +357,12 @@ export class ColabAdapter implements ComputeProviderAdapter {
     signal?: AbortSignal,
   ): Promise<void> {
     const name = assertSessionName(sessionName);
-    if (!localPath.trim() || !remotePath.trim()) {
+    if (
+      !localPath.trim() ||
+      !remotePath.trim() ||
+      localPath.includes("\0") ||
+      remotePath.includes("\0")
+    ) {
       throw new ComputeError("InvalidInput", "Both localPath and remotePath are required.");
     }
     const args = [...buildGlobalArgs(account), "upload", "-s", name, localPath, remotePath];
@@ -365,7 +377,12 @@ export class ColabAdapter implements ComputeProviderAdapter {
     signal?: AbortSignal,
   ): Promise<void> {
     const name = assertSessionName(sessionName);
-    if (!localPath.trim() || !remotePath.trim()) {
+    if (
+      !localPath.trim() ||
+      !remotePath.trim() ||
+      localPath.includes("\0") ||
+      remotePath.includes("\0")
+    ) {
       throw new ComputeError("InvalidInput", "Both remotePath and localPath are required.");
     }
     const args = [...buildGlobalArgs(account), "download", "-s", name, remotePath, localPath];
@@ -394,6 +411,6 @@ export class ColabAdapter implements ComputeProviderAdapter {
   buildSshProxyCommand(account: ComputeAccount, sessionName: string): string {
     const name = assertSessionName(sessionName);
     const parts = [this.binaryPath, ...buildGlobalArgs(account), "ssh", "--proxy-mode", "-s", name];
-    return parts.map(shellQuote).join(" ");
+    return parts.map(quoteSshProxyCommandArg).join(" ");
   }
 }
