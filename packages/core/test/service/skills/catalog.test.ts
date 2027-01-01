@@ -159,3 +159,29 @@ test.skipIf(process.platform === "win32")(
     expect(catalog.issues.every((issue) => issue.message.includes("regular file"))).toBe(true);
   },
 );
+
+test.skipIf(process.platform === "win32")(
+  "discovers symlinked root SKILL.md and ignores symlinked sibling files without false issues",
+  async () => {
+    const { root, skill } = await fixture();
+    const targetDir = await skill("shared", "review", "Shared instructions");
+    const directRoot = join(root, "custom", "review");
+    await mkdir(directRoot, { recursive: true });
+    await symlink(join(targetDir, "SKILL.md"), join(directRoot, "SKILL.md"));
+
+    const directCatalog = await discoverSkills([{ path: directRoot, source: "custom" }]);
+    expect(directCatalog.issues).toEqual([]);
+    expect(directCatalog.skills).toMatchObject([{ name: "review", source: "custom" }]);
+
+    // Symlinked regular files alongside skill directories must not raise ENOTDIR issues.
+    const multiRoot = join(root, "user");
+    await skill("user", "valid");
+    const readme = join(root, "README.md");
+    await writeFile(readme, "# skills\n");
+    await symlink(readme, join(multiRoot, "README.md"));
+
+    const multiCatalog = await discoverSkills([{ path: multiRoot, source: "user" }]);
+    expect(multiCatalog.issues).toEqual([]);
+    expect(multiCatalog.skills.map((s) => s.name)).toEqual(["valid"]);
+  },
+);
