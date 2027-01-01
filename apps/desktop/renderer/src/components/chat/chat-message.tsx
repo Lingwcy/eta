@@ -82,8 +82,8 @@ export function ChatMessage({
 }) {
   useTranslation();
   const markdownActions = useMarkdownActions();
-  if (message.role !== "user" && message.role !== "assistant") return null;
   const [previewIndex, setPreviewIndex] = useState<number | null>(null);
+  if (message.role !== "user" && message.role !== "assistant") return null;
   const rawText = messageText(message);
   const parsedUser = message.role === "user" ? parseComposerPrompt(rawText) : undefined;
   const displayText = parsedUser ? parsedUser.text : rawText;
