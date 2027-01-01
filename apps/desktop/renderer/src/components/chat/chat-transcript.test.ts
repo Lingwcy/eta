@@ -580,3 +580,91 @@ test("a finished chain folds to one summary row that opens and closes again", as
   expect(container.textContent).not.toContain("step 5");
   expect(container.textContent).toContain("Done");
 });
+
+test("in-thread Find opens with Cmd/Ctrl+F, jumps to unmounted virtualized rows, respects IME, and closes with Escape", async () => {
+  const { container, render } = await setup();
+  await render(snapshot(200));
+
+  // Turn 5 is far above the visible bottom window and not mounted in DOM initially.
+  expect(container.textContent).not.toContain("Review run 5");
+  expect(container.querySelector("[data-chat-find-bar]")).toBeNull();
+
+  // Pressing Cmd+F (macOS) / Ctrl+F (Windows/Linux) opens the find bar.
+  const mac = navigator.userAgent.includes("Mac");
+  await act(async () => {
+    window.dispatchEvent(
+      new KeyboardEvent("keydown", {
+        key: "f",
+        metaKey: mac,
+        ctrlKey: !mac,
+        bubbles: true,
+        cancelable: true,
+      }),
+    );
+  });
+
+  const findBar = () => container.querySelector<HTMLElement>("[data-chat-find-bar]");
+  const findInput = () => findBar()?.querySelector<HTMLInputElement>("input");
+  expect(findBar()).not.toBeNull();
+
+  const setInputValue = (input: HTMLInputElement, value: string) => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, value);
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  };
+
+  // Typing a query matching only unmounted turn 5 shows 1 / 1 and scrolls turn 5 into DOM.
+  await act(async () => {
+    setInputValue(findInput()!, "Review run 5");
+    await Promise.resolve();
+  });
+  expect(findBar()!.textContent).toContain("1 / 1");
+  expect(container.textContent).toContain("Review run 5");
+
+  // Searching across multiple turns reports total count and steps forward/backward on Enter / Shift+Enter.
+  await act(async () => {
+    setInputValue(findInput()!, "Review run 19");
+    await Promise.resolve();
+  });
+  // Matches turns 19 and 190..199 (11 total).
+  expect(findBar()!.textContent).toContain("1 / 11");
+
+  // IME-composing Enter must NOT step away from match 1.
+  await act(async () => {
+    findInput()!.dispatchEvent(
+      new KeyboardEvent("keydown", {
+        key: "Enter",
+        isComposing: true,
+        bubbles: true,
+        cancelable: true,
+      }),
+    );
+  });
+  expect(findBar()!.textContent).toContain("1 / 11");
+
+  // Non-composing Enter steps to 2 / 11; Shift+Enter returns to 1 / 11.
+  await act(async () => {
+    findInput()!.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }),
+    );
+  });
+  expect(findBar()!.textContent).toContain("2 / 11");
+  await act(async () => {
+    findInput()!.dispatchEvent(
+      new KeyboardEvent("keydown", {
+        key: "Enter",
+        shiftKey: true,
+        bubbles: true,
+        cancelable: true,
+      }),
+    );
+  });
+  expect(findBar()!.textContent).toContain("1 / 11");
+
+  // Escape closes the find bar cleanly.
+  await act(async () => {
+    findInput()!.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }),
+    );
+  });
+  expect(findBar()).toBeNull();
+});

@@ -173,6 +173,13 @@ export function useDesktopShell() {
   const toggleSidebar = useCallback(() => setCollapsed((value) => !value), []);
   const [searchOpen, setSearchOpen] = useState(false);
   const openSearch = useCallback(() => setSearchOpen(true), []);
+  const [findRequestId, setFindRequestId] = useState(0);
+  const openFindInChat = useCallback(() => {
+    const activeTab = navigation.tabs.activeTab;
+    if (activeTab.kind === "conversation") {
+      setFindRequestId((value) => value + 1);
+    }
+  }, [navigation.tabs]);
   const conversationTabs = useMemo(
     () =>
       navigation.state.tabs.filter((tab): tab is ConversationTab => tab.kind === "conversation"),
@@ -334,6 +341,8 @@ export function useDesktopShell() {
     overlay: overlay || threadOverlay || searchOpen,
     searchOpen,
     setSearchOpen,
+    findRequestId,
+    openFindInChat,
     version,
     toggleSidebar,
     setOverlay,

@@ -39,7 +39,7 @@ afterEach(async () => {
   vi.unstubAllGlobals();
 });
 
-async function renderSearch() {
+async function renderSearch(overrides: Partial<SearchDialogProps & { onClose: () => void }> = {}) {
   const container = document.createElement("div");
   document.body.append(container);
   const root = createRoot(container);
@@ -55,6 +55,7 @@ async function renderSearch() {
     onChoose: () => {},
     onSkills: () => {},
     onClose: () => {},
+    ...overrides,
   };
   await act(async () => {
     root.render(createElement(Dialog, { open: true }, createElement(ThreadSearchContent, props)));
@@ -119,4 +120,20 @@ test("quick-action filtering follows locale changes without resetting the query"
   await act(async () => i18n.changeLanguage("zh-CN"));
   expect(input.value).toBe("new");
   expect(actionLabels()).toEqual([]);
+});
+
+test("find-in-chat quick action filters cleanly and closes the dialog before triggering find", async () => {
+  await act(async () => i18n.changeLanguage("en"));
+  const onClose = vi.fn();
+  const onFindInChat = vi.fn();
+  await renderSearch({ onClose, onFindInChat });
+  await setQuery("find");
+  expect(actionLabels()).toEqual(["Find in chat"]);
+  const item = [...document.querySelectorAll<HTMLElement>('[role="option"]')].find((option) =>
+    option.textContent?.includes("Find in chat"),
+  );
+  expect(item).toBeDefined();
+  await act(async () => item!.click());
+  expect(onClose).toHaveBeenCalledTimes(1);
+  expect(onFindInChat).toHaveBeenCalledTimes(1);
 });
