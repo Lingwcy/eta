@@ -40,15 +40,27 @@ function stripInlineMarkdown(line: string): string {
 export function normalizeMarkdownForFind(raw: string): string {
   if (!raw) return "";
   const lines = raw.replace(/\r\n?/gu, "\n").split("\n");
-  let inFence = false;
+  let fence: { readonly char: string; readonly length: number } | null = null;
   const output: string[] = [];
   for (const line of lines) {
     const trimmed = line.trim();
-    if (/^(?:```|~~~)/u.test(trimmed)) {
-      inFence = !inFence;
-      continue;
-    }
-    if (inFence) {
+    if (!fence) {
+      const openMatch = /^(`{3,}|~{3,})/u.exec(trimmed);
+      if (openMatch) {
+        const marker = openMatch[1]!;
+        const rest = trimmed.slice(marker.length);
+        // Backtick info strings cannot contain backticks in CommonMark.
+        if (marker[0] !== "`" || !rest.includes("`")) {
+          fence = { char: marker[0]!, length: marker.length };
+          continue;
+        }
+      }
+    } else {
+      const closeMatch = /^(`{3,}|~{3,})\s*$/u.exec(trimmed);
+      if (closeMatch && closeMatch[1]![0] === fence.char && closeMatch[1]!.length >= fence.length) {
+        fence = null;
+        continue;
+      }
       output.push(line);
       continue;
     }

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { ChevronDown, ChevronUp, Eye, EyeOff, LoaderCircle, Plus, X } from "lucide-react";
+import { Check, ChevronDown, ChevronUp, Eye, EyeOff, LoaderCircle, Plus, X } from "lucide-react";
 import {
   customProviderAnthropicAuthHeaders,
   customProviderWireApis,
@@ -33,6 +33,7 @@ import { Dialog, DialogContent, DialogFooter, DialogHeader } from "@/components/
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
+import { cn } from "@/lib/utils";
 import { wireApiLabel } from "./custom-provider-list";
 
 interface HeaderDraft {
@@ -556,7 +557,7 @@ function CustomProviderForm({
         <p className="text-xs/4 text-subtle">{t("settings:customProvider.subtitle")}</p>
 
         <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto pr-0.5">
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <div className="grid grid-cols-1 gap-2.5 min-[420px]:grid-cols-2">
             <label className="flex min-w-0 flex-col gap-1.5">
               <span className="text-xs font-medium text-subtle">
                 {t("settings:customProvider.nameLabel")}
@@ -739,28 +740,20 @@ function CustomProviderForm({
                 onClick={() => void runTest("discover")}
               >
                 {testingMode === "discover" && (
-                  <LoaderCircle
-                    size={13}
-                    aria-hidden="true"
-                    className="animate-spin motion-reduce:animate-none"
-                  />
+                  <LoaderCircle size={13} aria-hidden="true" className="motion-safe:animate-spin" />
                 )}
                 {testingMode === "discover"
                   ? t("settings:customProvider.fetchingModels")
                   : t("settings:customProvider.fetchModels")}
               </Button>
               <Button
-                variant="outline"
+                variant="secondary"
                 size="compact"
                 disabled={locked || testing || !canTest}
                 onClick={() => void runTest("probe")}
               >
                 {testingMode === "probe" && (
-                  <LoaderCircle
-                    size={13}
-                    aria-hidden="true"
-                    className="animate-spin motion-reduce:animate-none"
-                  />
+                  <LoaderCircle size={13} aria-hidden="true" className="motion-safe:animate-spin" />
                 )}
                 {testingMode === "probe"
                   ? t("settings:customProvider.testingConnection")
@@ -836,7 +829,7 @@ function CustomProviderForm({
                   {manualModels.map((model) => (
                     <span
                       key={model.id}
-                      className="inline-flex items-center gap-1 rounded-md border border-border bg-surface py-0.5 pr-1 pl-2 font-mono text-[11px] text-heading"
+                      className="inline-flex items-center gap-0.5 rounded-md bg-contrast/[0.06] py-0.5 pr-0.5 pl-2 font-mono text-[11px] text-heading"
                     >
                       <span className="max-w-52 truncate">{model.id}</span>
                       <Button
@@ -905,7 +898,7 @@ function CustomProviderForm({
                     disabled={locked}
                   />
                 )}
-                <div className="max-h-36 overflow-y-auto rounded-lg border border-border-soft bg-surface p-1">
+                <div className="max-h-36 overflow-y-auto rounded-lg bg-surface/85 p-1">
                   {filteredDiscovered.length > 0 ? (
                     filteredDiscovered.map((model) => {
                       const checked =
@@ -913,15 +906,27 @@ function CustomProviderForm({
                       return (
                         <label
                           key={model.id}
-                          className="flex cursor-pointer items-center gap-2 rounded-md px-2 py-1 text-xs text-heading hover:bg-contrast/[0.04]"
+                          className="flex cursor-pointer items-center gap-2 rounded-md px-2 py-1 text-xs text-heading transition-colors hover:bg-contrast/[0.04]"
                         >
                           <input
                             type="checkbox"
+                            className="peer sr-only"
                             aria-label={model.id}
                             checked={checked}
                             disabled={locked}
                             onChange={() => toggleDiscoveredModel(model.id)}
                           />
+                          <span
+                            aria-hidden="true"
+                            className={cn(
+                              "grid size-3.5 shrink-0 place-items-center rounded-[4px] border transition-colors duration-150 peer-focus-visible:ring-2 peer-focus-visible:ring-focus-ring-400 peer-focus-visible:ring-offset-1",
+                              checked
+                                ? "border-transparent bg-solid text-on-solid"
+                                : "border-border-strong bg-transparent",
+                            )}
+                          >
+                            {checked && <Check size={10} strokeWidth={3} />}
+                          </span>
                           <span className="min-w-0 flex-1 truncate font-mono text-[11px]">
                             {model.id}
                           </span>

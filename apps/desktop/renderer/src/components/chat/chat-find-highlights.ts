@@ -124,6 +124,23 @@ function locateSegment(
   return segments.at(-1);
 }
 
+function buildLowerToRawIndexMap(raw: string, loweredLength: number): Int32Array {
+  const map = new Int32Array(loweredLength + 1);
+  let out = 0;
+  for (let i = 0; i < raw.length; i++) {
+    const code = raw.charCodeAt(i);
+    const step =
+      code >= 0xd800 && code <= 0xdbff && i + 1 < raw.length ? raw.slice(i, i + 2) : raw[i]!;
+    const folded = step.toLowerCase();
+    for (let j = 0; j < folded.length && out < loweredLength; j++) {
+      map[out++] = i;
+    }
+    if (step.length === 2) i++;
+  }
+  while (out <= loweredLength) map[out++] = raw.length;
+  return map;
+}
+
 /** Collects non-mutating DOM `Range` objects for every case-insensitive match within `container`. */
 export function collectElementMatchRanges(container: Element, rawQuery: string): Range[] {
   const needle = rawQuery.trim().toLowerCase();
@@ -133,18 +150,27 @@ export function collectElementMatchRanges(container: Element, rawQuery: string):
   const ranges: Range[] = [];
   for (const run of collectTextRuns(container)) {
     const lowered = run.text.toLowerCase();
+    const indexMap =
+      lowered.length === run.text.length
+        ? undefined
+        : buildLowerToRawIndexMap(run.text, lowered.length);
     let offset = 0;
     while (offset <= lowered.length - needle.length) {
       const found = lowered.indexOf(needle, offset);
       if (found === -1) break;
-      const startSeg = locateSegment(run.segments, found, false);
-      const endSeg = locateSegment(run.segments, found + needle.length, true);
+      const rawStart = indexMap ? indexMap[found]! : found;
+      let rawEnd = indexMap ? indexMap[found + needle.length]! : found + needle.length;
+      if (rawEnd <= rawStart && rawStart < run.text.length) {
+        const code = run.text.charCodeAt(rawStart);
+        const charWidth =
+          code >= 0xd800 && code <= 0xdbff && rawStart + 1 < run.text.length ? 2 : 1;
+        rawEnd = Math.min(run.text.length, rawStart + charWidth);
+      }
+      const startSeg = locateSegment(run.segments, rawStart, false);
+      const endSeg = locateSegment(run.segments, rawEnd, true);
       if (startSeg && endSeg) {
-        const startOffset = Math.max(0, Math.min(found - startSeg.start, startSeg.node.length));
-        const endOffset = Math.max(
-          0,
-          Math.min(found + needle.length - endSeg.start, endSeg.node.length),
-        );
+        const startOffset = Math.max(0, Math.min(rawStart - startSeg.start, startSeg.node.length));
+        const endOffset = Math.max(0, Math.min(rawEnd - endSeg.start, endSeg.node.length));
         const range = doc.createRange();
         range.setStart(startSeg.node, startOffset);
         range.setEnd(endSeg.node, endOffset);
@@ -156,7 +182,11 @@ export function collectElementMatchRanges(container: Element, rawQuery: string):
   return ranges;
 }
 
-export function clearChatFindHighlights(): void {
+let activeHighlightOwner: symbol | undefined;
+
+export function clearChatFindHighlights(owner?: symbol): void {
+  if (owner !== undefined && activeHighlightOwner !== owner) return;
+  activeHighlightOwner = undefined;
   if (!supportsCustomHighlights()) return;
   CSS.highlights.delete(CHAT_FIND_HIGHLIGHT);
   CSS.highlights.delete(CHAT_FIND_ACTIVE_HIGHLIGHT);
@@ -170,14 +200,16 @@ export function applyChatFindHighlights({
   root,
   query,
   activeMatch,
+  owner,
 }: {
   readonly root: Element | null;
   readonly query: string;
   readonly activeMatch?: ChatFindMatch;
+  readonly owner?: symbol;
 }): Range | null {
   const needle = query.trim();
   if (!root || !needle) {
-    clearChatFindHighlights();
+    clearChatFindHighlights(owner);
     return null;
   }
 
@@ -193,6 +225,8 @@ export function applyChatFindHighlights({
       activeRange = rowRanges[activeMatch.occurrenceInMessage] ?? rowRanges[0] ?? null;
     }
   }
+
+  activeHighlightOwner = owner;
 
   if (supportsCustomHighlights()) {
     // Clear previous find highlights before registering new ones so stale ranges never linger.

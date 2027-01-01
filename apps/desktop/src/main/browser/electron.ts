@@ -260,12 +260,19 @@ export function createWindowBrowser(window: BrowserWindow) {
         return ({ width, quality, crop }) => {
           const size = image.getSize();
           const part = crop
-            ? image.crop({
-                x: Math.round(crop.x * size.width),
-                y: Math.round(crop.y * size.height),
-                width: Math.max(1, Math.round(crop.width * size.width)),
-                height: Math.max(1, Math.round(crop.height * size.height)),
-              })
+            ? (() => {
+                const x = Math.max(0, Math.min(Math.round(crop.x * size.width), size.width - 1));
+                const y = Math.max(0, Math.min(Math.round(crop.y * size.height), size.height - 1));
+                const rectWidth = Math.max(
+                  1,
+                  Math.min(Math.round(crop.width * size.width), size.width - x),
+                );
+                const rectHeight = Math.max(
+                  1,
+                  Math.min(Math.round(crop.height * size.height), size.height - y),
+                );
+                return image.crop({ x, y, width: rectWidth, height: rectHeight });
+              })()
             : image;
           return part.resize({ width, quality: "best" }).toJPEG(quality).toString("base64");
         };

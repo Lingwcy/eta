@@ -1,11 +1,11 @@
 import type { ReactNode } from "react";
 import { cva, type VariantProps } from "class-variance-authority";
 
-const alertVariants = cva("rounded-xl border px-4 py-3 text-sm break-words", {
+const alertVariants = cva("rounded-lg px-3 py-2 text-xs/5 break-words", {
   variants: {
     tone: {
-      error: "border-danger-border-200 bg-danger-tint-50 text-danger-text-700",
-      warning: "border-warning-border-200 bg-warning-tint-50 text-warning-text-900",
+      error: "bg-danger-tint-50 text-danger-text-700",
+      warning: "bg-warning-tint-50 text-warning-text-900",
     },
   },
   defaultVariants: { tone: "error" },
