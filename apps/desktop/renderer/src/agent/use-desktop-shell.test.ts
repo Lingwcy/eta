@@ -191,3 +191,83 @@ test("toggleTerminal opens/closes the right inspector on the terminal tab and ap
   });
   expect(fixture.select).toHaveBeenCalledWith("draft");
 });
+
+test("openWorkspaceTerminal opens a workspace shell and openWorkspaceTarget invokes openFileTarget with error reporting", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const terminalCall = vi.fn(async () => ({
+    terminalId: "term-1",
+    targetKind: "local",
+    cwd: "/repo/eta",
+    shell: "/bin/zsh",
+    cols: 80,
+    rows: 24,
+    status: "running",
+  }));
+  const openFileTarget = vi
+    .fn()
+    .mockResolvedValueOnce(undefined)
+    .mockRejectedValueOnce(new Error("Editor missing"));
+  Object.defineProperty(window, "eta", {
+    configurable: true,
+    value: {
+      terminal: terminalCall,
+      subscribeTerminal: vi.fn(() => () => {}),
+      openFileTarget,
+    },
+  });
+
+  let shell!: ReturnType<typeof useDesktopShell>;
+  function Harness() {
+    shell = useDesktopShell();
+    return null;
+  }
+
+  const container = document.createElement("div");
+  document.body.append(container);
+  root = createRoot(container);
+  await act(async () => root!.render(createElement(Harness)));
+
+  await act(async () => {
+    shell.openWorkspaceTerminal({ id: "ws-1", kind: "worktree", cwd: "/repo/eta-wt" }, "eta-wt");
+  });
+  expect(shell.inspectorOpen).toBe(true);
+  expect(shell.inspectorContent).toBe("terminal");
+  expect(terminalCall).toHaveBeenCalledWith(
+    expect.objectContaining({
+      type: "create",
+      target: { kind: "workspace", workspaceId: "ws-1" },
+    }),
+  );
+
+  await act(async () => {
+    shell.openWorkspaceTarget("ws-1", { kind: "editor", editorId: "cursor" });
+    await Promise.resolve();
+  });
+  expect(openFileTarget).toHaveBeenNthCalledWith(1, {
+    workspaceId: "ws-1",
+    path: ".",
+    mode: { kind: "editor", editorId: "cursor" },
+  });
+  expect(shell.actionError).toBeNull();
+
+  await act(async () => {
+    shell.openWorkspaceTarget("ws-1", { kind: "default" });
+    await Promise.resolve();
+  });
+  expect(shell.actionError).not.toBeNull();
+
+  // Overlapping project menus and thread overlays release independently.
+  await act(async () => {
+    shell.setProjectOverlay(true);
+    shell.setProjectOverlay(true);
+  });
+  expect(shell.overlay).toBe(true);
+  await act(async () => {
+    shell.setProjectOverlay(false);
+  });
+  expect(shell.overlay).toBe(true);
+  await act(async () => {
+    shell.setProjectOverlay(false);
+  });
+  expect(shell.overlay).toBe(false);
+});

@@ -5,7 +5,7 @@ import { inspectedConversation, inspectedWorkspace, showScheduledTasks } from ".
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ConversationTab } from "./desktop-tabs";
 import { describeError, type Message } from "@/i18n/messages";
-import type { FileEditorOption } from "../../../src/shared/workspace-files.ts";
+import type { FileEditorOption, OpenFileTargetMode } from "../../../src/shared/workspace-files.ts";
 import { useFileViewer } from "./use-file-viewer";
 import { useProjectGit } from "./use-project-git";
 import { GitHubClient } from "./github-client";
@@ -17,7 +17,7 @@ import { useTabPresentations } from "./use-tab-presentations";
 import { useBrowserPages } from "@/browser/use-browser-pages";
 import type { InspectorContent } from "@/components/inspector/inspector-tabs";
 import { useCodeDiff } from "./use-code-diff";
-import { useTerminal } from "./use-terminal";
+import { pathBasename, useTerminal } from "./use-terminal";
 import { useThreadNotifications } from "./use-thread-notifications";
 
 export function useDesktopShell() {
@@ -170,6 +170,10 @@ export function useDesktopShell() {
   const [collapsed, setCollapsed] = useState(false);
   const [overlay, setOverlay] = useState(false);
   const [threadOverlay, setThreadOverlay] = useState(false);
+  const [projectOverlayCount, setProjectOverlayCount] = useState(0);
+  const setProjectOverlay = useCallback((open: boolean) => {
+    setProjectOverlayCount((count) => Math.max(0, count + (open ? 1 : -1)));
+  }, []);
   const toggleSidebar = useCallback(() => setCollapsed((value) => !value), []);
   const [searchOpen, setSearchOpen] = useState(false);
   const openSearch = useCallback(() => setSearchOpen(true), []);
@@ -204,6 +208,30 @@ export function useDesktopShell() {
     setInspectorContent("terminal");
     setInspectorExpanded(true);
   }, [inspectorOpen, activeInspectorContent, navigation.tabs, navigation.state]);
+  const openWorkspaceTerminal = useCallback(
+    (workspace: { id: string; kind: string; cwd: string }, label?: string) => {
+      if (isCloudId(workspace.id)) return;
+      const snapshot = navigation.tabs.getSnapshot?.() ?? navigation.state;
+      const targetTab = inspectedConversation(snapshot);
+      const tabId = targetTab?.id ?? navigation.tabs.newConversation(workspace.id);
+      terminal.createSession(tabId, {
+        target: { kind: "workspace", workspaceId: workspace.id },
+        targetLabel: label?.trim() || pathBasename(workspace.cwd),
+        isWorktree: workspace.kind === "worktree",
+      });
+      setInspectorContent("terminal");
+      setInspectorExpanded(true);
+    },
+    [navigation.tabs, navigation.state, terminal],
+  );
+  const openWorkspaceTarget = useCallback(
+    (workspaceId: string, mode: OpenFileTargetMode) => {
+      if (isCloudId(workspaceId) || typeof window.eta?.openFileTarget !== "function") return;
+      setActionError(null);
+      void window.eta.openFileTarget({ workspaceId, path: ".", mode }).catch(reportError);
+    },
+    [reportError],
+  );
   const appendTerminalContextToDraft = useCallback(
     (tabId: string, snippet: string) => {
       const snapshot = navigation.tabs.getSnapshot?.() ?? navigation.state;
@@ -301,6 +329,8 @@ export function useDesktopShell() {
     toggleInspector,
     terminal,
     toggleTerminal,
+    openWorkspaceTerminal,
+    openWorkspaceTarget,
     appendTerminalContextToDraft,
     inspectorContent: activeInspectorContent,
     selectInspectorContent,
@@ -338,7 +368,7 @@ export function useDesktopShell() {
     },
     collapsed,
     // Native web pages paint above the DOM, so search hides them like any other overlay.
-    overlay: overlay || threadOverlay || searchOpen,
+    overlay: overlay || threadOverlay || projectOverlayCount > 0 || searchOpen,
     searchOpen,
     setSearchOpen,
     findRequestId,
@@ -347,6 +377,7 @@ export function useDesktopShell() {
     toggleSidebar,
     setOverlay,
     setThreadOverlay,
+    setProjectOverlay,
     chooseProject,
     selectThread,
     reconnect,
