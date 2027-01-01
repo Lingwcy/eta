@@ -212,3 +212,50 @@ test("enforces disabled/unsupported states, bounded dedup memory, and prototype-
     reason: "disposed",
   });
 });
+
+test("handles createNotification and show failures without throwing or poisoning deduplication", () => {
+  const created: FakeNotification[] = [];
+  let mode: "throw-create" | "throw-show" | "ok" = "throw-create";
+  const controller = createDesktopNotifications({
+    isSupported: () => true,
+    createNotification: (options) => {
+      if (mode === "throw-create") throw new Error("notification subsystem unavailable");
+      const handle = new FakeNotification(options);
+      if (mode === "throw-show") {
+        handle.show = () => {
+          throw new Error("show failed");
+        };
+      }
+      created.push(handle);
+      return handle;
+    },
+    focusedContentsId: () => undefined,
+    onSelectThread: vi.fn(),
+  });
+
+  // Synchronous creation failure returns unsupported and does not poison seenEvents.
+  expect(controller.notify(makeRequest({ eventKey: "retryable-1" }))).toEqual({
+    delivered: false,
+    reason: "unsupported",
+  });
+
+  // Synchronous show failure releases listeners and does not poison seenEvents.
+  mode = "throw-show";
+  expect(controller.notify(makeRequest({ eventKey: "retryable-1" }))).toEqual({
+    delivered: false,
+    reason: "unsupported",
+  });
+  expect(created[0]!.listenerCount("click")).toBe(0);
+  expect(created[0]!.listenerCount("close")).toBe(0);
+  expect(created[0]!.listenerCount("failed")).toBe(0);
+
+  // Subsequent retry with the same eventKey succeeds once the OS subsystem recovers.
+  mode = "ok";
+  expect(controller.notify(makeRequest({ eventKey: "retryable-1" }))).toEqual({
+    delivered: true,
+  });
+  expect(controller.notify(makeRequest({ eventKey: "retryable-1" }))).toEqual({
+    delivered: false,
+    reason: "duplicate",
+  });
+});
