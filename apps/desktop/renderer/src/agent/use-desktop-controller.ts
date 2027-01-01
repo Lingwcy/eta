@@ -525,7 +525,9 @@ export function useDesktopController(
                 "off",
             });
           navigation.recordInput(id);
-          navigation.activity.watch(id);
+          navigation.activity.watch(id, {
+            previousLastResultId: snapshot?.lastResult?.operationId ?? null,
+          });
         } catch (error) {
           if (!threadId && draft.persistedId)
             navigation.tabs.updateConversation(tab.id, {

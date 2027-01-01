@@ -456,3 +456,204 @@ test("activity transitions notify activity subscribers without re-notifying runn
   activity.dispose();
   expect(activity.getActivities().size).toBe(0);
 });
+
+test("activity events emit for completion, failure, user approvals, and questions without false alarms", () => {
+  const { activity, emit } = fixture();
+  const events: import("./thread-activity").ThreadActivityEvent[] = [];
+  const off = activity.subscribeEvents((event) => events.push(event));
+
+  // 1. Auto-reviewing approval stays silent; once escalated it notifies once per approval ID.
+  activity.watch("t1");
+  const priorResult = {
+    operationId: "op-old",
+    kind: "run" as const,
+    startedAt: 1,
+    endedAt: 2,
+    status: "completed" as const,
+    fromTipId: null,
+    tipId: null,
+  };
+  emit(
+    "t1",
+    snapshot({
+      operation: { ...active.operation!, id: "op-1", waitingForApproval: true },
+      lastResult: priorResult,
+      approvals: [
+        {
+          id: "apr-1",
+          toolTaskId: "task-1",
+          conversationId: "t1",
+          tool: "bash",
+          args: { command: "rm -rf build" },
+          reason: "Needs approval outside workspace",
+          mode: "workspace-write",
+          revision: 1,
+          networkAccess: false,
+          readableRoots: [],
+          writableRoots: [],
+          status: "pending",
+          review: { status: "reviewing" },
+        },
+      ],
+    }),
+  );
+  expect(events).toEqual([]);
+
+  const escalatedApproval = snapshot({
+    operation: { ...active.operation!, id: "op-1", waitingForApproval: true },
+    lastResult: priorResult,
+    approvals: [
+      {
+        id: "apr-1",
+        toolTaskId: "task-1",
+        conversationId: "t1",
+        tool: "bash",
+        args: { command: "rm -rf build" },
+        reason: "Needs approval outside workspace",
+        mode: "workspace-write",
+        revision: 1,
+        networkAccess: false,
+        readableRoots: [],
+        writableRoots: [],
+        status: "pending",
+        review: { status: "escalated" },
+      },
+    ],
+  });
+  emit("t1", escalatedApproval);
+  emit("t1", escalatedApproval);
+  expect(events).toEqual([
+    {
+      kind: "approval",
+      threadId: "t1",
+      requestId: "apr-1",
+      summary: "Needs approval outside workspace",
+    },
+  ]);
+
+  // 2. Question emits once per request ID.
+  const questionSnap = snapshot({
+    operation: { ...active.operation!, id: "op-1", waitingForApproval: true },
+    lastResult: priorResult,
+    questions: [
+      {
+        id: "q-1",
+        questions: [{ id: "choice", question: "Ship now?", options: [] }],
+      },
+    ],
+  });
+  emit("t1", questionSnap);
+  emit("t1", questionSnap);
+  expect(events).toHaveLength(2);
+  expect(events[1]).toEqual({
+    kind: "question",
+    threadId: "t1",
+    requestId: "q-1",
+    summary: "Ship now?",
+  });
+
+  // 3. Completion emits with the last assistant message of the current turn.
+  emit(
+    "t1",
+    snapshot({
+      operation: null,
+      lastResult: {
+        operationId: "op-1",
+        kind: "run",
+        startedAt: 10,
+        endedAt: 20,
+        status: "completed",
+        fromTipId: null,
+        tipId: null,
+      },
+      transcript: [
+        {
+          id: "m1",
+          type: "message",
+          message: { role: "user", content: "Deploy", timestamp: 10 },
+        },
+        {
+          id: "m2",
+          type: "message",
+          message: {
+            role: "assistant",
+            content: [{ type: "text", text: "Deployed successfully." }],
+            api: "openai-responses",
+            provider: "openai",
+            model: "gpt-5",
+            usage: {
+              input: 1,
+              output: 1,
+              cacheRead: 0,
+              cacheWrite: 0,
+              totalTokens: 2,
+              cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+            },
+            stopReason: "stop",
+            timestamp: 20,
+          },
+        },
+      ],
+    }),
+  );
+  expect(events[2]).toEqual({
+    kind: "completed",
+    threadId: "t1",
+    operationId: "op-1",
+    replyText: "Deployed successfully.",
+  });
+
+  // 4. User-aborted run does not emit any notification.
+  activity.watch("t2");
+  emit("t2", snapshot({ operation: { ...active.operation!, id: "op-2" } }));
+  emit(
+    "t2",
+    snapshot({
+      operation: null,
+      lastResult: {
+        operationId: "op-2",
+        kind: "run",
+        startedAt: 10,
+        endedAt: 15,
+        status: "aborted",
+        fromTipId: null,
+        tipId: null,
+      },
+    }),
+  );
+  expect(events).toHaveLength(3);
+
+  // 5. Compaction finishing with an older lastResult does not falsely notify completion.
+  activity.watch("t3");
+  emit("t3", snapshot({ compacting: true, lastResult: priorResult }));
+  emit("t3", snapshot({ compacting: false, lastResult: priorResult }));
+  expect(events).toHaveLength(3);
+
+  // 6. Fast settlement right after submit (before an active snapshot arrives) still emits failure.
+  activity.watch("t4", { previousLastResultId: "op-prev" });
+  emit(
+    "t4",
+    snapshot({
+      operation: null,
+      lastResult: {
+        operationId: "op-fast-fail",
+        kind: "run",
+        startedAt: 10,
+        endedAt: 11,
+        status: "failed",
+        fromTipId: null,
+        tipId: null,
+        error: { message: "Rate limited" },
+      },
+    }),
+  );
+  expect(events[3]).toEqual({
+    kind: "failed",
+    threadId: "t4",
+    operationId: "op-fast-fail",
+    errorMessage: "Rate limited",
+  });
+
+  off();
+  activity.dispose();
+});

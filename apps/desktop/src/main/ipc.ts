@@ -336,6 +336,8 @@ const Command = Schema.Union([
       seasonalTheme: Schema.optionalKey(Schema.Literals(seasonalThemes)),
       backgroundOnClose: Schema.optionalKey(Schema.Boolean),
       autoCheckUpdates: Schema.optionalKey(Schema.Boolean),
+      desktopNotifications: Schema.optionalKey(Schema.Boolean),
+      desktopNotificationSound: Schema.optionalKey(Schema.Boolean),
       sshConfigPath: Schema.optionalKey(Schema.NullOr(Id)),
     }),
   }),

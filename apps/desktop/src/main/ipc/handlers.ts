@@ -16,6 +16,12 @@ import { releaseUrl } from "../platform/updater.ts";
 import type { Updater } from "../platform/updater.ts";
 import type { DesktopSettings } from "../../shared/settings.ts";
 import { decodeBrowserCommand } from "../browser/electron.ts";
+import {
+  DesktopNotificationRequestSchema,
+  MAX_NOTIFICATION_THREAD_ID_LENGTH,
+  type DesktopNotificationRequest,
+} from "../../shared/notifications.ts";
+import type { DesktopNotificationsController } from "../platform/notifications.ts";
 import { TerminalCommandSchema, type TerminalCommand } from "../../shared/terminal.ts";
 import {
   clampTerminalCols,
@@ -53,6 +59,10 @@ const ChooseFilesOptionsSchema = Schema.Struct({
 const decodeChooseFilesOptions = Schema.decodeUnknownSync(ChooseFilesOptionsSchema, {
   onExcessProperty: "error",
 });
+const decodeDesktopNotificationRequest = Schema.decodeUnknownSync(
+  DesktopNotificationRequestSchema,
+  { onExcessProperty: "error" },
+);
 const MAX_TERMINAL_ID_LENGTH = 256;
 const MAX_TERMINAL_WRITE_BYTES = 1024 * 1024;
 const MAX_TERMINAL_ACK_CHARS = 10_000_000;
@@ -84,6 +94,7 @@ export function registerDesktopIpc({
   notifyLibrary,
   appearance,
   terminals,
+  notifications,
 }: {
   service: () => DesktopApplication;
   updater: () => Updater | undefined;
@@ -91,6 +102,7 @@ export function registerDesktopIpc({
   notifyLibrary: () => void;
   appearance: ReturnType<typeof createAppearanceController>;
   terminals: TerminalRegistry;
+  notifications?: DesktopNotificationsController;
 }) {
   const openWindow = windows.open;
   ipcMain.handle("eta:appearance", () => commandReply(async () => appearance.snapshot()));
@@ -105,9 +117,24 @@ export function registerDesktopIpc({
         command.type === "settings"
       ) {
         // dispatchCommand 已校验命令，settings 命令一定返回最新的设置
-        updater()?.setAutoCheck((value as DesktopSettings).autoCheckUpdates !== false);
-        await mainI18n.changeLanguage((value as DesktopSettings).locale ?? defaultLocale);
+        const updated = value as DesktopSettings;
+        updater()?.setAutoCheck(updated.autoCheckUpdates !== false);
+        notifications?.configure({
+          enabled: updated.desktopNotifications !== false,
+          sound: updated.desktopNotificationSound !== false,
+        });
+        await mainI18n.changeLanguage(updated.locale ?? defaultLocale);
         notifyLibrary();
+      }
+      if (
+        typeof command === "object" &&
+        command !== null &&
+        "type" in command &&
+        command.type === "delete-thread" &&
+        "id" in command &&
+        typeof command.id === "string"
+      ) {
+        notifications?.dismissThread(command.id);
       }
       return value;
     }),
@@ -312,4 +339,31 @@ export function registerDesktopIpc({
   ipcMain.handle("eta:read-clipboard-files", () =>
     commandReply(async () => readClipboardFilePaths(clipboard)),
   );
+
+  ipcMain.handle("eta:notify", (_event, rawRequest: unknown) =>
+    commandReply(async () => {
+      let request: DesktopNotificationRequest;
+      try {
+        request = decodeDesktopNotificationRequest(rawRequest);
+      } catch {
+        throw new CoreError({ code: "InvalidInput", message: "请求参数无效" });
+      }
+      if (!notifications) return { delivered: false as const, reason: "unsupported" as const };
+      return notifications.notify(request);
+    }),
+  );
+
+  ipcMain.on("eta:active-thread", (event, rawThreadId: unknown) => {
+    if (rawThreadId === null) {
+      notifications?.setActiveThread(event.sender.id, null);
+      return;
+    }
+    if (
+      typeof rawThreadId === "string" &&
+      rawThreadId.length > 0 &&
+      rawThreadId.length <= MAX_NOTIFICATION_THREAD_ID_LENGTH
+    ) {
+      notifications?.setActiveThread(event.sender.id, rawThreadId);
+    }
+  });
 }

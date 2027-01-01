@@ -142,6 +142,13 @@ export default {
     "Generate a title after the first message. Uses the chat model by default; choose another model if needed. Manual titles are preserved.",
   "conversationSettings.unavailable": "{{provider}}/{{modelId}} (unavailable)",
   "conversationSettings.useTheChatModel": "Use the chat model",
+  "conversationSettings.notifications": "Notifications",
+  "conversationSettings.desktopNotifications": "Desktop notifications",
+  "conversationSettings.desktopNotificationsDescription":
+    "Notify when a background chat finishes, needs approval or an answer, or fails. Click a notification to open that chat.",
+  "conversationSettings.notificationSound": "Notification sound",
+  "conversationSettings.notificationSoundDescription":
+    "Play the system notification sound when an alert arrives.",
   "permissionSettings.approvalForAccessOutsideTheSandbox":
     "Approval for access outside the sandbox",
   "permissionSettings.approver": "Approver",

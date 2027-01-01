@@ -549,3 +549,32 @@ test("custom provider bridge methods invoke eta:command with expected payloads",
     id: "relay",
   });
 });
+
+test("notification preload bridge invokes eta:notify, reports active thread, and filters open-thread events", async () => {
+  const payload = {
+    eventKey: "run:t1:op1:completed",
+    threadId: "t1",
+    kind: "completed" as const,
+    title: "Chat",
+    body: "Done",
+  };
+  transport.invoke.mockResolvedValueOnce({ ok: true, value: { delivered: true } });
+  await expect(bridge.notifyThread!(payload)).resolves.toEqual({ delivered: true });
+  expect(transport.invoke).toHaveBeenLastCalledWith("eta:notify", payload);
+
+  bridge.setActiveThread!("t1");
+  bridge.setActiveThread!(null);
+  expect(transport.send).toHaveBeenNthCalledWith(1, "eta:active-thread", "t1");
+  expect(transport.send).toHaveBeenNthCalledWith(2, "eta:active-thread", null);
+
+  const openedThreads: string[] = [];
+  const off = bridge.subscribeOpenThread!((threadId) => openedThreads.push(threadId));
+  for (const listener of transport.events) {
+    listener({}, "");
+    listener({}, 42);
+    listener({}, "t1");
+  }
+  expect(openedThreads).toEqual(["t1"]);
+  off();
+  expect(transport.events.size).toBe(0);
+});

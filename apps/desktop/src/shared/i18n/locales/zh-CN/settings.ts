@@ -133,6 +133,12 @@ export default {
     "首次发送后自动生成标题。默认使用该对话的模型，也可指定其他模型；手动修改的标题会保留。",
   "conversationSettings.unavailable": "{{provider}}/{{modelId}}（不可用）",
   "conversationSettings.useTheChatModel": "跟随对话模型",
+  "conversationSettings.notifications": "通知",
+  "conversationSettings.desktopNotifications": "桌面通知",
+  "conversationSettings.desktopNotificationsDescription":
+    "后台对话完成、需要你审批或回答、或运行出错时发送系统通知；点击通知可直接打开对应对话。",
+  "conversationSettings.notificationSound": "通知声音",
+  "conversationSettings.notificationSoundDescription": "收到桌面通知时播放系统提示音。",
   "permissionSettings.approvalForAccessOutsideTheSandbox": "越界请求审批",
   "permissionSettings.approver": "审批人",
   "permissionSettings.whoDecidesWhenTheAgentRequestsAccess":

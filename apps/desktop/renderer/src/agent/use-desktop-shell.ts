@@ -18,6 +18,7 @@ import { useBrowserPages } from "@/browser/use-browser-pages";
 import type { InspectorContent } from "@/components/inspector/inspector-tabs";
 import { useCodeDiff } from "./use-code-diff";
 import { useTerminal } from "./use-terminal";
+import { useThreadNotifications } from "./use-thread-notifications";
 
 export function useDesktopShell() {
   const desktop = useDesktopLibrary();
@@ -27,6 +28,7 @@ export function useDesktopShell() {
   const [scheduleCreation, setScheduleCreation] = useState<{ threadId: string }>();
   const currentScheduleCreation = useRef(scheduleCreation);
   const navigation = useDesktopTabs(desktop.library);
+  useThreadNotifications({ desktop, navigation });
   const [selectedSubagents, setSelectedSubagents] = useState<Record<string, string | undefined>>(
     {},
   );

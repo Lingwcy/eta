@@ -16,6 +16,10 @@ import type {
   UpdateComputeAccountInput,
 } from "@eta/compute";
 import type { AppearanceSnapshot } from "./appearance.ts";
+import type {
+  DesktopNotificationRequest,
+  DesktopNotificationResult,
+} from "./shared/notifications.ts";
 import type { TerminalCommand, TerminalEvent, TerminalSessionInfo } from "./shared/terminal.ts";
 import type { DesktopScheduleSnapshot } from "./shared/schedules.ts";
 import type { ScheduleRequest, ScheduleOccurrence } from "@eta/core/shared/schedules";
@@ -343,6 +347,9 @@ export interface DesktopBridge extends AgentBridge {
   installUpdate(): Promise<void>;
   openReleasePage(): Promise<void>;
   subscribeUpdate(listener: (state: UpdateState) => void): () => void;
+  notifyThread?(request: DesktopNotificationRequest): Promise<DesktopNotificationResult>;
+  setActiveThread?(threadId: string | null): void;
+  subscribeOpenThread?(listener: (threadId: string) => void): () => void;
 }
 
 declare global {

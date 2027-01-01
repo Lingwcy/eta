@@ -18,4 +18,12 @@ export default {
   "dialog.chooseApplication": "Choose an app to open the session record",
   "dialog.application": "Applications",
   "dialog.chooseSshConfig": "Choose an SSH config file",
+  "notification.defaultTitle": "Eta",
+  "notification.completedBody": "Finished responding.",
+  "notification.failedTitle": "Error · {{title}}",
+  "notification.failedBody": "The task stopped with an error.",
+  "notification.approvalTitle": "Approval needed · {{title}}",
+  "notification.approvalBody": "Action requires your approval to continue.",
+  "notification.questionTitle": "Question · {{title}}",
+  "notification.questionBody": "Waiting for your answer.",
 } as const;
