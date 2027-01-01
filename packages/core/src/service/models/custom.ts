@@ -42,6 +42,8 @@ const DISCOVERY_TIMEOUT_MS = 8_000;
 const PROBE_TIMEOUT_MS = 15_000;
 const MAX_DISCOVERY_BYTES = 2 * 1024 * 1024;
 const MAX_DISCOVERY_PAGES = 10;
+const MAX_DISCOVERY_REDIRECTS = 5;
+const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
 const DISCOVERY_TTL_MS = 5 * 60 * 1000;
 const DEFAULT_CONTEXT_WINDOW = 128_000;
 const DEFAULT_MAX_TOKENS = 16_384;
@@ -141,9 +143,12 @@ export function collectCustomProviderSecrets(config: {
 }
 
 export function scrubCustomProviderSecrets(text: string, secrets: ReadonlyArray<string>): string {
+  const ordered = [...new Set(secrets)]
+    .filter((secret) => secret.length >= 4)
+    .sort((a, b) => b.length - a.length);
   let result = text;
-  for (const secret of secrets) {
-    if (secret.length >= 4 && result.includes(secret)) {
+  for (const secret of ordered) {
+    if (result.includes(secret)) {
       result = result.replaceAll(secret, "[redacted]");
     }
   }
@@ -763,6 +768,48 @@ export function parseRemoteErrorMessage(
   return clipped ? `HTTP ${status}: ${clipped}` : `HTTP ${status}`;
 }
 
+async function fetchSameOriginCatalogPage(
+  url: string,
+  headers: Record<string, string>,
+  fetcher: typeof fetch,
+  signal: AbortSignal,
+): Promise<Response> {
+  const pageSignal = AbortSignal.any([signal, AbortSignal.timeout(DISCOVERY_TIMEOUT_MS)]);
+  let current = new URL(url);
+  for (let redirects = 0; ; redirects++) {
+    const response = await fetcher(current.toString(), {
+      method: "GET",
+      headers,
+      redirect: "manual",
+      signal: pageSignal,
+    });
+    if (!REDIRECT_STATUSES.has(response.status)) return response;
+    const location = response.headers.get("location");
+    void response.body?.cancel().catch(() => {});
+    if (!location) {
+      throw new Error(`HTTP ${response.status}: 模型目录重定向缺少 Location 头`);
+    }
+    if (redirects >= MAX_DISCOVERY_REDIRECTS) {
+      throw new Error("模型目录重定向次数过多");
+    }
+    let next: URL;
+    try {
+      next = new URL(location, current);
+    } catch {
+      throw new Error("模型目录重定向地址无效");
+    }
+    if (
+      (next.protocol !== "http:" && next.protocol !== "https:") ||
+      next.username ||
+      next.password ||
+      next.origin !== current.origin
+    ) {
+      throw new Error("模型目录拒绝跨源重定向以保护认证凭据");
+    }
+    current = next;
+  }
+}
+
 async function fetchCatalogUrl(
   url: string,
   config: CustomProviderConfig,
@@ -788,11 +835,7 @@ async function fetchCatalogUrl(
       parsed.searchParams.set("pageToken", pageToken);
       target = parsed.toString();
     }
-    const response = await fetcher(target, {
-      method: "GET",
-      headers,
-      signal: AbortSignal.any([signal, AbortSignal.timeout(DISCOVERY_TIMEOUT_MS)]),
-    });
+    const response = await fetchSameOriginCatalogPage(target, headers, fetcher, signal);
     const bytes = await readBoundedBytes(response, MAX_DISCOVERY_BYTES);
     const text = new TextDecoder().decode(bytes);
     if (!response.ok) {
