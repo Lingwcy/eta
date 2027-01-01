@@ -16,6 +16,8 @@ import {
   Archive,
   ArchiveRestore,
   ArrowUpRight,
+  Copy,
+  Download,
   FileText,
   Folder,
   FolderMinus,
@@ -50,6 +52,7 @@ const Actions = createContext<{
   edit: (value: Edit) => void;
   schedule?: (id: string) => void;
   openThread?: (id: string, workspaceId: string) => void;
+  exportThread?: (id: string, mode: "copy" | "save") => void;
   overlay: (open: boolean) => void;
 } | null>(null);
 
@@ -58,12 +61,14 @@ export function ThreadActionsProvider({
   onOverlay,
   onSchedule,
   onOpenThread,
+  onExportThread,
   children,
 }: {
   desktop: DesktopLibraryController;
   onOverlay: (open: boolean) => void;
   onSchedule?: (id: string) => void;
   onOpenThread?: (id: string, workspaceId: string) => void;
+  onExportThread?: (id: string, mode: "copy" | "save") => void;
   children: ReactNode;
 }) {
   const [edit, setEdit] = useState<Edit | null>(null);
@@ -79,6 +84,7 @@ export function ThreadActionsProvider({
         overlay: setMenuOpen,
         schedule: onSchedule,
         openThread: onOpenThread,
+        exportThread: onExportThread,
       }}
     >
       {children}
@@ -249,6 +255,24 @@ export function ThreadContextMenu({
             </ContextMenuItem>
           </ContextMenuContent>
         </ContextMenuSubmenu>
+        {actions.exportThread && (
+          <ContextMenuSubmenu>
+            <ContextMenuSubmenuTrigger disabled={desktop.busy}>
+              <Download size={16} />
+              {t("chat:threadActions.export")}
+            </ContextMenuSubmenuTrigger>
+            <ContextMenuContent submenu>
+              <ContextMenuItem onClick={() => actions.exportThread?.(thread.id, "copy")}>
+                <Copy size={16} />
+                {t("chat:threadActions.copyAsMarkdown")}
+              </ContextMenuItem>
+              <ContextMenuItem onClick={() => actions.exportThread?.(thread.id, "save")}>
+                <Download size={16} />
+                {t("chat:threadActions.saveAsMarkdown")}
+              </ContextMenuItem>
+            </ContextMenuContent>
+          </ContextMenuSubmenu>
+        )}
         <ContextMenuSeparator />
         <ContextMenuItem
           disabled={desktop.busy}

@@ -18,6 +18,7 @@ export default {
   "dialog.chooseApplication": "Choose an app to open the session record",
   "dialog.application": "Applications",
   "dialog.chooseSshConfig": "Choose an SSH config file",
+  "dialog.saveMarkdown": "Export chat as Markdown",
   "notification.defaultTitle": "Eta",
   "notification.completedBody": "Finished responding.",
   "notification.failedTitle": "Error · {{title}}",

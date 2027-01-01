@@ -33,8 +33,14 @@ export function App() {
       onOverlay={shell.setThreadOverlay}
       onSchedule={shell.addSchedule}
       onOpenThread={(id, workspaceId) => shell.navigation.tabs.openThread(id, workspaceId)}
+      onExportThread={shell.exportThread}
     >
       <ToastNotice message={shell.desktop.error ?? shell.actionError} />
+      <ToastNotice
+        message={shell.exportNotice?.message}
+        title={shell.exportNotice?.title}
+        type={shell.exportNotice?.type}
+      />
       {shell.creatingSchedule && shell.desktop.library && (
         <ScheduleForm
           key={shell.creatingSchedule}

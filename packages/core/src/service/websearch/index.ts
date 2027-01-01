@@ -38,8 +38,27 @@ import {
 
 const CACHE_TTL_MS = 3 * 60_000;
 const CACHE_MAX_ENTRIES = 64;
+const MAX_SESSION_AFFINITY_ENTRIES = 256;
 const UPSTREAM_COOLDOWN_MS = 30_000;
 const MAX_SNIPPET_CHARS = 1000;
+
+function sliceSurrogateSafe(text: string, maxChars: number): string {
+  if (text.length <= maxChars) return text;
+  let end = maxChars;
+  if (end > 0) {
+    const code = text.charCodeAt(end - 1);
+    if (code >= 0xd800 && code <= 0xdbff) end -= 1;
+  }
+  return text.slice(0, end);
+}
+
+function cloneSearchResponse(response: WebSearchResponse, cached: boolean): WebSearchResponse {
+  return {
+    ...response,
+    cached,
+    results: response.results.map((item) => ({ ...item })),
+  };
+}
 
 export interface WebSearchQueryInput {
   readonly query: string;
@@ -136,7 +155,7 @@ function deduplicateResults(
     seen.add(key);
     const snippet =
       item.snippet && item.snippet.length > MAX_SNIPPET_CHARS
-        ? `${item.snippet.slice(0, MAX_SNIPPET_CHARS - 1).trimEnd()}…`
+        ? `${sliceSurrogateSafe(item.snippet, MAX_SNIPPET_CHARS - 1).trimEnd()}…`
         : item.snippet;
     deduped.push(snippet ? { ...item, snippet } : item);
     if (deduped.length >= maxResults) break;
@@ -288,15 +307,27 @@ export function createWebSearchEngine(options: WebSearchEngineOptions): WebSearc
     return ordered;
   };
 
+  const recordSessionAffinity = (sessionId: string, providerId: WebSearchProviderId) => {
+    sessionAffinity.delete(sessionId);
+    sessionAffinity.set(sessionId, providerId);
+    while (sessionAffinity.size > MAX_SESSION_AFFINITY_ENTRIES) {
+      const oldest = sessionAffinity.keys().next().value;
+      if (oldest === undefined) break;
+      sessionAffinity.delete(oldest);
+    }
+  };
+
   const cacheKeyFor = (
     selection: WebSearchSelection,
     preferredModelProvider: string | undefined,
+    searxngUrl: string | null | undefined,
     models: WebSearchModels | undefined,
     query: NormalizedWebSearchQuery,
   ) =>
     JSON.stringify([
       selection,
       selection === "auto" ? (preferredModelProvider ?? "") : "",
+      normalizeSearxngUrl(searxngUrl) ?? "",
       webSearchModelProviderIds.map((id) => normalizeWebSearchModelId(models?.[id]) ?? ""),
       query.query.toLowerCase(),
       query.maxResults,
@@ -316,12 +347,12 @@ export function createWebSearchEngine(options: WebSearchEngineOptions): WebSearc
     // Refresh LRU order.
     cache.delete(key);
     cache.set(key, entry);
-    return { ...entry.value, cached: true };
+    return cloneSearchResponse(entry.value, true);
   };
 
   const writeCache = (key: string, value: WebSearchResponse) => {
     if (cache.has(key)) cache.delete(key);
-    cache.set(key, { expiresAt: now() + CACHE_TTL_MS, value: { ...value, cached: false } });
+    cache.set(key, { expiresAt: now() + CACHE_TTL_MS, value: cloneSearchResponse(value, false) });
     while (cache.size > CACHE_MAX_ENTRIES) {
       const oldest = cache.keys().next().value;
       if (oldest === undefined) break;
@@ -396,7 +427,7 @@ export function createWebSearchEngine(options: WebSearchEngineOptions): WebSearc
         const rawResults = await adapter.search(normalized, ctx);
         const deduped = deduplicateResults(rawResults, normalized.maxResults);
         if (execOptions.sessionId && deduped.length > 0) {
-          sessionAffinity.set(execOptions.sessionId, adapter.id);
+          recordSessionAffinity(execOptions.sessionId, adapter.id);
         }
         const model = activeModelFor(adapter, models);
         return {
@@ -455,6 +486,7 @@ export function createWebSearchEngine(options: WebSearchEngineOptions): WebSearc
       const key = cacheKeyFor(
         selection,
         execOptions.preferredModelProvider,
+        settings.searxngUrl,
         settings.models,
         normalized,
       );
@@ -526,7 +558,7 @@ export function createWebSearchEngine(options: WebSearchEngineOptions): WebSearc
             if (settled) return;
             settled = true;
             execOptions.signal?.removeEventListener("abort", onAbort);
-            resolve(res);
+            resolve(cloneSearchResponse(res, res.cached));
           },
           (err) => {
             if (settled) return;

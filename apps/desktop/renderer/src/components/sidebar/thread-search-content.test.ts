@@ -137,3 +137,22 @@ test("find-in-chat quick action filters cleanly and closes the dialog before tri
   expect(onClose).toHaveBeenCalledTimes(1);
   expect(onFindInChat).toHaveBeenCalledTimes(1);
 });
+
+test("markdown export quick actions filter cleanly and invoke copy/save handlers", async () => {
+  await act(async () => i18n.changeLanguage("en"));
+  const onClose = vi.fn();
+  const onCopyChatMarkdown = vi.fn();
+  const onSaveChatMarkdown = vi.fn();
+  await renderSearch({ onClose, onCopyChatMarkdown, onSaveChatMarkdown });
+  await setQuery("markdown");
+  expect(actionLabels()).toEqual(["Copy chat as Markdown", "Save chat as Markdown…"]);
+
+  const saveItem = [...document.querySelectorAll<HTMLElement>('[role="option"]')].find((option) =>
+    option.textContent?.includes("Save chat as Markdown…"),
+  );
+  expect(saveItem).toBeDefined();
+  await act(async () => saveItem!.click());
+  expect(onClose).toHaveBeenCalledTimes(1);
+  expect(onSaveChatMarkdown).toHaveBeenCalledTimes(1);
+  expect(onCopyChatMarkdown).not.toHaveBeenCalled();
+});

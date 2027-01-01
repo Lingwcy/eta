@@ -53,6 +53,8 @@ interface Props {
   onSkills: () => void;
   onToggleTerminal?: () => void;
   onFindInChat?: () => void;
+  onCopyChatMarkdown?: () => void;
+  onSaveChatMarkdown?: () => void;
   editors?: readonly FileEditorOption[];
   onOpenWorkspaceTerminal?: (workspace: SidebarWorkspace, name: string) => void;
   onOpenWorkspaceTarget?: (workspaceId: string, mode: OpenFileTargetMode) => void;
@@ -458,6 +460,8 @@ export function DesktopSidebar(props: Props) {
         onSkills={props.onSkills}
         onToggleTerminal={props.onToggleTerminal}
         onFindInChat={props.onFindInChat}
+        onCopyChatMarkdown={props.onCopyChatMarkdown}
+        onSaveChatMarkdown={props.onSaveChatMarkdown}
         onSchedules={() => {
           setScheduleView(true);
           props.onExpand();

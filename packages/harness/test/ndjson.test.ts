@@ -52,6 +52,24 @@ describe("NdjsonLineSplitter", () => {
     expect(oversizedBytes).toHaveLength(1);
     expect(oversizedBytes[0]).toBeGreaterThan(200);
   });
+
+  it("resets discard state before invoking onOversizedLine so a throwing callback does not poison later lines", () => {
+    const lines: string[] = [];
+    const splitter = new NdjsonLineSplitter({
+      maxLineBytes: 32,
+      onLine: (line) => lines.push(line),
+      onOversizedLine: () => {
+        throw new Error("oversized handler failed");
+      },
+    });
+    splitter.push(Buffer.from("x".repeat(40), "utf8"));
+    expect(() => splitter.push(Buffer.from("y\n", "utf8"))).toThrow("oversized handler failed");
+
+    // Subsequent valid lines must still be emitted normally.
+    splitter.push(Buffer.from('{"ok":true}\n', "utf8"));
+    splitter.flush();
+    expect(lines).toEqual(['{"ok":true}']);
+  });
 });
 
 it("bounds fragment metadata for megabytes of one-byte ACP reads under a small heap", async () => {

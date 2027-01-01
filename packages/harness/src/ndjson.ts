@@ -48,10 +48,12 @@ export class NdjsonLineSplitter {
       }
       const segment = buffer.subarray(offset, nlIndex);
       if (this.discarding) {
-        this.discardedBytes += segment.length;
-        this.onOversizedLine?.(this.discardedBytes, this.discardedHead);
+        const total = this.discardedBytes + segment.length;
+        const head = this.discardedHead;
         this.discarding = false;
         this.discardedBytes = 0;
+        this.discardedHead = "";
+        this.onOversizedLine?.(total, head);
       } else if (this.bufferedBytes + segment.length > this.maxLineBytes) {
         const total = this.bufferedBytes + segment.length;
         const head = this.head(segment);
@@ -66,9 +68,12 @@ export class NdjsonLineSplitter {
 
   flush(): void {
     if (this.discarding) {
-      this.onOversizedLine?.(this.discardedBytes, this.discardedHead);
+      const total = this.discardedBytes;
+      const head = this.discardedHead;
       this.discarding = false;
       this.discardedBytes = 0;
+      this.discardedHead = "";
+      this.onOversizedLine?.(total, head);
       return;
     }
     if (this.bufferedBytes === 0) return;
