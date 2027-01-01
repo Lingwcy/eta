@@ -302,28 +302,32 @@ function LaunchBar({
 
   return (
     <form
-      className="flex items-center gap-2 rounded-xl border border-border/70 bg-surface p-1.5 pl-3"
+      className="flex items-center gap-1.5 rounded-xl bg-contrast/[0.035] p-1.5 pl-3 transition-[background-color,box-shadow] duration-(--eta-duration-fast) focus-within:bg-surface focus-within:ring-2 focus-within:ring-focus-ring-400/50"
       onSubmit={(event) => {
         event.preventDefault();
         void launch();
       }}
     >
-      <Input
-        variant="embedded-compact"
-        aria-label={t("compute:launch.name")}
-        placeholder={t("compute:launch.name")}
-        value={name}
-        onChange={(event) => setName(event.target.value)}
-      />
-      <Select
-        value={hardware}
-        options={options}
-        size="compact"
-        variant="menu"
-        popupSizing="content"
-        label={t("compute:launch.hardware")}
-        onValueChange={setHardware}
-      />
+      <div className="min-w-0 flex-1">
+        <Input
+          variant="embedded-compact"
+          aria-label={t("compute:launch.name")}
+          placeholder={t("compute:launch.name")}
+          value={name}
+          onChange={(event) => setName(event.target.value)}
+        />
+      </div>
+      <div className="shrink-0">
+        <Select
+          value={hardware}
+          options={options}
+          size="compact"
+          variant="menu"
+          popupSizing="content"
+          label={t("compute:launch.hardware")}
+          onValueChange={setHardware}
+        />
+      </div>
       <Popover>
         <PopoverTrigger
           render={

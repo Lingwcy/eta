@@ -42,7 +42,7 @@ export function ThinkingLevelControl({
           value1: options[current]?.label,
         })}
         title={t("chat:thinkingLevelControl.adjustThinkingLevel")}
-        className="inline-flex h-6 shrink-0 cursor-pointer items-center gap-0.5 rounded-full bg-surface-hover/70 px-2 text-[11px] text-secondary outline-none hover:bg-surface-hover focus-visible:ring-2 focus-visible:ring-focus-ring-400 disabled:cursor-default"
+        className="inline-flex h-6 shrink-0 cursor-pointer items-center gap-0.5 rounded-full bg-contrast/[0.06] px-2 text-[11px] text-secondary outline-none transition-colors hover:bg-contrast/[0.09] focus-visible:ring-2 focus-visible:ring-focus-ring-400 disabled:cursor-default"
       >
         {options[current]?.label}
         {open ? (
@@ -84,17 +84,14 @@ export function ThinkingLevelControl({
             }}
           >
             <Slider.Control className="relative flex h-7 w-full touch-none items-center rounded-lg select-none">
-              <Slider.Track className="relative h-full w-full overflow-hidden rounded-lg bg-surface-subtle">
-                <Slider.Indicator className="h-full bg-surface-active" />
+              <Slider.Track className="relative h-full w-full overflow-hidden rounded-lg bg-contrast/[0.06]">
+                <Slider.Indicator className="h-full bg-contrast/[0.12]" />
                 <div
                   aria-hidden="true"
                   className="pointer-events-none absolute inset-y-0 right-3 left-3 flex items-center justify-between"
                 >
                   {options.map((option) => (
-                    <span
-                      key={option.value}
-                      className="h-2.5 w-0.5 rounded-full bg-control-muted/60"
-                    />
+                    <span key={option.value} className="h-2.5 w-0.5 rounded-full bg-contrast/20" />
                   ))}
                 </div>
               </Slider.Track>
@@ -102,7 +99,7 @@ export function ThinkingLevelControl({
                 inputRef={thumb}
                 getAriaLabel={() => t("chat:thinkingLevelControl.thinkingLevel2")}
                 getAriaValueText={(_formatted, index) => options[index]?.label ?? ""}
-                className="h-7 w-6 rounded-lg border border-border-strong bg-surface shadow-sm outline-none focus-visible:ring-2 focus-visible:ring-focus-ring-500"
+                className="h-6 w-5 cursor-grab rounded-[6px] bg-raised ring-1 ring-contrast/[0.12] shadow-[0_1px_3px_rgb(0_0_0/0.16)] outline-none transition-transform active:scale-[0.96] active:cursor-grabbing focus-visible:ring-2 focus-visible:ring-focus-ring-500"
               />
             </Slider.Control>
           </Slider.Root>

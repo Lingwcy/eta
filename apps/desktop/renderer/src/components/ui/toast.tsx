@@ -45,15 +45,21 @@ function ToastViewport() {
         {toasts.map((toast) => {
           const Icon =
             toast.type === "success" ? CircleCheck : toast.type === "info" ? Info : CircleAlert;
+          const iconTone =
+            toast.type === "success"
+              ? "text-success-text-600"
+              : toast.type === "info"
+                ? "text-info-text-600"
+                : "text-danger-text-600";
           return (
             <Toast.Root
               key={toast.id}
               toast={toast}
               swipeDirection="right"
-              className="eta-toast-motion pointer-events-auto rounded-xl border border-border/80 bg-surface p-3 text-heading shadow-lg shadow-black/8 motion-safe:data-starting-style:translate-x-4 motion-safe:data-starting-style:scale-[0.97] data-starting-style:opacity-0 data-ending-style:duration-(--eta-duration-exit) data-ending-style:ease-(--eta-ease-in) motion-safe:data-ending-style:translate-x-4 data-ending-style:opacity-0 data-limited:hidden"
+              className="eta-toast-motion pointer-events-auto rounded-[14px] bg-raised/92 px-3 py-2.5 text-heading ring-1 ring-contrast/[0.08] shadow-popup backdrop-blur-xl motion-safe:data-starting-style:translate-x-4 motion-safe:data-starting-style:scale-[0.97] data-starting-style:opacity-0 data-ending-style:duration-(--eta-duration-exit) data-ending-style:ease-(--eta-ease-in) motion-safe:data-ending-style:translate-x-4 data-ending-style:opacity-0 data-limited:hidden"
             >
               <Toast.Content className="flex items-start gap-2.5">
-                <Icon size={16} className="mt-0.5 shrink-0 text-subtle" aria-hidden="true" />
+                <Icon size={15} className={`mt-0.5 shrink-0 ${iconTone}`} aria-hidden="true" />
                 <div className="min-w-0 flex-1">
                   <Toast.Title className="text-xs font-medium" />
                   <Toast.Description className="mt-1 text-xs leading-relaxed break-words whitespace-pre-wrap text-subtle" />

@@ -31,6 +31,7 @@ const buttonVariants = cva(
         compact: "h-7 gap-1.5 px-2 text-xs",
         toolbar: "h-7 gap-1 px-1 text-xs font-normal",
         pill: "h-8 gap-1.5 rounded-full px-2.5 text-[13px] font-normal",
+        "pill-compact": "h-7 gap-1.5 rounded-full px-2.5 text-xs",
         row: "h-auto w-full justify-start px-2 py-1.5 text-left font-normal",
         "row-sm": "h-auto w-full justify-start px-2 py-1.5 text-left text-[13px] font-normal",
         "row-compact": "h-7 w-full justify-start px-2 text-left text-[13px] font-normal",
@@ -60,7 +61,7 @@ const buttonVariants = cva(
           "info",
           "accent",
         ],
-        size: ["default", "sm", "compact", "toolbar", "pill"],
+        size: ["default", "sm", "compact", "toolbar", "pill", "pill-compact"],
         className: "motion-safe:enabled:active:scale-[0.988]",
       },
       {

@@ -47,7 +47,8 @@ export function Select<T extends string>({
         className={cn(
           "group/select eta-press-motion relative flex w-full min-w-0 cursor-pointer items-center justify-between gap-2 rounded-lg border border-border bg-surface px-3 py-2 text-left text-sm text-heading outline-none hover:border-border-strong hover:bg-contrast/[0.03] focus-visible:ring-2 focus-visible:ring-focus-ring-400 disabled:opacity-50",
           size === "compact" && "h-7 w-auto rounded-lg px-2.5 py-0 text-xs",
-          variant === "menu" && "bg-panel hover:bg-surface-subtle",
+          variant === "menu" &&
+            "border-transparent bg-contrast/[0.055] hover:border-transparent hover:bg-contrast/[0.09]",
           className,
         )}
         {...triggerRipple}
@@ -70,7 +71,7 @@ export function Select<T extends string>({
         >
           <BaseSelect.Popup
             className={cn(
-              "origin-(--transform-origin) overflow-y-auto rounded-[10px] border border-contrast/12 bg-raised/95 p-1 text-xs font-normal text-heading shadow-popup outline-none backdrop-blur-xl select-none transition-[opacity,scale,translate] duration-(--eta-duration-normal) ease-(--eta-ease-out) motion-safe:data-starting-style:translate-y-1 motion-safe:data-starting-style:scale-[0.96] data-starting-style:opacity-0 data-ending-style:duration-(--eta-duration-exit) data-ending-style:ease-(--eta-ease-in) motion-safe:data-ending-style:scale-[0.97] data-ending-style:opacity-0 motion-reduce:duration-(--eta-duration-fast)",
+              "origin-(--transform-origin) overflow-y-auto rounded-[10px] bg-raised/95 p-1 text-xs font-normal text-heading ring-1 ring-contrast/[0.08] shadow-popup outline-none backdrop-blur-xl select-none transition-[opacity,scale,translate] duration-(--eta-duration-normal) ease-(--eta-ease-out) motion-safe:data-starting-style:translate-y-1 motion-safe:data-starting-style:scale-[0.96] data-starting-style:opacity-0 data-ending-style:duration-(--eta-duration-exit) data-ending-style:ease-(--eta-ease-in) motion-safe:data-ending-style:scale-[0.97] data-ending-style:opacity-0 motion-reduce:duration-(--eta-duration-fast)",
               popupSizing === "content"
                 ? "max-h-[min(240px,var(--available-height))] w-max min-w-40 max-w-[calc(100vw-32px)]"
                 : "max-h-[min(360px,var(--available-height))] min-w-(--anchor-width)",

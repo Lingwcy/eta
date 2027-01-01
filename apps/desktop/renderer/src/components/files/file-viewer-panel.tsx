@@ -79,7 +79,16 @@ export function FileViewerPanel({
   const [actionError, setActionError] = useState<Message>();
   const [highlight, setHighlight] = useState<HighlightState>();
   const [copiedPath, setCopiedPath] = useState<string>();
+  const [copyStatus, setCopyStatus] = useState("");
+  const copyTimerRef = useRef<number | undefined>(undefined);
   const targetLineRef = useRef<HTMLDivElement>(null);
+
+  useEffect(
+    () => () => {
+      if (copyTimerRef.current !== undefined) window.clearTimeout(copyTimerRef.current);
+    },
+    [],
+  );
 
   useEffect(() => {
     let cancelled = false;
@@ -207,10 +216,10 @@ export function FileViewerPanel({
               <div
                 key={tab.key}
                 className={cn(
-                  "group flex h-6 max-w-44 shrink-0 items-center rounded-md border text-xs transition-colors",
+                  "group flex h-6 max-w-44 shrink-0 items-center rounded-md text-xs transition-colors",
                   selected
-                    ? "border-border bg-surface text-heading"
-                    : "border-transparent text-subtle hover:bg-surface-hover/60 hover:text-heading",
+                    ? "bg-contrast/[0.07] font-medium text-heading"
+                    : "text-subtle hover:bg-contrast/[0.045] hover:text-heading",
                 )}
               >
                 <button
@@ -259,7 +268,9 @@ export function FileViewerPanel({
         >
           <RotateCw
             size={13}
-            className={loadingIdentity === resourceIdentity ? "animate-spin" : undefined}
+            className={
+              loadingIdentity === resourceIdentity ? "motion-safe:animate-spin" : undefined
+            }
             aria-hidden="true"
           />
         </Button>
@@ -268,7 +279,7 @@ export function FileViewerPanel({
       <div className="flex h-8 shrink-0 items-center gap-2 border-b border-border-soft bg-surface-soft/50 px-3">
         <nav
           aria-label={t("inspector:fileViewer.breadcrumb")}
-          className="min-w-0 flex-1 overflow-x-auto"
+          className="min-w-0 flex-1 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
         >
           <ol className="flex items-center gap-1 whitespace-nowrap text-xs text-subtle">
             {breadcrumbSegments.map((segment, index) => {
@@ -307,12 +318,24 @@ export function FileViewerPanel({
             onClick={() => {
               void navigator.clipboard
                 ?.writeText(copyTarget)
-                .then(() => setCopiedPath(copyTarget))
+                .then(() => {
+                  if (copyTimerRef.current !== undefined) window.clearTimeout(copyTimerRef.current);
+                  setCopiedPath(copyTarget);
+                  setCopyStatus(t("inspector:fileViewer.copiedPath"));
+                  copyTimerRef.current = window.setTimeout(() => {
+                    setCopiedPath(undefined);
+                    setCopyStatus("");
+                    copyTimerRef.current = undefined;
+                  }, 1500);
+                })
                 .catch(() => setCopiedPath(undefined));
             }}
           >
             {isCopied ? <Check size={13} /> : <Copy size={13} />}
           </Button>
+          <span className="sr-only" aria-live="polite" aria-atomic="true">
+            {copyStatus}
+          </span>
           {!cloud && (
             <>
               <Button
@@ -392,7 +415,7 @@ export function FileViewerPanel({
                 </Button>
                 {preview.reason === "binary" && (
                   <Button
-                    variant="outline"
+                    variant="secondary"
                     size="compact"
                     onClick={() => openExternal({ kind: "default" })}
                   >

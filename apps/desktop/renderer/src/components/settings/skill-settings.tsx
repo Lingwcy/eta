@@ -119,8 +119,8 @@ export function SkillSettings({
           description={t("settings:skillSettings.directoryChangesAreDiscoveredBeforeTheNext")}
         >
           <Button
-            variant="outline"
-            size="sm"
+            variant="secondary"
+            size="compact"
             disabled={loading}
             onClick={() => setRevision((value) => value + 1)}
           >
@@ -141,10 +141,10 @@ export function SkillSettings({
               }[source]
             }
           >
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-1.5">
               <Button
-                variant="outline"
-                size="sm"
+                variant="secondary"
+                size="compact"
                 disabled={busy || loading || Boolean(openingDirectory)}
                 aria-label={t("settings:skillSettings.openSkillDirectory", { path: path })}
                 onClick={() => void openDirectory(path)}
@@ -156,7 +156,7 @@ export function SkillSettings({
               {configuredPaths && (
                 <Button
                   variant="ghost-destructive"
-                  size="sm"
+                  size="compact"
                   disabled={busy || loading || Boolean(openingDirectory)}
                   onClick={() =>
                     void onChange({
@@ -177,8 +177,8 @@ export function SkillSettings({
           description={t("settings:skillSettings.chooseADirectoryContainingSkillFoldersOr")}
         >
           <Button
-            variant="outline"
-            size="sm"
+            variant="secondary"
+            size="compact"
             disabled={busy}
             onClick={() => {
               void window.eta

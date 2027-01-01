@@ -65,7 +65,7 @@ const statuses = {
   submodule: ["S", "text-violet-text-600 dark:text-violet-text-400"],
 } as const;
 const rowClass =
-  "flex h-7 w-full min-w-0 items-center gap-1.5 rounded-md px-2 text-left text-xs outline-none hover:bg-surface-hover/50 focus-visible:ring-2 focus-visible:ring-sky-text-500/60 dark:hover:bg-surface/5";
+  "flex h-7 w-full min-w-0 cursor-pointer items-center gap-1.5 rounded-md px-2 text-left text-xs outline-none transition-colors hover:bg-contrast/[0.045] focus-visible:ring-2 focus-visible:ring-focus-ring-400";
 
 export function DiffFileTree({
   files,
@@ -105,12 +105,12 @@ export function DiffFileTree({
               <Chevron size={14} className="shrink-0" aria-hidden="true" />
               <span className="min-w-0 flex-1 truncate">{node.name}</span>
               <span
-                className="mr-0.5 size-1.5 shrink-0 rounded-full bg-sky-fill-500/70"
+                className="mr-0.5 size-1.5 shrink-0 rounded-full bg-contrast/25"
                 aria-hidden="true"
               />
             </button>
             {open && (
-              <ul className="ml-[13px] border-l border-border/80 pl-2">
+              <ul className="ml-[13px] border-l border-border-soft pl-2">
                 {renderNodes(node.children)}
               </ul>
             )}
@@ -130,13 +130,20 @@ export function DiffFileTree({
             onClick={() => onSelect(file)}
             className={cn(
               rowClass,
-              "text-cyan-700 dark:text-cyan-300",
-              selected && "bg-sky-tint-100/80 dark:bg-sky-fill-400/10",
+              file.kind === "deleted" ? "text-subtle" : "text-heading",
+              selected && "bg-contrast/[0.07] font-medium",
             )}
           >
             <FileTypeIcon name={node.name} />
-            <span className="min-w-0 flex-1 truncate">{node.name}</span>
-            <span className={cn("shrink-0 tabular-nums", color)} aria-hidden="true">
+            <span
+              className={cn("min-w-0 flex-1 truncate", file.kind === "deleted" && "line-through")}
+            >
+              {node.name}
+            </span>
+            <span
+              className={cn("shrink-0 font-mono text-[11px] font-medium tabular-nums", color)}
+              aria-hidden="true"
+            >
               {status}
             </span>
           </button>
