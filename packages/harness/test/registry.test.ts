@@ -5,6 +5,7 @@ import { createModels, type Context } from "@earendil-works/pi-ai";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 import { agyFixture } from "./agy-fixture.ts";
 import { createAntigravityAdapter } from "../src/adapters/antigravity.ts";
+import { buildHarnessPrompt } from "../src/handoff.ts";
 import { ExternalHarnessRegistry } from "../src/registry.ts";
 import { ExternalHarnessSessionStore } from "../src/session-store.ts";
 import {
@@ -661,5 +662,22 @@ describe("ExternalHarnessRegistry", () => {
     const local = registry.createProviders()[0]!.getModels()[0]!;
     expect(registry.ownsTurn(local)).toBe(true);
     expect(registry.ownsTurn({ ...local, api: "google-generative-ai" })).toBe(false);
+  });
+
+  it("truncates mid-thread handoff history without splitting UTF-16 surrogate pairs", () => {
+    // Position 🚀 so that slicing the trailing 12,000 code units lands on its low surrogate.
+    const priorContent = `${"a".repeat(200)}🚀${"b".repeat(11_999)}`;
+    const prompt = buildHarnessPrompt(
+      {
+        messages: [
+          { role: "user", content: priorContent, timestamp: 1 },
+          { role: "user", content: "Continue", timestamp: 2 },
+        ],
+      },
+      { hasNativeSession: false },
+    );
+    expect(prompt.isWellFormed()).toBe(true);
+    expect(prompt).toContain("...\n" + "b".repeat(11_999));
+    expect(prompt).toContain("Continue");
   });
 });

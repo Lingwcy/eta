@@ -3,6 +3,18 @@ import type { Message } from "@earendil-works/pi-ai";
 const MAX_HANDOFF_CHARS = 12_000;
 const MAX_HANDOFF_MESSAGES = 12;
 
+function sliceTailSurrogateSafe(text: string, maxChars: number): string {
+  if (text.length <= maxChars) return text;
+  let start = text.length - maxChars;
+  if (start > 0 && start < text.length) {
+    const code = text.charCodeAt(start);
+    if (code >= 0xdc00 && code <= 0xdfff) {
+      start += 1;
+    }
+  }
+  return text.slice(start);
+}
+
 export interface HarnessPromptContext {
   readonly systemPrompt?: string;
   readonly messages: readonly Message[];
@@ -88,7 +100,7 @@ export function buildHarnessPrompt(
 
   let historyText = prior.join("\n\n");
   if (historyText.length > MAX_HANDOFF_CHARS) {
-    historyText = `...\n${historyText.slice(-MAX_HANDOFF_CHARS)}`;
+    historyText = `...\n${sliceTailSurrogateSafe(historyText, MAX_HANDOFF_CHARS)}`;
   }
 
   const heading = "Previous conversation context from this Eta thread";
