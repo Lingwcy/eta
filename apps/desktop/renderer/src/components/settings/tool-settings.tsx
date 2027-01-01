@@ -114,9 +114,9 @@ function WebSearchProviderRow({
     : undefined;
 
   return (
-    <div className="flex flex-wrap items-center gap-x-4 gap-y-2.5 py-3 min-[901px]:flex-nowrap">
-      <div className="grid size-9 shrink-0 place-items-center rounded-xl bg-contrast/[0.045]">
-        <WebSearchProviderIcon provider={provider.id} size={20} />
+    <div className="flex flex-wrap items-center gap-x-4 gap-y-2.5 py-2.5 min-[901px]:flex-nowrap">
+      <div className="grid size-8 shrink-0 place-items-center rounded-lg bg-contrast/[0.045]">
+        <WebSearchProviderIcon provider={provider.id} size={18} />
       </div>
       <div className="min-w-0 flex-1">
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
@@ -424,8 +424,8 @@ export function ToolSettings({
                   >
                     {renderNativeModelSelect(provider)}
                     <Button
-                      variant="outline"
-                      size="sm"
+                      variant="secondary"
+                      size="compact"
                       disabled={busy || isTesting || !provider.available}
                       onClick={() => void handleTest(provider.id)}
                     >
@@ -458,6 +458,7 @@ export function ToolSettings({
                         <>
                           <div className="w-52">
                             <Input
+                              variant="compact"
                               aria-label={t("settings:webSearchSettings.searxngUrlLabel")}
                               placeholder="http://localhost:8080"
                               value={searxngDraft}
@@ -474,7 +475,7 @@ export function ToolSettings({
                           </div>
                           <Button
                             variant="secondary"
-                            size="sm"
+                            size="compact"
                             disabled={
                               busy ||
                               savingKey ||
@@ -485,8 +486,8 @@ export function ToolSettings({
                             {t("settings:webSearchSettings.save")}
                           </Button>
                           <Button
-                            variant="ghost"
-                            size="sm"
+                            variant="ghost-muted"
+                            size="compact"
                             disabled={busy || savingKey}
                             onClick={() => {
                               setSearxngDraft(webSearch?.searxngUrl ?? "");
@@ -499,8 +500,8 @@ export function ToolSettings({
                       ) : (
                         <>
                           <Button
-                            variant="outline"
-                            size="sm"
+                            variant="secondary"
+                            size="compact"
                             disabled={busy || savingKey}
                             onClick={() => {
                               setSearxngDraft(webSearch?.searxngUrl ?? "");
@@ -513,8 +514,8 @@ export function ToolSettings({
                           </Button>
                           {webSearch?.searxngUrl && (
                             <Button
-                              variant="ghost"
-                              size="sm"
+                              variant="ghost-muted"
+                              size="compact"
                               disabled={busy || savingKey}
                               onClick={() => {
                                 setSearxngDraft("");
@@ -525,8 +526,8 @@ export function ToolSettings({
                             </Button>
                           )}
                           <Button
-                            variant="outline"
-                            size="sm"
+                            variant="ghost"
+                            size="compact"
                             disabled={busy || isTesting || !provider.available}
                             onClick={() => void handleTest(provider.id)}
                           >
@@ -553,6 +554,7 @@ export function ToolSettings({
                         <>
                           <div className="w-48">
                             <Input
+                              variant="compact"
                               type="password"
                               autoComplete="off"
                               aria-label={t("settings:webSearchSettings.apiKeyInput", {
@@ -575,15 +577,15 @@ export function ToolSettings({
                           </div>
                           <Button
                             variant="secondary"
-                            size="sm"
+                            size="compact"
                             disabled={savingKey || !draftKey}
                             onClick={() => void handleSaveKey(keyedId)}
                           >
                             {t("settings:webSearchSettings.save")}
                           </Button>
                           <Button
-                            variant="ghost"
-                            size="sm"
+                            variant="ghost-muted"
+                            size="compact"
                             disabled={savingKey}
                             onClick={() => {
                               setEditingKeyFor(null);
@@ -596,8 +598,8 @@ export function ToolSettings({
                       ) : (
                         <>
                           <Button
-                            variant="outline"
-                            size="sm"
+                            variant="secondary"
+                            size="compact"
                             disabled={busy || savingKey}
                             onClick={() => {
                               setEditingKeyFor(keyedId);
@@ -610,8 +612,8 @@ export function ToolSettings({
                           </Button>
                           {provider.authSource === "credential" && (
                             <Button
-                              variant="ghost"
-                              size="sm"
+                              variant="ghost-muted"
+                              size="compact"
                               disabled={busy || savingKey}
                               onClick={() => void handleRemoveKey(keyedId)}
                             >
@@ -619,8 +621,8 @@ export function ToolSettings({
                             </Button>
                           )}
                           <Button
-                            variant="outline"
-                            size="sm"
+                            variant="ghost"
+                            size="compact"
                             disabled={busy || isTesting || !provider.available}
                             onClick={() => void handleTest(provider.id)}
                           >
