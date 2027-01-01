@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 import { mkdir, readdir, readFile, realpath, rm, stat } from "node:fs/promises";
-import { basename, dirname, join } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import { Context, DateTime, Effect, Layer, Semaphore } from "effect";
 import { runGit } from "../../platform/git.ts";
 import type { GitBranch, WorktreeSummary } from "../../shared/git.ts";
@@ -36,11 +36,27 @@ const repositoryLocks = new Map<string, Promise<unknown>>();
 async function withRepositoryLock<A>(commonDir: string, run: () => Promise<A>) {
   const previous = repositoryLocks.get(commonDir) ?? Promise.resolve();
   const next = previous.then(run, run);
-  repositoryLocks.set(
-    commonDir,
-    next.catch(() => undefined),
+  const tail = next.then(
+    () => undefined,
+    () => undefined,
   );
+  repositoryLocks.set(commonDir, tail);
+  void tail.then(() => {
+    if (repositoryLocks.get(commonDir) === tail) repositoryLocks.delete(commonDir);
+  });
   return next;
+}
+
+/** Canonicalizes a path even if its leaf directory does not exist yet or was externally removed. */
+async function canonicalPath(target: string): Promise<string> {
+  const resolved = resolve(target);
+  try {
+    return await realpath(resolved);
+  } catch {
+    const parent = dirname(resolved);
+    if (parent === resolved) return resolved;
+    return join(await canonicalPath(parent), basename(resolved));
+  }
 }
 
 const git = async (cwd: string, args: readonly string[], message: string) => {
@@ -73,10 +89,13 @@ async function registeredWorktrees(root: string) {
  */
 async function forgetWorktree(commonDir: string, path: string) {
   const admin = join(commonDir, "worktrees");
+  const expected = await canonicalPath(join(path, ".git"));
   for (const name of await readdir(admin).catch(() => [])) {
-    const gitdir = (await readFile(join(admin, name, "gitdir"), "utf8").catch(() => "")).trim();
-    if (gitdir === join(path, ".git"))
-      await rm(join(admin, name), { recursive: true, force: true });
+    const entryDir = join(admin, name);
+    const gitdir = (await readFile(join(entryDir, "gitdir"), "utf8").catch(() => "")).trim();
+    if (!gitdir) continue;
+    const actual = await canonicalPath(resolve(entryDir, gitdir));
+    if (actual === expected) await rm(entryDir, { recursive: true, force: true });
   }
 }
 
@@ -158,12 +177,18 @@ export class WorktreeService extends Context.Service<
           "WorkspaceUnavailable",
         ).pipe(Effect.catch(() => Effect.succeed(undefined)));
         if (!registered) return receipt;
-        const present = registered.has(receipt.path);
-        const onDisk = yield* Effect.promise(() => exists(receipt.path));
-        let next = receipt;
-        if (receipt.status === "creating" && present && onDisk) {
-          const cwd = receipt.prefix ? join(receipt.path, receipt.prefix) : receipt.path;
-          const workspace = yield* workspaces.register(receipt.projectId, cwd).pipe(
+        const canonical = yield* Effect.promise(() =>
+          realpath(receipt.path).catch(() => receipt.path),
+        );
+        const present = registered.has(canonical) || registered.has(receipt.path);
+        const onDisk = yield* Effect.promise(() => exists(canonical));
+        let next =
+          present && onDisk && canonical !== receipt.path
+            ? { ...receipt, path: canonical }
+            : receipt;
+        if (next.status === "creating" && present && onDisk) {
+          const cwd = next.prefix ? join(next.path, next.prefix) : next.path;
+          const workspace = yield* workspaces.register(next.projectId, cwd).pipe(
             Effect.mapError(
               (error) =>
                 new CoreError({
@@ -172,28 +197,28 @@ export class WorktreeService extends Context.Service<
                 }),
             ),
           );
-          next = { ...receipt, workspaceId: workspace.id, status: "ready" };
-        } else if (receipt.status === "creating" && !present)
-          next = { ...receipt, status: "needs_reconciliation", reason: "创建未完成，可重试" };
-        else if (receipt.status === "removing")
+          next = { ...next, workspaceId: workspace.id, status: "ready" };
+        } else if (next.status === "creating" && !present)
+          next = { ...next, status: "needs_reconciliation", reason: "创建未完成，可重试" };
+        else if (next.status === "removing")
           next = present
-            ? { ...receipt, status: "ready" }
-            : { ...receipt, status: "removed", removedAt: receipt.removedAt ?? Date.now() };
-        else if (receipt.status === "ready" && (!present || !onDisk))
+            ? { ...next, status: "ready" }
+            : { ...next, status: "removed", removedAt: next.removedAt ?? Date.now() };
+        else if (next.status === "ready" && (!present || !onDisk))
           next = {
-            ...receipt,
+            ...next,
             status: "needs_reconciliation",
             reason: "工作区目录已在 Eta 之外被移动或删除",
           };
         else if (
           // Only Eta's own worktrees recover by themselves; unverified adopted directories stay flagged.
-          receipt.managed &&
-          receipt.status === "needs_reconciliation" &&
+          next.managed &&
+          next.status === "needs_reconciliation" &&
           present &&
           onDisk &&
-          receipt.workspaceId
+          next.workspaceId
         ) {
-          const { reason: _reason, ...rest } = receipt;
+          const { reason: _reason, ...rest } = next;
           next = { ...rest, status: "ready" };
         }
         if (next.status === "ready" && onDisk) {
@@ -251,6 +276,8 @@ export class WorktreeService extends Context.Service<
             message: "来源工作区不属于此项目的 Git 仓库",
           });
         const name = input.branch.name.trim();
+        if (!name || name.startsWith("-"))
+          return yield* new CoreError({ code: "InvalidInput", message: "分支名无效" });
         yield* adapter(
           "分支名无效",
           () => git(info.root, ["check-ref-format", "--branch", name], "分支名无效"),
@@ -294,7 +321,8 @@ export class WorktreeService extends Context.Service<
           baseSha = local.sha;
         }
         const id = randomUUID().slice(0, 8);
-        const path = join(managedRoot, `${basename(info.root)}-${id}`);
+        const canonicalManagedRoot = yield* Effect.promise(() => canonicalPath(managedRoot));
+        const path = join(canonicalManagedRoot, `${basename(info.root)}-${id}`);
         const createdAt = yield* now;
         const receipt: WorktreeReceipt = {
           projectId: input.projectId,
@@ -320,18 +348,18 @@ export class WorktreeService extends Context.Service<
           "无法创建 worktree",
           () =>
             withRepositoryLock(info.commonDir, async () => {
-              await mkdir(managedRoot, { recursive: true });
+              await mkdir(canonicalManagedRoot, { recursive: true });
               await git(
                 info.root,
                 input.branch.kind === "new"
-                  ? ["worktree", "add", "-b", name, path, baseSha]
-                  : ["worktree", "add", path, name],
+                  ? ["worktree", "add", "-b", name, "--", path, baseSha]
+                  : ["worktree", "add", "--", path, name],
                 "无法创建 worktree",
               );
               const canonical = await realpath(path);
               if (info.prefix && !(await exists(join(canonical, info.prefix)))) {
                 // The project's subdirectory does not exist at this base; never fall back to the root.
-                await git(info.root, ["worktree", "remove", canonical], "无法清理 worktree");
+                await git(info.root, ["worktree", "remove", "--", canonical], "无法清理 worktree");
                 throw new CoreError({
                   code: "InvalidInput",
                   message: `基线中不存在项目目录 ${info.prefix}`,
@@ -509,7 +537,7 @@ export class WorktreeService extends Context.Service<
                   // Never forced: Git refuses dirty or locked worktrees and Eta reports that instead.
                   await git(
                     receipt.commonDir,
-                    ["worktree", "remove", receipt.path],
+                    ["worktree", "remove", "--", receipt.path],
                     "无法移除 worktree",
                   );
                 else await forgetWorktree(receipt.commonDir, receipt.path);
