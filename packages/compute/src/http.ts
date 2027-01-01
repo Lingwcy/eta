@@ -45,6 +45,19 @@ export function normalizeApiBaseUrl(raw: string | undefined, fallback: string): 
   return candidate;
 }
 
+function mergeRequestHeaders(
+  ...sources: ReadonlyArray<Readonly<Record<string, string>> | undefined>
+): Record<string, string> {
+  const merged = new Map<string, readonly [string, string]>();
+  for (const source of sources) {
+    if (!source) continue;
+    for (const [name, value] of Object.entries(source)) {
+      merged.set(name.toLowerCase(), [name, value]);
+    }
+  }
+  return Object.fromEntries(merged.values());
+}
+
 /**
  * Default transport backed by `node:http` / `node:https`.
  * Unlike WHATWG `fetch()`, this also supports JSON request bodies on GET (required by AutoDL Pro API).
@@ -86,16 +99,16 @@ export const nodeHttpTransport: HttpTransport = (req) =>
         return;
       }
     }
-    const headers: Record<string, string> = {
-      Accept: "application/json",
-      ...req.headers,
-      ...(payload
+    const headers = mergeRequestHeaders(
+      { Accept: "application/json" },
+      req.headers,
+      payload
         ? {
             "Content-Type": "application/json",
             "Content-Length": String(payload.length),
           }
-        : {}),
-    };
+        : undefined,
+    );
 
     const transport = url.protocol === "https:" ? httpsRequest : httpRequest;
     const timeoutMs = req.timeoutMs ?? 20_000;
@@ -228,17 +241,20 @@ export async function requestJson<T>(
   if (response.status < 200 || response.status >= 300) {
     let detail = snippet(response.text);
     try {
-      const parsed = JSON.parse(response.text) as Record<string, unknown>;
-      const extracted =
-        (typeof parsed.msg === "string" && parsed.msg) ||
-        (typeof parsed.message === "string" && parsed.message) ||
-        (typeof parsed.error === "string" && parsed.error) ||
-        (parsed.error &&
-        typeof parsed.error === "object" &&
-        typeof (parsed.error as Record<string, unknown>).message === "string"
-          ? String((parsed.error as Record<string, unknown>).message)
-          : "");
-      if (extracted) detail = extracted;
+      const rawParsed: unknown = JSON.parse(response.text);
+      if (rawParsed && typeof rawParsed === "object" && !Array.isArray(rawParsed)) {
+        const parsed = rawParsed as Record<string, unknown>;
+        const extracted =
+          (typeof parsed.msg === "string" && parsed.msg) ||
+          (typeof parsed.message === "string" && parsed.message) ||
+          (typeof parsed.error === "string" && parsed.error) ||
+          (parsed.error &&
+          typeof parsed.error === "object" &&
+          typeof (parsed.error as Record<string, unknown>).message === "string"
+            ? String((parsed.error as Record<string, unknown>).message)
+            : "");
+        if (extracted) detail = extracted;
+      }
     } catch {
       // Keep plain-text snippet.
     }
