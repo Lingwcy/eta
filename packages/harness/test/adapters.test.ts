@@ -10,6 +10,7 @@ import {
 import {
   buildCodexArgs,
   createCodexAdapter,
+  parseCodexConfiguredModel,
   parseCodexModelsCache,
   parseCodexWhamUsage,
 } from "../src/adapters/codex.ts";
@@ -702,6 +703,49 @@ for (const e of events) process.stdout.write(JSON.stringify(e) + "\\n");
       fetch: async () => new Response("x".repeat(1024 * 1024 + 16), { status: 200 }),
     });
     await expect(adapter.readQuota?.("codex")).rejects.toThrow(/maximum allowed size/i);
+
+    const overflowHeaderAdapter = createCodexAdapter({
+      codexHome: dir,
+      fetch: async () =>
+        new Response("{}", {
+          status: 200,
+          headers: { "content-length": "9".repeat(400) },
+        }),
+    });
+    await expect(overflowHeaderAdapter.readQuota?.("codex")).rejects.toThrow(
+      /maximum allowed size/i,
+    );
+  });
+
+  it("ignores non-finite usage fields, falls back from overflow reset_at to reset_after_seconds, and scopes config.toml to top-level model", () => {
+    const quota = parseCodexWhamUsage(
+      {
+        rate_limit: {
+          primary_window: {
+            used_percent: 25,
+            limit_window_seconds: Number.POSITIVE_INFINITY,
+            reset_at: 1e20,
+            reset_after_seconds: 120,
+          },
+        },
+      },
+      1_700_000_000_000,
+    );
+    expect(quota).toEqual([
+      {
+        id: "primary",
+        name: "5h limit",
+        usedPercent: 25,
+        resetsAt: 1_700_000_120_000,
+      },
+    ]);
+
+    expect(parseCodexConfiguredModel('[profiles.fast]\nmodel = "o4-mini"\n')).toBeUndefined();
+    expect(
+      parseCodexConfiguredModel(
+        '# model = "ignored"\nmodel = "gpt-5.4" # default\n[profiles.fast]\nmodel = "o4-mini"\n',
+      ),
+    ).toBe("gpt-5.4");
   });
 });
 

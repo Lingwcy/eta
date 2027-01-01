@@ -84,4 +84,48 @@ describe("harness binary utilities", () => {
     });
     expect(found).toBeUndefined();
   });
+
+  it("spawnStreamingCommand rejects cleanly and terminates child when onLine throws", async () => {
+    const dir = await makeTempDir();
+    const script = join(dir, "emitter.mjs");
+    await writeFile(
+      script,
+      `#!/usr/bin/env node
+process.stdout.write('{"step":1}\\n');
+setTimeout(() => process.stdout.write('{"step":2}\\n'), 5000);
+`,
+      "utf8",
+    );
+    await chmod(script, 0o755);
+
+    const unhandled: unknown[] = [];
+    const onUncaught = (err: unknown) => unhandled.push(err);
+    process.on("uncaughtException", onUncaught);
+
+    try {
+      await expect(
+        spawnStreamingCommand(process.execPath, [script], {
+          cwd: dir,
+          onLine: () => {
+            throw new Error("callback exploded");
+          },
+        }),
+      ).rejects.toThrow("callback exploded");
+
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      expect(unhandled).toEqual([]);
+    } finally {
+      process.off("uncaughtException", onUncaught);
+    }
+  });
+
+  it("runCommand strictly enforces stderr output budget even for large single chunks", async () => {
+    const result = await runCommand(
+      process.execPath,
+      ["-e", 'process.stderr.write("e".repeat(400 * 1024))'],
+      { timeoutMs: 10_000 },
+    );
+    expect(result.exitCode).toBe(0);
+    expect(result.stderr.length).toBe(256 * 1024);
+  });
 });
