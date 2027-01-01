@@ -34,7 +34,7 @@ function DeviceEdge({ screen }: { screen: Screen }) {
   return (
     <div
       aria-hidden
-      className="absolute border border-border bg-surface-subtle shadow-lg"
+      className="absolute bg-surface-subtle shadow-lg ring-1 ring-contrast/[0.06]"
       style={deviceStyle(screen, 8)}
     />
   );
@@ -97,12 +97,12 @@ export function BrowserPanel({
             event.preventDefault();
             void navigate();
           }}
-          className="mx-auto flex h-8 min-w-0 max-w-[1100px] flex-1 items-center gap-2 rounded-full border border-border bg-surface-soft px-3 focus-within:border-border-control focus-within:bg-surface"
+          className="mx-auto flex h-8 min-w-0 max-w-[1100px] flex-1 items-center gap-2 rounded-full bg-contrast/[0.05] px-3 transition-[background-color,box-shadow] duration-(--eta-duration-fast) hover:bg-contrast/[0.07] focus-within:bg-surface focus-within:ring-2 focus-within:ring-focus-ring-400/60"
         >
           {tab.url ? (
-            <Globe2 size={15} className="shrink-0 text-muted" />
+            <Globe2 size={14} className="shrink-0 text-muted" aria-hidden="true" />
           ) : (
-            <Search size={15} className="shrink-0 text-muted" />
+            <Search size={14} className="shrink-0 text-muted" aria-hidden="true" />
           )}
           <input
             ref={addressInput}
@@ -112,16 +112,19 @@ export function BrowserPanel({
             value={address}
             onChange={(event) => setAddress(event.target.value)}
             onFocus={(event) => event.target.select()}
-            className="min-w-0 flex-1 bg-transparent text-[13px] text-strong outline-none"
+            className="min-w-0 flex-1 bg-transparent text-[13px] text-strong outline-none placeholder:text-subtle"
           />
         </form>
         {page?.agent && (
-          <div className="flex shrink-0 items-center gap-2">
-            <div role="status" className="flex items-center gap-1.5 text-xs text-muted">
+          <div className="flex shrink-0 items-center gap-1.5 rounded-full bg-contrast/[0.05] py-0.5 pr-0.5 pl-2.5">
+            <div
+              role="status"
+              className="flex items-center gap-1.5 text-xs font-medium text-heading"
+            >
               <RunningIndicator active={visible} />
               {t("browser:browserPanel.agentActive")}
             </div>
-            <Button variant="secondary" size="compact" onClick={() => command("interrupt")}>
+            <Button variant="secondary" size="pill-compact" onClick={() => command("interrupt")}>
               {t("browser:browserPanel.stopAgent")}
             </Button>
           </div>
@@ -153,8 +156,8 @@ export function BrowserPanel({
           </>
         ) : (
           <div className="mx-auto flex h-full max-w-[560px] flex-col items-center justify-center px-8 pb-14">
-            <div className="mb-4 flex size-11 items-center justify-center rounded-xl bg-surface-subtle">
-              <Globe2 size={22} strokeWidth={1.5} className="text-subtle" />
+            <div className="mb-4 flex size-11 items-center justify-center rounded-2xl bg-contrast/[0.045]">
+              <Globe2 size={21} strokeWidth={1.6} className="text-subtle" />
             </div>
             <h1 className="text-[17px] font-semibold tracking-tight text-heading">
               {t("browser:browserPanel.startHere")}

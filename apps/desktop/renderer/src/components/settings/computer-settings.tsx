@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { Check } from "lucide-react";
 import { t } from "@/i18n";
 import { Button } from "@/components/ui/button";
 import { SettingsSection, SettingsRow } from "./settings-section";
@@ -69,8 +70,9 @@ export function ComputerSettings({
         }
       >
         <Button
-          variant="outline"
-          size="sm"
+          variant="secondary"
+          size="compact"
+          selected={enabled}
           aria-label={t("settings:permissionSettings.computerUse")}
           aria-pressed={enabled}
           disabled={busy || (!enabled && (!status || unsupported))}
@@ -83,16 +85,19 @@ export function ComputerSettings({
         <>
           <SettingsRow
             title={t("settings:permissionSettings.screenRecording")}
-            description={t(
-              status.screen
-                ? "settings:permissionSettings.permissionGranted"
-                : "settings:permissionSettings.permissionRequired",
-            )}
+            description={
+              status.screen ? undefined : t("settings:permissionSettings.permissionRequired")
+            }
           >
-            {!status.screen && (
+            {status.screen ? (
+              <span className="inline-flex items-center gap-1 rounded-full bg-success-tint-50 px-2 py-0.5 text-[11px] font-medium text-success-text-700">
+                <Check size={11} aria-hidden="true" />
+                {t("settings:permissionSettings.permissionGranted")}
+              </span>
+            ) : (
               <Button
-                variant="outline"
-                size="sm"
+                variant="secondary"
+                size="compact"
                 disabled={busy}
                 onClick={() => void permission("screen")}
               >
@@ -102,16 +107,19 @@ export function ComputerSettings({
           </SettingsRow>
           <SettingsRow
             title={t("settings:permissionSettings.accessibility")}
-            description={t(
-              status.accessibility
-                ? "settings:permissionSettings.permissionGranted"
-                : "settings:permissionSettings.permissionRequired",
-            )}
+            description={
+              status.accessibility ? undefined : t("settings:permissionSettings.permissionRequired")
+            }
           >
-            {!status.accessibility && (
+            {status.accessibility ? (
+              <span className="inline-flex items-center gap-1 rounded-full bg-success-tint-50 px-2 py-0.5 text-[11px] font-medium text-success-text-700">
+                <Check size={11} aria-hidden="true" />
+                {t("settings:permissionSettings.permissionGranted")}
+              </span>
+            ) : (
               <Button
-                variant="outline"
-                size="sm"
+                variant="secondary"
+                size="compact"
                 disabled={busy}
                 onClick={() => void permission("accessibility")}
               >
