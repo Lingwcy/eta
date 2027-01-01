@@ -36,6 +36,7 @@ createInterface({ input: process.stdin }).on("line", (line) => {
   const { id, method, params } = JSON.parse(line);
   switch (method) {
     case "initialize":
+      if (scenario === "hang-init") return;
       send({
         id,
         result: {

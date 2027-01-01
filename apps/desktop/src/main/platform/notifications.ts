@@ -135,14 +135,18 @@ export function createDesktopNotifications(options: DesktopNotificationsOptions)
         return { delivered: false, reason: "focused" };
       }
 
-      rememberEvent(request.eventKey);
-      dismissThread(request.threadId);
+      let notification: NativeNotificationHandle;
+      try {
+        notification = options.createNotification({
+          title: request.title,
+          body: request.body,
+          silent: !sound,
+        });
+      } catch {
+        return { delivered: false, reason: "unsupported" };
+      }
 
-      const notification = options.createNotification({
-        title: request.title,
-        body: request.body,
-        silent: !sound,
-      });
+      dismissThread(request.threadId);
 
       let released = false;
       const release = () => {
@@ -177,6 +181,7 @@ export function createDesktopNotifications(options: DesktopNotificationsOptions)
         release();
         return { delivered: false, reason: "unsupported" };
       }
+      rememberEvent(request.eventKey);
       return { delivered: true };
     },
 

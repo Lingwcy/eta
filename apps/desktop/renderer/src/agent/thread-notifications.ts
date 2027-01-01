@@ -9,10 +9,21 @@ import type { ThreadActivityEvent } from "./thread-activity";
 
 const DEFAULT_PREVIEW_LENGTH = 140;
 
+function sliceCodeUnitsSafe(value: string, maxUnits: number): string {
+  if (value.length <= maxUnits) return value;
+  let end = Math.max(0, maxUnits);
+  if (end > 0) {
+    const lastCode = value.charCodeAt(end - 1);
+    if (lastCode >= 0xd800 && lastCode <= 0xdbff) end--;
+  }
+  return value.slice(0, end);
+}
+
 function clip(value: string, maxLen: number): string {
   const collapsed = value.replace(/\s+/gu, " ").trim();
   if (collapsed.length <= maxLen) return collapsed;
-  return `${collapsed.slice(0, Math.max(1, maxLen - 1)).trimEnd()}…`;
+  if (maxLen <= 1) return "…";
+  return `${sliceCodeUnitsSafe(collapsed, maxLen - 1).trimEnd()}…`;
 }
 
 function stripInlineMarkdown(line: string): string {
@@ -77,9 +88,7 @@ function summarizePlain(
 }
 
 function normalizeEventKey(raw: string): string {
-  return raw.length <= MAX_NOTIFICATION_EVENT_KEY_LENGTH
-    ? raw
-    : raw.slice(0, MAX_NOTIFICATION_EVENT_KEY_LENGTH);
+  return sliceCodeUnitsSafe(raw, MAX_NOTIFICATION_EVENT_KEY_LENGTH);
 }
 
 /** Formats a watched thread lifecycle event into a validated desktop notification payload. */

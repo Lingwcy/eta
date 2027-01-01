@@ -201,6 +201,67 @@ describe("ACP process reuse", () => {
     const reply = events.find((event) => event.type === "text_delta");
     if (reply) expect(alive(Number(reply.delta))).toBe(false);
   });
+
+  it("rejects queued turns without spawning a new process after closeSessions", async () => {
+    const { turn, trace, adapter, events } = await setup("cancel");
+    const first = turn({ sessionKey: "thread" });
+    first.catch(() => {});
+    await expect
+      .poll(() => events.some((event) => event.type === "text_delta" && event.delta === "ready"))
+      .toBe(true);
+
+    const second = turn({ sessionKey: "thread", prompt: "second" });
+    second.catch(() => {});
+    await adapter.closeSessions!("thread");
+
+    await expect(first).rejects.toThrow();
+    await expect(second).rejects.toThrow(/shutting down/);
+    expect((await trace()).filter((row) => row.argv)).toHaveLength(1);
+  }, 15_000);
+
+  it("aborts in-flight startup on closeSessions and handles already-aborted listModels", async () => {
+    const { turn, bin } = await setup("hang-init");
+    const adapter = createAcpAdapter({
+      id: "gemini",
+      name: "Test",
+      command: "x",
+      args: () => [],
+      login: "x",
+    });
+    cleanup.push(async () => adapter.dispose?.());
+
+    const pending = turn({ sessionKey: "thread" }, adapter);
+    pending.catch(() => {});
+    await new Promise((resolve) => setTimeout(resolve, 40));
+    await adapter.closeSessions!("thread");
+    await expect(pending).rejects.toThrow();
+
+    const startedAt = Date.now();
+    const models = await adapter.listModels(bin, AbortSignal.abort());
+    expect(Date.now() - startedAt).toBeLessThan(400);
+    expect(models.map((item) => item.id)).toEqual(["default"]);
+    await adapter.dispose!();
+  }, 15_000);
+
+  it("does not send a second session/prompt when aborted during busy retry backoff", async () => {
+    const { turn, trace } = await setup("busy");
+    const controller = new AbortController();
+    const running = turn({ signal: controller.signal });
+    running.catch(() => {});
+    await expect
+      .poll(async () => {
+        try {
+          return (await trace()).filter((row) => row.method === "session/prompt").length;
+        } catch {
+          return 0;
+        }
+      })
+      .toBe(1);
+    controller.abort();
+    await expect(running).rejects.toThrow("Aborted");
+    await new Promise((resolve) => setTimeout(resolve, 350));
+    expect((await trace()).filter((row) => row.method === "session/prompt")).toHaveLength(1);
+  }, 15_000);
 });
 
 describe("AcpPeer", () => {

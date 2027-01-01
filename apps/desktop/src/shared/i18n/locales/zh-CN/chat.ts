@@ -4,6 +4,13 @@ export default {
   "codeBlock.wrap": "自动换行",
   "codeBlock.copy": "复制代码",
   "codeBlock.copied": "已复制",
+  "find.ariaLabel": "在对话中查找",
+  "find.placeholder": "在对话中查找…",
+  "find.matchCount": "{{current}} / {{total}}",
+  "find.noResults": "无结果",
+  "find.previous": "上一个匹配项",
+  "find.next": "下一个匹配项",
+  "find.close": "关闭查找",
 
   "useDesktopController.temporaryWorkspaceUnsupported":
     "升级此 Bot 后即可不在项目中工作，也可以先选择一个项目。",
