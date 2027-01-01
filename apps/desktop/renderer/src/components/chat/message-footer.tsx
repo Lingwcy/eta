@@ -157,6 +157,7 @@ export function MessageFooter({
 
   return (
     <div
+      data-chat-find-ignore
       aria-label={t("chat:messageFooter.responseActions")}
       className="flex select-none flex-wrap items-center gap-x-3 gap-y-1 text-[11px]/4 text-muted tabular-nums"
     >

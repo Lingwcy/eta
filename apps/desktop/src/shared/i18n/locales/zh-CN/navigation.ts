@@ -113,6 +113,7 @@ export default {
   "threadSearchContent.skillSettings": "技能设置",
   "threadSearchContent.openFolder": "打开文件夹",
   "threadSearchContent.toggleTerminal": "切换终端",
+  "threadSearchContent.findInChat": "在对话中查找",
   "threadSearchContent.archivedChats": "已归档聊天",
   "threadSearchContent.chat": "聊天",
   "threadSearchContent.quickActions": "快捷操作",
