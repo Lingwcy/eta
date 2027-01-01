@@ -270,3 +270,57 @@ test("collects cross-inline TreeWalker ranges, ignores UI chrome, and registers 
   expect(readSelectionQuery(root, selection)).toBe("notifications");
   expect(readSelectionQuery(document.createElement("div"), selection)).toBeUndefined();
 });
+
+test("guards highlight ownership across tabs, maps Unicode case-folding offsets, and matches CommonMark fences", () => {
+  // 1. Mismatched or shorter inner fences inside a code block do not prematurely close the fence.
+  const nestedMarkdown = [
+    "````markdown",
+    "```ts",
+    "const **raw** = 1;",
+    "```",
+    "~~~",
+    "````",
+    "Outside **bold** text.",
+  ].join("\n");
+  const normalized = normalizeMarkdownForFind(nestedMarkdown);
+  expect(normalized).toContain("const **raw** = 1;");
+  expect(normalized).toContain("~~~");
+  expect(normalized).toContain("Outside bold text.");
+
+  // 2. Unicode case-folding expansion (İ -> i\u0307) still highlights exact raw DOM text.
+  const unicodeRoot = document.createElement("div");
+  unicodeRoot.innerHTML = `<div data-chat-message="u1"><p>İSTANBUL **target** match</p></div>`;
+  document.body.append(unicodeRoot);
+  const unicodeRanges = collectElementMatchRanges(
+    unicodeRoot.querySelector('[data-chat-message="u1"]')!,
+    "target",
+  );
+  expect(unicodeRanges).toHaveLength(1);
+  expect(unicodeRanges[0]!.toString()).toBe("target");
+
+  // 3. Highlight owner guard prevents an inactive/unmounting tab from clearing another tab's highlights.
+  const registry = new Map<string, { priority: number; ranges: Range[] }>();
+  class FakeHighlight {
+    priority = 0;
+    readonly ranges: Range[];
+    constructor(...ranges: Range[]) {
+      this.ranges = ranges;
+    }
+  }
+  vi.stubGlobal("Highlight", FakeHighlight);
+  vi.stubGlobal("CSS", { highlights: registry });
+
+  const tabA = Symbol("tabA");
+  const tabB = Symbol("tabB");
+  applyChatFindHighlights({ root: unicodeRoot, query: "target", owner: tabA });
+  expect(registry.has(CHAT_FIND_HIGHLIGHT)).toBe(true);
+
+  // Tab B activates first, then Tab A's deactivation effect runs: Tab B's highlights stay intact.
+  applyChatFindHighlights({ root: unicodeRoot, query: "match", owner: tabB });
+  clearChatFindHighlights(tabA);
+  expect(registry.get(CHAT_FIND_HIGHLIGHT)?.ranges[0]?.toString()).toBe("match");
+
+  // Clearing by the current owner removes the highlights.
+  clearChatFindHighlights(tabB);
+  expect(registry.size).toBe(0);
+});
