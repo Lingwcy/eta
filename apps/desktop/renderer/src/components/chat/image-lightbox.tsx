@@ -38,7 +38,9 @@ export function ImageLightbox({
 }: ImageLightboxProps) {
   useTranslation();
   const safeIndex =
-    index !== null && images.length > 0 ? Math.max(0, Math.min(images.length - 1, index)) : null;
+    index !== null && Number.isFinite(index) && images.length > 0
+      ? Math.max(0, Math.min(images.length - 1, Math.trunc(index)))
+      : null;
   const current = safeIndex === null ? undefined : images[safeIndex];
   const open = current !== undefined;
   const [zoom, setZoom] = useState(1);
@@ -92,7 +94,7 @@ export function ImageLightbox({
   useEffect(() => {
     if (!open) return;
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.altKey) return;
+      if (event.altKey || event.isComposing) return;
       const bare = !event.metaKey && !event.ctrlKey && !event.shiftKey;
       if (bare && images.length > 1 && event.key === "ArrowLeft") {
         event.preventDefault();
