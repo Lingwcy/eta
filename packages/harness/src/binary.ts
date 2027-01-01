@@ -91,6 +91,24 @@ export function findLocalBinary(
   return undefined;
 }
 
+const MAX_COMMAND_STDOUT_CHARS = 2 * 1024 * 1024;
+const MAX_COMMAND_STDERR_CHARS = 256 * 1024;
+const MAX_STREAM_STDERR_CHARS = 64 * 1024;
+
+function appendBounded(current: string, chunk: string, maxChars: number): string {
+  if (current.length >= maxChars) return current;
+  const remaining = maxChars - current.length;
+  return chunk.length <= remaining ? current + chunk : current + chunk.slice(0, remaining);
+}
+
+function tryKill(child: ReturnType<typeof spawn>, signal: NodeJS.Signals): void {
+  try {
+    child.kill(signal);
+  } catch {
+    // Child already exited or cannot be signaled.
+  }
+}
+
 export function buildChildEnv(extra?: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
   return {
     ...process.env,
@@ -146,14 +164,10 @@ export function runCommand(
       settled = true;
       cleanup();
       if (child.exitCode === null && !child.killed) {
-        child.kill("SIGTERM");
+        tryKill(child, "SIGTERM");
         forceKillTimer = setTimeout(() => {
           if (child.exitCode === null) {
-            try {
-              child.kill("SIGKILL");
-            } catch {
-              // Child already exited.
-            }
+            tryKill(child, "SIGKILL");
           }
         }, 2000);
         forceKillTimer.unref?.();
@@ -195,10 +209,10 @@ export function runCommand(
     child.stdout?.setEncoding("utf8");
     child.stderr?.setEncoding("utf8");
     child.stdout?.on("data", (chunk: string) => {
-      if (stdout.length < 2 * 1024 * 1024) stdout += chunk;
+      stdout = appendBounded(stdout, chunk, MAX_COMMAND_STDOUT_CHARS);
     });
     child.stderr?.on("data", (chunk: string) => {
-      if (stderr.length < 256 * 1024) stderr += chunk;
+      stderr = appendBounded(stderr, chunk, MAX_COMMAND_STDERR_CHARS);
     });
   });
 }
@@ -236,24 +250,40 @@ export function spawnStreamingCommand(
     let settled = false;
     let killTimer: ReturnType<typeof setTimeout> | undefined;
 
+    const clearKillTimer = () => {
+      if (killTimer) {
+        clearTimeout(killTimer);
+        killTimer = undefined;
+      }
+    };
+
     const cleanup = () => {
-      if (killTimer) clearTimeout(killTimer);
+      clearKillTimer();
       options.signal?.removeEventListener("abort", onAbort);
+    };
+
+    const terminateChild = () => {
+      if (child.exitCode !== null || child.killed) return;
+      tryKill(child, "SIGTERM");
+      killTimer = setTimeout(() => {
+        if (child.exitCode === null) {
+          tryKill(child, "SIGKILL");
+        }
+      }, 2500);
+      killTimer.unref?.();
+    };
+
+    const failCallbackError = (error: unknown) => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      terminateChild();
+      reject(error instanceof Error ? error : new Error(String(error)));
     };
 
     const onAbort = () => {
       if (settled || child.exitCode !== null) return;
-      child.kill("SIGTERM");
-      killTimer = setTimeout(() => {
-        if (!settled && child.exitCode === null) {
-          try {
-            child.kill("SIGKILL");
-          } catch {
-            // Child already exited.
-          }
-        }
-      }, 2500);
-      killTimer.unref?.();
+      terminateChild();
     };
 
     if (options.signal) {
@@ -266,14 +296,20 @@ export function spawnStreamingCommand(
     }
 
     child.stdout?.on("data", (chunk: Buffer) => {
-      splitter.push(chunk);
+      if (settled) return;
+      try {
+        splitter.push(chunk);
+      } catch (error) {
+        failCallbackError(error);
+      }
     });
     child.stderr?.setEncoding("utf8");
     child.stderr?.on("data", (chunk: string) => {
-      if (stderr.length < 64 * 1024) stderr += chunk;
+      stderr = appendBounded(stderr, chunk, MAX_STREAM_STDERR_CHARS);
     });
 
     child.on("error", (error) => {
+      clearKillTimer();
       if (settled) return;
       settled = true;
       cleanup();
@@ -281,10 +317,16 @@ export function spawnStreamingCommand(
     });
 
     child.on("close", (code) => {
+      clearKillTimer();
       if (settled) return;
       settled = true;
       cleanup();
-      splitter.flush();
+      try {
+        splitter.flush();
+      } catch (error) {
+        reject(error instanceof Error ? error : new Error(String(error)));
+        return;
+      }
       resolve({ exitCode: code ?? 1, stderr: stderr.trim() });
     });
   });

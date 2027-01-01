@@ -120,10 +120,40 @@ test("clamps non-finite or out-of-range progress, coalesces concurrent checks, a
 
   updater.dispose();
   const countAfterDispose = states.length;
+  expect(backend.listenerCount("checking-for-update")).toBe(0);
+  expect(backend.listenerCount("download-progress")).toBe(0);
+  expect(backend.listenerCount("update-downloaded")).toBe(0);
   backend.emit("update-downloaded", { version: "0.0.4" });
   backend.emit("error", new Error("late error"));
   expect(states).toHaveLength(countAfterDispose);
   updater.setAutoCheck(true);
   await updater.check();
   expect(backend.checkForUpdates).toHaveBeenCalledTimes(1);
+});
+
+test("recovers from checkForUpdates rejection when backend does not emit an error event", async () => {
+  const { backend, states, updater } = fixture();
+  backend.checkForUpdates.mockImplementationOnce(async () => {
+    backend.emit("checking-for-update");
+    throw new Error("missing app-update.yml\nstack detail");
+  });
+
+  const failed = await updater.check();
+  expect(failed).toMatchObject({
+    status: "error",
+    message: "检查更新失败：missing app-update.yml",
+  });
+  expect(states).toEqual([
+    { status: "checking" },
+    expect.objectContaining({ status: "error", message: "检查更新失败：missing app-update.yml" }),
+  ]);
+
+  // Updater must not stay stuck in "checking"; a later check must still run.
+  backend.checkForUpdates.mockImplementationOnce(async () => {
+    backend.emit("checking-for-update");
+    backend.emit("update-not-available");
+    return null;
+  });
+  expect(await updater.check()).toEqual({ status: "not-available" });
+  expect(backend.checkForUpdates).toHaveBeenCalledTimes(2);
 });
