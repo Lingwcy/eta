@@ -196,6 +196,58 @@ describe("SshConnectManager", () => {
     const cancelled = manager.cancel(started.id);
     expect(cancelled?.status).toBe("cancelled");
   });
+
+  it("rejects late askpass prompt requests after interactive phase timeout without overwriting failed state", async () => {
+    const dir = await makeTempDir();
+    // Simulate a slow/late askpass HTTP request that hits the local loopback server after phase timeout.
+    const fakeSsh = await makeFakeSsh(
+      dir,
+      `
+      import http from "node:http";
+      const args = process.argv.slice(2);
+      if (args.includes("BatchMode=yes")) {
+        process.stderr.write("Permission denied (publickey,password).\\n");
+        process.exit(255);
+      }
+      const port = Number(process.env.ETA_ASKPASS_PORT);
+      const token = process.env.ETA_ASKPASS_TOKEN;
+      // Open the POST request immediately, delay sending body until after interactiveTimeoutMs fires.
+      const req = http.request({
+        host: "127.0.0.1",
+        port,
+        path: "/prompt",
+        method: "POST",
+        headers: { "content-type": "application/json", "x-eta-askpass-token": token },
+      });
+      req.on("error", () => {});
+      setTimeout(() => {
+        req.end(JSON.stringify({ prompt: "late password:" }));
+      }, 150);
+      // Keep process alive briefly if not killed immediately.
+      setTimeout(() => process.exit(1), 500);
+      `,
+    );
+
+    const manager = new SshConnectManager();
+    managers.push(manager);
+
+    const started = manager.start(
+      { target: "user@host" },
+      { sshBinary: fakeSsh, tempDir: dir, interactiveTimeoutMs: 60 },
+    );
+    const failed = await waitFor(
+      () => manager.read(started.id),
+      (state) => state.status === "failed",
+    );
+    expect(failed.status).toBe("failed");
+    if (failed.status === "failed") {
+      expect(failed.errorCode).toBe("timeout");
+    }
+
+    // Even after the delayed request body arrives, state must remain failed/timeout (never flipped to prompt).
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    expect(manager.read(started.id)).toMatchObject({ status: "failed", errorCode: "timeout" });
+  });
 });
 
 describe("listSshRemoteDirectories", () => {

@@ -166,6 +166,33 @@ Host constructor __proto__ toString
     });
   });
 
+  it("preserves OpenSSH first-match-wins precedence across Include inside a Host stanza and spaced '=' syntax", async () => {
+    const home = await makeTempDir();
+    const sshDir = join(home, ".ssh");
+    await mkdir(sshDir, { recursive: true });
+
+    await writeFile(
+      join(sshDir, "config"),
+      [
+        "Host prod",
+        "  HostName = 10.9.0.1",
+        "  Include prod-override.conf",
+        "  User = fallback-user",
+        "  Port = 2299",
+      ].join("\n"),
+    );
+    await writeFile(join(sshDir, "prod-override.conf"), "User = prod-admin\n");
+
+    const hosts = await parseSshConfigFile(join(sshDir, "config"), { homeDir: home });
+    expect(hosts).toHaveLength(1);
+    expect(hosts[0]).toMatchObject({
+      alias: "prod",
+      hostName: "10.9.0.1",
+      user: "prod-admin",
+      port: 2299,
+    });
+  });
+
   it("evaluates multi-wildcard host patterns in linear time without backtracking stalls", () => {
     const pattern = `${"*a".repeat(25)}b`;
     const alias = "a".repeat(60);
