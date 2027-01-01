@@ -33,7 +33,12 @@ function unescapeXml(value: string): string {
         const codePoint = entity.startsWith("#x")
           ? Number.parseInt(entity.slice(2), 16)
           : Number.parseInt(entity.slice(1), 10);
-        if (!Number.isInteger(codePoint) || codePoint < 0 || codePoint > 0x10ffff) {
+        if (
+          !Number.isInteger(codePoint) ||
+          codePoint <= 0 ||
+          codePoint > 0x10ffff ||
+          (codePoint >= 0xd800 && codePoint <= 0xdfff)
+        ) {
           return match;
         }
         return String.fromCodePoint(codePoint);
@@ -52,7 +57,8 @@ export function parseMacFilenamesPlist(xml: string): string[] {
     const raw = match[1];
     if (!raw) continue;
     const unescaped = unescapeXml(raw);
-    if (!unescaped || unescaped.includes("\0") || seen.has(unescaped)) continue;
+    if (!unescaped || !unescaped.isWellFormed() || unescaped.includes("\0") || seen.has(unescaped))
+      continue;
     seen.add(unescaped);
     paths.push(unescaped);
   }
@@ -61,16 +67,17 @@ export function parseMacFilenamesPlist(xml: string): string[] {
 
 function decodeFileUrl(url: URL, platform: NodeJS.Platform): string | null {
   if (url.protocol !== "file:") return null;
+  // Ignore non-local hostnames on all platforms (prevents remote Windows SMB/UNC paths from pasted URLs).
+  if (url.hostname && url.hostname.toLowerCase() !== "localhost") {
+    return null;
+  }
   if (platform === "win32") {
     try {
-      return fileURLToPath(url, { windows: true });
+      const localUrl = url.hostname ? new URL(`file://${url.pathname}`) : url;
+      return fileURLToPath(localUrl, { windows: true });
     } catch {
       return null;
     }
-  }
-  // On POSIX, ignore non-local hostnames (only empty host or localhost refer to local paths).
-  if (url.hostname && url.hostname.toLowerCase() !== "localhost") {
-    return null;
   }
   try {
     return fileURLToPath(url, { windows: false });
@@ -112,7 +119,7 @@ export function parseWindowsFilenameBuffer(buffer: Buffer): string[] {
   const decoded = buffer.subarray(0, evenLength).toString("utf16le");
   const nulIndex = decoded.indexOf("\0");
   const first = nulIndex >= 0 ? decoded.slice(0, nulIndex) : decoded;
-  return first ? [first] : [];
+  return first && first.isWellFormed() ? [first] : [];
 }
 
 async function readItemBuffer(

@@ -103,13 +103,13 @@ export function AboutSettings({
           description={describe(update)}
         >
           {status === "downloaded" ? (
-            <Button size="sm" onClick={() => void run(() => window.eta.installUpdate())}>
+            <Button size="compact" onClick={() => void run(() => window.eta.installUpdate())}>
               {t("settings:aboutSettings.restartAndInstall")}
             </Button>
           ) : (
             <Button
-              size="sm"
-              variant="outline"
+              size="compact"
+              variant="secondary"
               disabled={unsupported || working}
               onClick={() =>
                 void run(async () => {
@@ -128,8 +128,8 @@ export function AboutSettings({
             description={update.message}
           >
             <Button
-              size="sm"
-              variant="outline"
+              size="compact"
+              variant="secondary"
               onClick={() => void run(() => window.eta.openReleasePage())}
             >
               {t("settings:aboutSettings.goToDownloads")}

@@ -56,6 +56,9 @@ export function extensionForImageMime(mimeType?: string): string {
   }
 }
 
+const WINDOWS_RESERVED_BASENAME = /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])$/i;
+const IMAGE_EXTENSION_RE = /\.(png|jpe?g|webp|gif|svg|bmp|avif)$/i;
+
 /** Builds a filesystem-safe download filename preserving a matching image extension. */
 export function buildImageDownloadName(
   title: string | undefined,
@@ -71,23 +74,38 @@ export function buildImageDownloadName(
     .replace(/[<>:"/\\|?*]+/g, "-")
     .replace(/\s+/g, "-")
     .replace(/^-+|-+$/g, "");
-  if (!base) return `image-${index + 1}.${ext}`;
-  if (/\.(png|jpe?g|webp|gif|svg|bmp|avif)$/i.test(base)) return base;
-  return `${base}.${ext}`;
+  const extMatch = IMAGE_EXTENSION_RE.exec(base);
+  const rawStem = extMatch ? base.slice(0, -extMatch[0].length) : base;
+  const cleanedStem = rawStem.replace(/^\.+|\.+$/g, "");
+  if (!cleanedStem || /^-+$/.test(cleanedStem)) return `image-${index + 1}.${ext}`;
+  const safeStem = WINDOWS_RESERVED_BASENAME.test(cleanedStem)
+    ? `image-${cleanedStem}`
+    : cleanedStem;
+  return `${safeStem}${extMatch ? extMatch[0] : `.${ext}`}`;
 }
 
-/** Decodes a base64 `data:` URL into a Blob without invoking network fetch. */
+/** Decodes an RFC 2397 `data:` URL (including optional MIME parameters) into a Blob without network fetch. */
 export function dataUrlToBlob(src: string, fallbackMimeType?: string): Blob | null {
-  const match = /^data:([^;,]+)?(;base64)?,(.*)$/s.exec(src);
+  const match = /^data:([^,]*),(.*)$/s.exec(src);
   if (!match) return null;
-  const mimeType = match[1]?.trim() || fallbackMimeType || "image/png";
-  const isBase64 = Boolean(match[2]);
-  const payload = match[3] ?? "";
+  const metaParts = (match[1] ?? "")
+    .split(";")
+    .map((part) => part.trim())
+    .filter(Boolean);
+  const isBase64 =
+    metaParts.length > 0 && metaParts[metaParts.length - 1]!.toLowerCase() === "base64";
+  if (isBase64) metaParts.pop();
+  const firstToken = metaParts[0];
+  const mimeType =
+    firstToken && firstToken.includes("/") && !firstToken.includes("=")
+      ? firstToken.toLowerCase()
+      : fallbackMimeType || "image/png";
+  const payload = match[2] ?? "";
   try {
     if (!isBase64) {
       return new Blob([decodeURIComponent(payload)], { type: mimeType });
     }
-    const binary = atob(payload);
+    const binary = atob(payload.replace(/\s+/g, ""));
     const bytes = new Uint8Array(binary.length);
     for (let i = 0; i < binary.length; i++) {
       bytes[i] = binary.charCodeAt(i);
@@ -143,6 +161,17 @@ export async function copyImageToClipboard(item: LightboxImageItem): Promise<boo
   }
 }
 
+function isSafeDownloadUrl(src: string): boolean {
+  try {
+    const parsed = new URL(src);
+    return (
+      parsed.protocol === "http:" || parsed.protocol === "https:" || parsed.protocol === "blob:"
+    );
+  } catch {
+    return false;
+  }
+}
+
 /** Triggers a browser download for the displayed image and cleans up temporary object URLs. */
 export function downloadLightboxImage(item: LightboxImageItem, index: number): boolean {
   if (typeof document === "undefined") return false;
@@ -152,14 +181,18 @@ export function downloadLightboxImage(item: LightboxImageItem, index: number): b
     blob?.type ?? item.mimeType,
     index,
   );
-  const link = document.createElement("a");
   let objectUrl: string | undefined;
+  let href: string;
   if (blob && typeof URL.createObjectURL === "function") {
     objectUrl = URL.createObjectURL(blob);
-    link.href = objectUrl;
+    href = objectUrl;
+  } else if (isSafeDownloadUrl(item.src)) {
+    href = item.src;
   } else {
-    link.href = item.src;
+    return false;
   }
+  const link = document.createElement("a");
+  link.href = href;
   link.download = filename;
   link.rel = "noopener";
   document.body.append(link);
