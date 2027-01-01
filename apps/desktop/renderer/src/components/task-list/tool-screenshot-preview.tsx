@@ -1,10 +1,9 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Maximize2, X } from "lucide-react";
+import { Maximize2 } from "lucide-react";
 import type { SnapshotTool } from "@eta/core/agent/protocol";
 import { t } from "@/i18n";
-import { Button } from "@/components/ui/button";
-import { Dialog, DialogClose, DialogContent, DialogTitle } from "@/components/ui/dialog";
+import { ImageLightbox, type LightboxImageItem } from "@/components/chat/image-lightbox";
 
 export interface ToolScreenshotImage {
   readonly data: string;
@@ -42,9 +41,18 @@ export function ToolScreenshotPreview({
 }) {
   useTranslation();
   const [previewIndex, setPreviewIndex] = useState<number | null>(null);
-  const preview = previewIndex === null ? undefined : images[previewIndex];
   const alt = t("chat:toolDetails.imageResult", { toolName: tool.toolName });
   const heading = tool.description ?? tool.toolName;
+  const lightboxItems = useMemo<LightboxImageItem[]>(
+    () =>
+      images.map((image) => ({
+        src: `data:${image.mimeType};base64,${image.data}`,
+        alt,
+        title: heading,
+        mimeType: image.mimeType,
+      })),
+    [images, alt, heading],
+  );
 
   return (
     <>
@@ -71,40 +79,13 @@ export function ToolScreenshotPreview({
           </button>
         ))}
       </div>
-      <Dialog
-        open={preview !== undefined}
-        onOpenChange={(next) => {
-          if (!next) setPreviewIndex(null);
-        }}
-      >
-        {preview && (
-          <DialogContent variant="media">
-            <div className="mb-2 flex items-center justify-between gap-3 px-1.5 pt-0.5">
-              <DialogTitle className="min-w-0 truncate text-xs font-medium text-foreground">
-                {heading}
-              </DialogTitle>
-              <DialogClose
-                render={
-                  <Button
-                    variant="ghost-muted"
-                    size="icon-tiny"
-                    aria-label={t("chat:toolScreenshot.close")}
-                  />
-                }
-              >
-                <X size={14} aria-hidden="true" />
-              </DialogClose>
-            </div>
-            <div className="overflow-hidden rounded-[8px] bg-surface-subtle/50">
-              <img
-                src={`data:${preview.mimeType};base64,${preview.data}`}
-                alt={alt}
-                className="block max-h-[calc(90dvh-64px)] w-auto max-w-[calc(92vw-24px)] object-contain"
-              />
-            </div>
-          </DialogContent>
-        )}
-      </Dialog>
+      <ImageLightbox
+        images={lightboxItems}
+        index={previewIndex}
+        heading={heading}
+        closeLabel={t("chat:toolScreenshot.close")}
+        onIndexChange={setPreviewIndex}
+      />
     </>
   );
 }

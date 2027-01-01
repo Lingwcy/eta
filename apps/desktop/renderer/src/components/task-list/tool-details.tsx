@@ -1,8 +1,9 @@
 import { useTranslation } from "react-i18next";
 import { t } from "@/i18n";
-import type { ReactNode } from "react";
-import { ExternalLink, FileCode2, Globe } from "lucide-react";
+import { useState, type ReactNode } from "react";
+import { ExternalLink, FileCode2, Globe, Maximize2 } from "lucide-react";
 import type { SnapshotTool } from "@eta/core/agent/protocol";
+import { ImageLightbox, type LightboxImageItem } from "@/components/chat/image-lightbox";
 import type {
   WebFetchToolDetails,
   WebSearchResultItem,
@@ -107,6 +108,7 @@ export function ToolDetails({
   hideImages?: boolean;
 }) {
   useTranslation();
+  const [previewIndex, setPreviewIndex] = useState<number | null>(null);
   const webSearchDetails = !tool.isError ? parseWebSearchDetails(tool.result?.details) : undefined;
   const webFetchDetails = !tool.isError ? parseWebFetchDetails(tool.result?.details) : undefined;
   const resource = typeof tool.args.path === "string" ? tool.args.path : undefined;
@@ -117,6 +119,14 @@ export function ToolDetails({
   const images = hideImages
     ? []
     : (tool.result?.content.filter((part) => part.type === "image") ?? []);
+  const imageAlt = t("chat:toolDetails.imageResult", { toolName: tool.toolName });
+  const imageHeading = resource ?? tool.description ?? tool.toolName;
+  const lightboxImages: LightboxImageItem[] = images.map((image) => ({
+    src: `data:${image.mimeType};base64,${image.data}`,
+    alt: imageAlt,
+    title: imageHeading,
+    mimeType: image.mimeType,
+  }));
 
   if (webSearchDetails) {
     return (
@@ -239,13 +249,34 @@ export function ToolDetails({
             </pre>
           )}
           {images.map((image, index) => (
-            <img
+            <button
               key={index}
-              src={`data:${image.mimeType};base64,${image.data}`}
-              alt={t("chat:toolDetails.imageResult", { toolName: tool.toolName })}
-              className="mt-2 max-h-64 max-w-full rounded-lg object-contain"
-            />
+              type="button"
+              onClick={() => setPreviewIndex(index)}
+              aria-label={t("chat:imageLightbox.previewImage", { label: imageAlt })}
+              className="group relative mt-2 block max-w-full cursor-zoom-in overflow-hidden rounded-lg p-0 text-left outline-none focus-visible:ring-2 focus-visible:ring-focus-ring-400 focus-visible:ring-offset-2 focus-visible:ring-offset-surface"
+            >
+              <img
+                src={`data:${image.mimeType};base64,${image.data}`}
+                alt={imageAlt}
+                className="block max-h-64 max-w-full rounded-lg object-contain"
+              />
+              <span
+                aria-hidden="true"
+                className="pointer-events-none absolute top-2 right-2 flex size-6 items-center justify-center rounded-md bg-black/55 text-white opacity-0 backdrop-blur-xs transition-opacity duration-(--eta-duration-fast) group-hover:opacity-100 group-focus-visible:opacity-100 motion-reduce:transition-none"
+              >
+                <Maximize2 size={12} />
+              </span>
+            </button>
           ))}
+          {lightboxImages.length > 0 && (
+            <ImageLightbox
+              images={lightboxImages}
+              index={previewIndex}
+              heading={imageHeading}
+              onIndexChange={setPreviewIndex}
+            />
+          )}
         </ToolBranch>
       )}
     </ul>

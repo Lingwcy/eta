@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
   AlertCircle,
@@ -19,6 +20,7 @@ import { t } from "@/i18n";
 import { renderMessage, type Message } from "@/i18n/messages";
 import { cn } from "@/lib/utils";
 import { FileTypeIcon } from "@/components/files/file-type-icon";
+import { ImageLightbox, type LightboxImageItem } from "@/components/chat/image-lightbox";
 
 export type ComposerAttachmentKind = "image" | "video" | ComposerContextKind;
 
@@ -98,8 +100,21 @@ export function ComposerAttachments({
   onOpenFile?: (request: { path: string; line?: number; endLine?: number }) => void;
 }) {
   useTranslation();
+  const [previewIndex, setPreviewIndex] = useState<number | null>(null);
   const images = items.filter((item) => item.kind === "image" || item.kind === "video");
   const chips = items.filter((item) => item.kind !== "image" && item.kind !== "video");
+  const lightboxImages: LightboxImageItem[] = [];
+  const lightboxIndexById = new Map<string, number>();
+  for (const item of images) {
+    if (!item.image || isVideoMimeType(item.image.mimeType)) continue;
+    lightboxIndexById.set(item.id, lightboxImages.length);
+    lightboxImages.push({
+      src: `data:${item.image.mimeType};base64,${item.image.data}`,
+      alt: item.label,
+      title: item.label,
+      mimeType: item.image.mimeType,
+    });
+  }
 
   const labelCounts = new Map<string, number>();
   for (const chip of chips) {
@@ -138,11 +153,18 @@ export function ComposerAttachments({
                     </span>
                   </>
                 ) : (
-                  <img
-                    src={`data:${item.image.mimeType};base64,${item.image.data}`}
-                    alt={item.label}
-                    className="size-full object-cover"
-                  />
+                  <button
+                    type="button"
+                    onClick={() => setPreviewIndex(lightboxIndexById.get(item.id) ?? 0)}
+                    aria-label={t("chat:imageLightbox.previewImage", { label: item.label })}
+                    className="block size-full cursor-zoom-in p-0 outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-focus-ring-400"
+                  >
+                    <img
+                      src={`data:${item.image.mimeType};base64,${item.image.data}`}
+                      alt={item.label}
+                      className="size-full object-cover"
+                    />
+                  </button>
                 )
               ) : (
                 <div
@@ -174,13 +196,20 @@ export function ComposerAttachments({
                 disabled={disabled}
                 onClick={() => onRemove(item.id)}
                 aria-label={t("chat:imageAttachments.remove", { name: item.label })}
-                className="absolute top-1 right-1 inline-flex size-5 cursor-pointer items-center justify-center rounded-full bg-surface/90 text-subtle transition-colors hover:bg-surface hover:text-heading disabled:cursor-not-allowed disabled:opacity-40 motion-reduce:transition-none"
+                className="absolute top-1 right-1 z-10 inline-flex size-5 cursor-pointer items-center justify-center rounded-full bg-surface/90 text-subtle transition-colors hover:bg-surface hover:text-heading disabled:cursor-not-allowed disabled:opacity-40 motion-reduce:transition-none"
               >
                 <X size={12} aria-hidden="true" />
               </button>
             </li>
           ))}
         </ul>
+      )}
+      {lightboxImages.length > 0 && (
+        <ImageLightbox
+          images={lightboxImages}
+          index={previewIndex}
+          onIndexChange={setPreviewIndex}
+        />
       )}
       {chips.length > 0 && (
         <ul
