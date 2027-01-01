@@ -7,7 +7,7 @@ const variants = {
     fallback: "font-serif text-2xl italic",
   },
   brand: {
-    root: "grid size-10 shrink-0 place-items-center rounded-xl border border-border/60 bg-white text-neutral-600",
+    root: "grid size-10 shrink-0 place-items-center rounded-xl bg-contrast/[0.045] text-neutral-600 dark:bg-white/92",
     image: "size-6 object-contain",
     fallback: "text-sm font-semibold",
   },

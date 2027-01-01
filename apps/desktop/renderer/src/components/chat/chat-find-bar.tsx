@@ -1,6 +1,6 @@
 import { useEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
-import { ChevronDown, ChevronUp, X } from "lucide-react";
+import { ChevronDown, ChevronUp, Search, X } from "lucide-react";
 import { t } from "@/i18n";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
@@ -59,8 +59,9 @@ export function ChatFindBar({
       data-chat-find-bar
       data-chat-find-ignore
       aria-label={t("chat:find.ariaLabel")}
-      className="absolute top-2.5 right-3 z-30 flex items-center gap-1 rounded-[10px] border border-contrast/12 bg-raised/95 px-2.5 py-1 shadow-popup backdrop-blur-xl"
+      className="absolute top-2.5 right-3 z-30 flex items-center gap-1 rounded-xl bg-raised/92 px-2.5 py-1 shadow-popup ring-1 ring-contrast/[0.08] backdrop-blur-xl"
     >
+      <Search size={13} aria-hidden="true" className="shrink-0 text-subtle" />
       <input
         ref={inputRef}
         type="text"
@@ -99,6 +100,7 @@ export function ChatFindBar({
           {countLabel}
         </span>
       )}
+      <span aria-hidden="true" className="mx-0.5 h-3.5 w-px shrink-0 bg-contrast/10" />
       <Button
         variant="ghost-muted"
         size="icon-tiny"
