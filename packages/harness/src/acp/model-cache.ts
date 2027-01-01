@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rename, unlink, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import type { ExternalHarnessId, HarnessCommand, HarnessModelSpec } from "../types.ts";
 import type { AcpCache } from "./adapter.ts";
@@ -31,8 +31,20 @@ function createAgentCache<T>(path: string, parse: (items: unknown) => T[]) {
         agents.set(id, [...items]);
         await mkdir(dirname(path), { recursive: true });
         const temporary = `${path}.${process.pid}.${randomUUID()}.tmp`;
-        await writeFile(temporary, `${JSON.stringify({ agents: Object.fromEntries(agents) })}\n`);
-        await rename(temporary, path);
+        try {
+          await writeFile(
+            temporary,
+            `${JSON.stringify({ agents: Object.fromEntries(agents) })}\n`,
+            {
+              encoding: "utf8",
+              mode: 0o600,
+            },
+          );
+          await rename(temporary, path);
+        } catch (error) {
+          await unlink(temporary).catch(() => {});
+          throw error;
+        }
       });
       writes = next.catch(() => {});
       return next;
