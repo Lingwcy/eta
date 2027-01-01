@@ -87,7 +87,7 @@ export function DialogContent({
           variant === "compact-form" &&
             "top-1/2 max-w-[420px] -translate-y-1/2 overflow-y-auto rounded-xl bg-raised p-4 shadow-popup",
           variant === "media" &&
-            "top-1/2 max-h-[90dvh] w-auto max-w-[min(92vw,1120px)] -translate-y-1/2 bg-raised p-2 shadow-2xl",
+            "top-1/2 max-h-[90dvh] w-auto max-w-[min(92vw,1120px)] -translate-y-1/2 rounded-[16px] bg-raised/94 p-2.5 ring-1 ring-contrast/[0.1] shadow-2xl backdrop-blur-xl",
         )}
         {...props}
       />
