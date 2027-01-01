@@ -31,6 +31,13 @@ import {
 import { applyChatFindHighlights, clearChatFindHighlights } from "./chat-find-highlights";
 import { ChatFindBar } from "./chat-find-bar";
 import {
+  SCROLL_BOTTOM_HIDE_DISTANCE,
+  nextScrollBottomVisibility,
+  transcriptOutputFingerprint,
+  viewportDistanceFromEnd,
+} from "./chat-scroll-bottom";
+import { ChatScrollBottomButton } from "./chat-scroll-bottom-button";
+import {
   ScrollAreaRoot,
   ScrollAreaViewport,
   ScrollAreaContent,
@@ -227,6 +234,74 @@ export function ChatTranscript({
     },
     [virtualizer],
   );
+  const outputFingerprint = useMemo(() => transcriptOutputFingerprint(transcript), [transcript]);
+  const outputFingerprintRef = useRef(outputFingerprint);
+  outputFingerprintRef.current = outputFingerprint;
+  const seenFingerprintRef = useRef(outputFingerprint);
+  const [scrollBottom, setScrollBottom] = useState({ visible: false, hasNewOutput: false });
+  const totalSize = virtualizer.getTotalSize();
+
+  const updateScrollBottomFromViewport = useCallback(
+    (element: HTMLElement | null) => {
+      if (!active) return;
+      const distanceFromEnd = viewportDistanceFromEnd(element);
+      setScrollBottom((current) => {
+        const nextVisible = nextScrollBottomVisibility({
+          visible: current.visible,
+          distanceFromEnd,
+          hasMessages: messages.length > 0,
+          settled: started.current,
+        });
+        if (!nextVisible) {
+          seenFingerprintRef.current = outputFingerprintRef.current;
+          return current.visible || current.hasNewOutput
+            ? { visible: false, hasNewOutput: false }
+            : current;
+        }
+        if (!current.visible) {
+          seenFingerprintRef.current = outputFingerprintRef.current;
+          return { visible: true, hasNewOutput: false };
+        }
+        return current;
+      });
+    },
+    [active, messages.length],
+  );
+
+  useLayoutEffect(() => {
+    if (!messages.length || !started.current) {
+      seenFingerprintRef.current = outputFingerprint;
+      setScrollBottom((current) =>
+        current.visible || current.hasNewOutput ? { visible: false, hasNewOutput: false } : current,
+      );
+      return;
+    }
+    const distanceFromEnd = viewportDistanceFromEnd(viewport.current);
+    setScrollBottom((current) => {
+      if (!current.visible) {
+        seenFingerprintRef.current = outputFingerprint;
+        return current;
+      }
+      if (active && distanceFromEnd <= SCROLL_BOTTOM_HIDE_DISTANCE) {
+        seenFingerprintRef.current = outputFingerprint;
+        return { visible: false, hasNewOutput: false };
+      }
+      const hasNewOutput = outputFingerprint !== seenFingerprintRef.current;
+      return current.hasNewOutput === hasNewOutput ? current : { visible: true, hasNewOutput };
+    });
+  }, [active, messages.length, outputFingerprint, totalSize]);
+
+  const scrollToBottom = useCallback(() => {
+    virtualizer.scrollToEnd();
+    seenFingerprintRef.current = outputFingerprintRef.current;
+    setScrollBottom((current) =>
+      current.visible || current.hasNewOutput ? { visible: false, hasNewOutput: false } : current,
+    );
+  }, [virtualizer]);
+
+  const focusViewport = useCallback(() => {
+    viewport.current?.focus({ preventScroll: true });
+  }, []);
   const [findOpen, setFindOpen] = useState(false);
   const [findQuery, setFindQuery] = useState("");
   const [findFocusRequest, setFindFocusRequest] = useState(0);
@@ -388,6 +463,7 @@ export function ChatTranscript({
         className="[overflow-anchor:none]"
         onScroll={(event) => {
           settledTop.current = event.currentTarget.scrollTop;
+          updateScrollBottomFromViewport(event.currentTarget);
         }}
       >
         <ScrollAreaContent
@@ -404,7 +480,7 @@ export function ChatTranscript({
               "relative mx-auto w-full max-w-[760px]",
               empty && "flex flex-1 flex-col gap-5",
             )}
-            style={messages.length ? { height: virtualizer.getTotalSize() } : undefined}
+            style={messages.length ? { height: totalSize } : undefined}
           >
             {rows.map((row) => {
               const entry = messages[row.index];
@@ -464,6 +540,12 @@ export function ChatTranscript({
       <ScrollAreaFade edge="top" />
       <ScrollAreaFade edge="bottom" />
       <ChatNavigation turns={turns} activeId={turns[turnIndex]?.id} onNavigate={navigate} />
+      <ChatScrollBottomButton
+        visible={active && scrollBottom.visible}
+        hasNewOutput={scrollBottom.hasNewOutput}
+        onScrollToBottom={scrollToBottom}
+        onReturnFocus={focusViewport}
+      />
       <ChatFindBar
         open={findOpen}
         query={findQuery}

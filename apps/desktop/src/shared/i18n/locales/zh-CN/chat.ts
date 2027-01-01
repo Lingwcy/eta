@@ -11,6 +11,9 @@ export default {
   "find.previous": "上一个匹配项",
   "find.next": "下一个匹配项",
   "find.close": "关闭查找",
+  "scrollToBottom.label": "回到底部",
+  "scrollToBottom.newOutput": "有新回复",
+  "scrollToBottom.jumpToNewOutput": "回到底部 — 有新回复",
 
   "useDesktopController.temporaryWorkspaceUnsupported":
     "升级此 Bot 后即可不在项目中工作，也可以先选择一个项目。",
