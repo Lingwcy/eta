@@ -99,7 +99,7 @@ export function ProviderList({
                 </Button>
               )}
               <Button
-                variant={connected ? "outline" : "secondary"}
+                variant="secondary"
                 size="sm"
                 disabled={busy}
                 onClick={() => onLogin(provider.id)}

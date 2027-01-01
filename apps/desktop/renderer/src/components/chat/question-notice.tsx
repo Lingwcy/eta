@@ -20,7 +20,7 @@ function ChoiceMark({ chosen, multiple }: { chosen: boolean; multiple?: boolean 
     <span
       aria-hidden="true"
       className={cn(
-        "mt-px grid size-3.5 shrink-0 place-items-center border",
+        "mt-px grid size-3.5 shrink-0 place-items-center border transition-colors duration-150",
         multiple ? "rounded-[4px]" : "rounded-full",
         chosen ? "border-transparent bg-solid text-on-solid" : "border-border-strong",
       )}
@@ -185,7 +185,7 @@ function QuestionCard({
         role="group"
         aria-label={question.question}
         tabIndex={-1}
-        className="max-h-[min(320px,40vh)] overflow-y-auto overscroll-contain px-1.5 pt-3 outline-none"
+        className="max-h-[min(320px,40vh)] overflow-y-auto overscroll-contain px-1.5 pt-3 pb-1.5 outline-none"
       >
         <Question
           key={question.id}
@@ -201,10 +201,10 @@ function QuestionCard({
           onEnter={advance}
         />
       </div>
-      <div className="flex items-center gap-1 px-3 pt-1.5 pb-2">
+      <div className="flex items-center gap-1.5 border-t border-contrast/[0.06] px-3 pt-2 pb-2">
         <span className="min-w-0 truncate text-[11px] text-subtle">{title}</span>
         {questions.length > 1 && (
-          <span className="flex shrink-0 items-center text-[11px] text-subtle tabular-nums">
+          <span className="flex shrink-0 items-center rounded-full bg-contrast/[0.05] px-0.5 text-[11px] text-subtle tabular-nums">
             <Button
               variant="ghost-muted"
               size="icon-tiny"
@@ -214,7 +214,9 @@ function QuestionCard({
             >
               <ChevronLeft size={13} aria-hidden="true" />
             </Button>
-            {index + 1} / {questions.length}
+            <span className="px-0.5">
+              {index + 1} / {questions.length}
+            </span>
             <Button
               variant="ghost-muted"
               size="icon-tiny"

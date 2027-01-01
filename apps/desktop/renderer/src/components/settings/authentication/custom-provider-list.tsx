@@ -72,7 +72,7 @@ export function CustomProviderList({
       <div className="mb-4">
         <Card>
           <div className="flex flex-wrap items-center gap-x-6 gap-y-2.5 py-2.5 min-[901px]:flex-nowrap">
-            <div className="grid size-10 shrink-0 place-items-center rounded-xl border border-border/60 bg-surface-soft text-subtle">
+            <div className="grid size-10 shrink-0 place-items-center rounded-xl bg-contrast/[0.045] text-subtle">
               <SlidersHorizontal size={18} aria-hidden="true" />
             </div>
             <div className="min-w-0 flex-1">
@@ -179,7 +179,7 @@ export function CustomProviderList({
                   </Button>
                 </Tooltip>
                 <Button
-                  variant="outline"
+                  variant="secondary"
                   size="sm"
                   disabled={rowBusy}
                   onClick={() => onEdit(provider)}
