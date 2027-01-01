@@ -10,12 +10,13 @@ test.each(["\ud800", "\ud801", "\udfff", "a\ud800b"])(
     const store = new BotStore(":memory:");
     let executions = 0;
     try {
-      for (const [scope, id] of [
-        ["scope", invalid],
-        [invalid, "request"],
+      for (const [scope, id, payload] of [
+        ["scope", invalid, "payload"],
+        [invalid, "request", "payload"],
+        ["scope", "request", invalid],
       ] as const)
         await expect(
-          store.request(scope, id, "payload", async () => {
+          store.request(scope, id, payload, async () => {
             executions++;
             return "bad";
           }),
