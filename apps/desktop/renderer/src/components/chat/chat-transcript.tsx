@@ -1,6 +1,7 @@
 import {
   memo,
   useCallback,
+  useEffect,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -19,6 +20,17 @@ import { foldActivity, sameActivityView, thinkingStep, type ActivityView } from 
 import { ChatNavigation } from "./chat-navigation";
 import { getChatTurns } from "./chat-turns";
 import {
+  EMPTY_CHAT_FIND_RESULT,
+  findTranscriptMatches,
+  readSelectionQuery,
+  reconcileActiveMatchIndex,
+  shouldHandleChatFindShortcut,
+  stepFindIndex,
+  type ChatFindMatch,
+} from "./chat-find";
+import { applyChatFindHighlights, clearChatFindHighlights } from "./chat-find-highlights";
+import { ChatFindBar } from "./chat-find-bar";
+import {
   ScrollAreaRoot,
   ScrollAreaViewport,
   ScrollAreaContent,
@@ -33,6 +45,7 @@ export function ChatTranscript({
   origins,
   fork,
   active = true,
+  findRequestId = 0,
   children,
 }: {
   snapshot?: AgentSnapshot;
@@ -41,6 +54,8 @@ export function ChatTranscript({
   origins?: ReadonlyMap<string, string>;
   fork?: MessageForkAction;
   active?: boolean;
+  /** Bumped by external triggers (e.g. command palette) to open or focus Find. */
+  findRequestId?: number;
   children: ReactNode;
 }) {
   const viewport = useRef<HTMLDivElement>(null);
@@ -212,6 +227,155 @@ export function ChatTranscript({
     },
     [virtualizer],
   );
+  const [findOpen, setFindOpen] = useState(false);
+  const [findQuery, setFindQuery] = useState("");
+  const [findFocusRequest, setFindFocusRequest] = useState(0);
+  const [findIndex, setFindIndex] = useState(-1);
+  const [findNavVersion, setFindNavVersion] = useState(0);
+  const previousFocusRef = useRef<HTMLElement | null>(null);
+  const activeMatchRef = useRef<ChatFindMatch | undefined>(undefined);
+  const hasHighlightsRef = useRef(false);
+  const pendingRangeScrollRef = useRef(0);
+  const lastFindRequestRef = useRef(findRequestId);
+
+  const findResult = useMemo(
+    () =>
+      findOpen && findQuery.trim()
+        ? findTranscriptMatches(messages, findQuery)
+        : EMPTY_CHAT_FIND_RESULT,
+    [findOpen, findQuery, messages],
+  );
+  const effectiveFindIndex = useMemo(
+    () => reconcileActiveMatchIndex(activeMatchRef.current, findResult.matches, findIndex),
+    [findResult.matches, findIndex],
+  );
+  const activeFindMatch =
+    effectiveFindIndex >= 0 ? findResult.matches[effectiveFindIndex] : undefined;
+  activeMatchRef.current = activeFindMatch;
+
+  const openFind = useCallback(() => {
+    setFindOpen((alreadyOpen) => {
+      if (!alreadyOpen && document.activeElement instanceof HTMLElement) {
+        previousFocusRef.current = document.activeElement;
+      }
+      return true;
+    });
+    const selected = readSelectionQuery(viewport.current, window.getSelection?.() ?? null);
+    if (selected) {
+      activeMatchRef.current = undefined;
+      setFindQuery(selected);
+      setFindIndex(0);
+      setFindNavVersion((version) => version + 1);
+    }
+    setFindFocusRequest((count) => count + 1);
+  }, []);
+
+  const closeFind = useCallback(() => {
+    setFindOpen(false);
+    if (hasHighlightsRef.current) {
+      clearChatFindHighlights();
+      hasHighlightsRef.current = false;
+    }
+    const previous = previousFocusRef.current;
+    previousFocusRef.current = null;
+    if (previous?.isConnected) {
+      previous.focus({ preventScroll: true });
+    }
+  }, []);
+
+  const handleFindQueryChange = useCallback((nextQuery: string) => {
+    activeMatchRef.current = undefined;
+    setFindQuery(nextQuery);
+    setFindIndex(nextQuery.trim() ? 0 : -1);
+    setFindNavVersion((version) => version + 1);
+  }, []);
+
+  const stepFind = useCallback(
+    (delta: 1 | -1) => {
+      const total = findResult.matches.length;
+      if (total <= 0) return;
+      const next = stepFindIndex(effectiveFindIndex, total, delta);
+      activeMatchRef.current = findResult.matches[next];
+      setFindIndex(next);
+      setFindNavVersion((version) => version + 1);
+    },
+    [effectiveFindIndex, findResult.matches],
+  );
+
+  useEffect(() => {
+    if (findRequestId === lastFindRequestRef.current) return;
+    lastFindRequestRef.current = findRequestId;
+    if (active && findRequestId > 0) openFind();
+  }, [active, findRequestId, openFind]);
+
+  useEffect(() => {
+    if (!active) return;
+    const mac = navigator.userAgent.includes("Mac");
+    const onKeyDown = (event: KeyboardEvent) => {
+      const action = shouldHandleChatFindShortcut(event, { mac, findOpen });
+      if (!action) return;
+      event.preventDefault();
+      if (action === "open") openFind();
+      else if (action === "next") stepFind(1);
+      else if (action === "previous") stepFind(-1);
+      else closeFind();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [active, findOpen, openFind, stepFind, closeFind]);
+
+  // Scroll virtualized transcript to the matched row only when user changes query or steps.
+  const activeFindMessageIndex = activeFindMatch?.messageIndex;
+  useLayoutEffect(() => {
+    if (!active || !findOpen || findNavVersion === 0 || activeFindMessageIndex === undefined)
+      return;
+    pendingRangeScrollRef.current = findNavVersion;
+    virtualizer.scrollToIndex(activeFindMessageIndex, { align: "center" });
+  }, [active, findOpen, findNavVersion, activeFindMessageIndex, virtualizer]);
+
+  // Paint non-mutating CSS Custom Highlights across mounted rows and center tall-message hits.
+  useLayoutEffect(() => {
+    if (!active || !findOpen || !findQuery.trim()) {
+      if (hasHighlightsRef.current) {
+        clearChatFindHighlights();
+        hasHighlightsRef.current = false;
+      }
+      return;
+    }
+    const activeRange = applyChatFindHighlights({
+      root: list.current,
+      query: findQuery,
+      activeMatch: activeFindMatch,
+    });
+    hasHighlightsRef.current = true;
+    if (
+      activeRange &&
+      pendingRangeScrollRef.current === findNavVersion &&
+      viewport.current &&
+      typeof activeRange.getBoundingClientRect === "function"
+    ) {
+      const rangeRect = activeRange.getBoundingClientRect();
+      const viewRect = viewport.current.getBoundingClientRect();
+      if (rangeRect.height > 0 && viewRect.height > 0) {
+        if (rangeRect.top < viewRect.top + 48 || rangeRect.bottom > viewRect.bottom - 24) {
+          const delta = rangeRect.top - viewRect.top - viewRect.height / 2 + rangeRect.height / 2;
+          viewport.current.scrollTop = Math.max(0, viewport.current.scrollTop + delta);
+        }
+      }
+      pendingRangeScrollRef.current = 0;
+    }
+  }, [active, findOpen, findQuery, activeFindMatch, findNavVersion, rows]);
+
+  useEffect(
+    () => () => {
+      if (hasHighlightsRef.current) {
+        clearChatFindHighlights();
+        hasHighlightsRef.current = false;
+      }
+    },
+    [],
+  );
+
   const empty = !messages.length && !running;
   return (
     <ScrollAreaRoot className="flex-1">
@@ -296,6 +460,17 @@ export function ChatTranscript({
       <ScrollAreaFade edge="top" />
       <ScrollAreaFade edge="bottom" />
       <ChatNavigation turns={turns} activeId={turns[turnIndex]?.id} onNavigate={navigate} />
+      <ChatFindBar
+        open={findOpen}
+        query={findQuery}
+        activeIndex={effectiveFindIndex}
+        total={findResult.matches.length}
+        truncated={findResult.truncated}
+        focusRequestId={findFocusRequest}
+        onQueryChange={handleFindQueryChange}
+        onStep={stepFind}
+        onClose={closeFind}
+      />
     </ScrollAreaRoot>
   );
 }

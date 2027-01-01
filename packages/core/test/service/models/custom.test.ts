@@ -24,6 +24,7 @@ import {
   probeCustomProvider,
   resolveCustomProviderChatModels,
   resolveCustomProviderDraft,
+  scrubCustomProviderSecrets,
 } from "../../../src/service/models/custom.ts";
 import { CustomProviderService } from "../../../src/service/models/custom-store.ts";
 
@@ -1087,4 +1088,81 @@ test("CustomProviderService persists 0o600, preserves secrets on edit, isolates 
   });
   expect(summary.keyOptional).toBe(true);
   expect(summary.availableModelCount).toBe(1);
+});
+
+test("model discovery follows same-origin redirects, blocks cross-origin redirects, and hardens IPv6 and secret scrubbing", async () => {
+  // 1. Shortened IPv6 hextets (0x00fc, 0x0fd0, 0x0fe8) are NOT fc00::/7 or fe80::/10.
+  expect(isOwnNetworkUrl("http://[fc00::1]/v1")).toBe(true);
+  expect(isOwnNetworkUrl("http://[fd12:3456::1]/v1")).toBe(true);
+  expect(isOwnNetworkUrl("http://[fe80::1]/v1")).toBe(true);
+  expect(isOwnNetworkUrl("http://[febf::1]/v1")).toBe(true);
+  expect(isOwnNetworkUrl("http://[fc::1]/v1")).toBe(false);
+  expect(isOwnNetworkUrl("http://[fd0::1]/v1")).toBe(false);
+  expect(isOwnNetworkUrl("http://[fe8::1]/v1")).toBe(false);
+
+  // 2. Secret scrubbing matches longer secrets before shorter substrings.
+  expect(
+    scrubCustomProviderSecrets("Auth failed for sk-tok1-live-secret", [
+      "tok1",
+      "sk-tok1-live-secret",
+    ]),
+  ).toBe("Auth failed for [redacted]");
+
+  // 3. Same-origin redirects succeed with redirect: "manual".
+  const sameOriginVisited: string[] = [];
+  const sameOriginConfig: CustomProviderConfig = {
+    id: "anth",
+    name: "Anthropic Relay",
+    wireApi: "anthropic-messages",
+    baseUrl: "https://relay.example.com",
+    modelCatalogUrl: "https://relay.example.com/v1/models",
+    apiKey: "sk-ant-secret-key",
+    headers: [{ name: "x-custom-token", value: "tok-custom-secret" }],
+    modelDiscovery: true,
+    manualModels: [],
+    cachedModels: [],
+  };
+  const sameOriginModels = await discoverCustomProviderModels(sameOriginConfig, {
+    fetch: async (input, init) => {
+      const url = input instanceof Request ? input.url : input.toString();
+      sameOriginVisited.push(url);
+      expect(init?.redirect).toBe("manual");
+      if (url === "https://relay.example.com/v1/models") {
+        return new Response(null, { status: 302, headers: { location: "/v1/models/" } });
+      }
+      return Response.json({ data: [{ id: "claude-sonnet-4-5" }] });
+    },
+  });
+  expect(sameOriginVisited).toEqual([
+    "https://relay.example.com/v1/models",
+    "https://relay.example.com/v1/models/",
+  ]);
+  expect(sameOriginModels.map((model) => model.id)).toEqual(["claude-sonnet-4-5"]);
+
+  // 4. Cross-origin and scheme-downgrade redirects are rejected without contacting the target.
+  for (const location of ["https://evil.example.com/steal", "http://relay.example.com/v1/models"]) {
+    const visited: string[] = [];
+    await expect(
+      discoverCustomProviderModels(sameOriginConfig, {
+        fetch: async (input) => {
+          const url = input instanceof Request ? input.url : input.toString();
+          visited.push(url);
+          return new Response(null, { status: 302, headers: { location } });
+        },
+      }),
+    ).rejects.toThrow("模型目录拒绝跨源重定向以保护认证凭据");
+    expect(visited).toEqual(["https://relay.example.com/v1/models"]);
+  }
+
+  // 5. Redirect loops fail cleanly at the hop cap.
+  let hops = 0;
+  await expect(
+    discoverCustomProviderModels(sameOriginConfig, {
+      fetch: async () => {
+        hops++;
+        return new Response(null, { status: 302, headers: { location: `/loop-${hops}` } });
+      },
+    }),
+  ).rejects.toThrow("模型目录重定向次数过多");
+  expect(hops).toBe(6);
 });

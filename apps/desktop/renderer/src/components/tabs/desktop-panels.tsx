@@ -166,6 +166,7 @@ function ConversationWorkspace({ shell }: { shell: DesktopShell }) {
             onSettings={() => tabs.openSettings()}
             onSkills={() => tabs.openSettings("skills")}
             onToggleTerminal={shell.toggleTerminal}
+            onFindInChat={conversation ? shell.openFindInChat : undefined}
             onSelect={shell.selectThread}
           />
         }
@@ -223,6 +224,7 @@ function ConversationWorkspace({ shell }: { shell: DesktopShell }) {
                           : undefined
                       }
                       onToggleTerminal={shell.toggleTerminal}
+                      findRequestId={active.id === tab.id ? shell.findRequestId : 0}
                       readActiveTerminalOutput={() => {
                         const terminalId =
                           shell.terminal.activeSessionByTab.get(tab.id) ??

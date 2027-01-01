@@ -72,6 +72,10 @@ interface Slot {
   session: AcpSession | undefined;
   /** Set once the thread or the app let go of it; a turn still running must not keep its process. */
   released: boolean;
+  /** Aborted on close so in-flight startup or open cannot outlive slot teardown. */
+  readonly lifecycle: AbortController;
+  /** Turns currently running or queued on this slot. */
+  pending: number;
   /** Turns and closing of one conversation never overlap. */
   queue: Promise<unknown>;
   idle: ReturnType<typeof setTimeout> | undefined;
@@ -145,6 +149,7 @@ export function createAcpAdapter(
   }
 
   async function start(binary: string, args: readonly string[], cwd: string, signal?: AbortSignal) {
+    signal?.throwIfAborted();
     const session = new AcpSession(spec, binary, args, cwd, learnCommands);
     const stop = () => void session.close();
     signal?.addEventListener("abort", stop, { once: true });
@@ -163,6 +168,7 @@ export function createAcpAdapter(
   async function closeSlot(key: string, slot: Slot): Promise<void> {
     clearTimeout(slot.idle);
     slot.released = true;
+    slot.lifecycle.abort();
     if (slots.get(key) === slot) slots.delete(key);
     const { session } = slot;
     slot.session = undefined;
@@ -176,6 +182,13 @@ export function createAcpAdapter(
     slot?: Slot,
   ) {
     const { signal, images } = request;
+    if (signal?.aborted) throw aborted();
+    if (slot && (slot.released || disposed)) throw new Error(`${name} is shutting down`);
+    const effectiveSignal = slot
+      ? signal
+        ? AbortSignal.any([signal, slot.lifecycle.signal])
+        : slot.lifecycle.signal
+      : signal;
     let blocks = promptBlocks(name, request.prompt, images);
     const saved = request.ephemeral ? undefined : request.nativeSessionId;
     const args = spec.args({ full: isFullAccess(request) });
@@ -192,7 +205,11 @@ export function createAcpAdapter(
     }
     let keep = false;
     const launch = async () => {
-      const next = await start(binary, args, request.cwd, signal);
+      const next = await start(binary, args, request.cwd, effectiveSignal);
+      if (slot && (slot.released || disposed)) {
+        await next.close();
+        throw new Error(`${name} is shutting down`);
+      }
       if (slot) slot.session = next;
       session = next;
       checkAttachments(name, next, images);
@@ -205,14 +222,15 @@ export function createAcpAdapter(
       blocks = promptBlocks(name, request.freshPrompt, images);
       await session?.close();
       session = await launch();
-      await opened(session.open(), signal);
+      await opened(session.open(), effectiveSignal);
     };
     try {
       if (!session) {
         await checkVersion(binary);
         session = await launch();
-        await opened(session.open(saved), signal).catch(startFresh);
+        await opened(session.open(saved), effectiveSignal).catch(startFresh);
       } else checkAttachments(name, session, images);
+      if (slot && (slot.released || disposed)) throw new Error(`${name} is shutting down`);
       let acted = false;
       const run = (current: AcpSession) => {
         if (!spec.listing) learn(current.options.catalog());
@@ -241,10 +259,13 @@ export function createAcpAdapter(
     } catch (error) {
       if (error instanceof SessionLostError) emit({ type: "session_reset" });
       // A stopped or refused turn leaves a healthy agent; the next turn waits for it to settle.
-      keep = !(error instanceof SessionLostError) && Boolean(session?.id);
+      keep =
+        !(error instanceof SessionLostError) &&
+        !(slot?.released || disposed) &&
+        Boolean(session?.id);
       throw signal?.aborted ? aborted() : error;
     } finally {
-      if (session && slot && keep && !slot.released && !session.closed) {
+      if (session && slot && keep && !slot.released && !disposed && !session.closed) {
         slot.session = session;
         slot.signature = signature;
       } else {
@@ -271,7 +292,9 @@ export function createAcpAdapter(
   }
 
   async function readModels(binary: string): Promise<HarnessModelSpec[]> {
+    probes.signal.throwIfAborted();
     await checkVersion(binary);
+    probes.signal.throwIfAborted();
     if (spec.listing) {
       const result = await execCmd(binary, spec.listing.args, {
         timeoutMs: 30_000,
@@ -280,12 +303,18 @@ export function createAcpAdapter(
       return result.exitCode === 0 ? spec.listing.parse(result.stdout) : [];
     }
     const cwd = await mkdtemp(join(tmpdir(), "eta-models-"));
-    const session = await start(binary, spec.args({ full: false }), cwd);
     try {
-      await session.open();
-      return session.options.catalog();
+      const session = await start(binary, spec.args({ full: false }), cwd, probes.signal);
+      const stop = () => void session.close();
+      probes.signal.addEventListener("abort", stop, { once: true });
+      try {
+        await opened(session.open(), probes.signal);
+        return session.options.catalog();
+      } finally {
+        probes.signal.removeEventListener("abort", stop);
+        await session.discard();
+      }
     } finally {
-      await session.discard();
       await rm(cwd, { recursive: true, force: true });
     }
   }
@@ -333,21 +362,33 @@ export function createAcpAdapter(
       if (first) known ??= (await options.modelCache?.read(spec.id))?.filter(Boolean);
       // Signed out, too old or slow: the agent stays selectable and its first turn says why.
       if (!first || !known?.length) {
-        listing ??= readModels(binary)
-          .then(learn)
-          .catch(() => {})
-          .finally(() => {
-            listing = undefined;
-          });
-        let timer: ReturnType<typeof setTimeout> | undefined;
-        await Promise.race([
-          listing,
-          new Promise<void>((resolve) => {
-            timer = setTimeout(resolve, first ? FIRST_LISTING_MS : LISTING_MS);
-            signal?.addEventListener("abort", () => resolve(), { once: true });
-          }),
-        ]);
-        clearTimeout(timer);
+        if (!disposed) {
+          listing ??= readModels(binary)
+            .then(learn)
+            .catch(() => {})
+            .finally(() => {
+              listing = undefined;
+            });
+        }
+        if (listing && !signal?.aborted) {
+          let timer: ReturnType<typeof setTimeout> | undefined;
+          let onAbort: (() => void) | undefined;
+          try {
+            await Promise.race([
+              listing,
+              new Promise<void>((resolve) => {
+                timer = setTimeout(resolve, first ? FIRST_LISTING_MS : LISTING_MS);
+                if (signal) {
+                  onAbort = () => resolve();
+                  signal.addEventListener("abort", onAbort, { once: true });
+                }
+              }),
+            ]);
+          } finally {
+            clearTimeout(timer);
+            if (onAbort) signal?.removeEventListener("abort", onAbort);
+          }
+        }
       }
       // Chats started before the list was known keep resolving their model.
       return [defaultModel(name), ...(known ?? []).filter((item) => item.id !== DEFAULT_MODEL_ID)];
@@ -371,13 +412,17 @@ export function createAcpAdapter(
         signature: "",
         session: undefined,
         released: false,
+        lifecycle: new AbortController(),
+        pending: 0,
         queue: Promise.resolve(),
         idle: undefined,
       };
       slots.set(key, slot);
+      slot.pending++;
       clearTimeout(slot.idle);
       const turn = slot.queue.then(() => {
         clearTimeout(slot.idle);
+        if (disposed || slot.released) throw new Error(`${name} is shutting down`);
         return runTurn(binary, request, emit, slot);
       });
       slot.queue = turn.then(
@@ -387,11 +432,16 @@ export function createAcpAdapter(
       try {
         return await turn;
       } finally {
+        slot.pending--;
         clearTimeout(slot.idle);
-        slot.idle = setTimeout(() => {
-          slot.queue = slot.queue.then(() => closeSlot(key, slot));
-        }, options.idleMs ?? IDLE_MS);
-        slot.idle.unref?.();
+        if (slot.pending === 0 && !slot.released && !disposed && slots.get(key) === slot) {
+          slot.idle = setTimeout(() => {
+            if (slot.pending === 0 && !slot.released && !disposed && slots.get(key) === slot) {
+              slot.queue = slot.queue.then(() => closeSlot(key, slot));
+            }
+          }, options.idleMs ?? IDLE_MS);
+          slot.idle.unref?.();
+        }
       }
     },
 
@@ -399,14 +449,27 @@ export function createAcpAdapter(
       const owned = [...slots].filter(
         ([key]) => key === threadId || key.startsWith(`${threadId}\0`),
       );
-      await Promise.allSettled(owned.map(([key, slot]) => closeSlot(key, slot)));
+      await Promise.allSettled(
+        owned.map(async ([key, slot]) => {
+          const pending = slot.queue;
+          await closeSlot(key, slot);
+          await pending;
+        }),
+      );
     },
 
     async dispose() {
       disposed = true;
       probes.abort();
-      await commandProbe;
-      await Promise.allSettled([...slots].map(([key, slot]) => closeSlot(key, slot)));
+      await Promise.allSettled([commandProbe, listing]);
+      const all = [...slots];
+      await Promise.allSettled(
+        all.map(async ([key, slot]) => {
+          const pending = slot.queue;
+          await closeSlot(key, slot);
+          await pending;
+        }),
+      );
     },
   };
 }

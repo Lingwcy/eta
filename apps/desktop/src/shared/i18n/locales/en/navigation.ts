@@ -115,6 +115,7 @@ export default {
   "threadSearchContent.skillSettings": "Skill settings",
   "threadSearchContent.openFolder": "Open folder",
   "threadSearchContent.toggleTerminal": "Toggle terminal",
+  "threadSearchContent.findInChat": "Find in chat",
   "threadSearchContent.archivedChats": "Archived chats",
   "threadSearchContent.chat": "Chat",
   "threadSearchContent.quickActions": "Quick actions",

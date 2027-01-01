@@ -317,8 +317,8 @@ export function isOwnNetworkUrl(rawUrl: string): boolean {
   }
   if (host.includes(":")) {
     const first = host.split(":")[0] ?? "";
-    if (/^fe[89ab][0-9a-f]?$/i.test(first)) return true;
-    if (/^f[cd][0-9a-f]{0,2}$/i.test(first)) return true;
+    if (/^fe[89ab][0-9a-f]$/i.test(first)) return true;
+    if (/^f[cd][0-9a-f]{2}$/i.test(first)) return true;
     return false;
   }
   const ipv4 = parseIpv4(host);
