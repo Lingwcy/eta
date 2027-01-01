@@ -102,7 +102,10 @@ export async function discoverSkills(
       catalog.issues.push({ path: root, message: "无法读取技能目录" });
       continue;
     }
-    const paths = children.some((entry) => entry.name === "SKILL.md" && entry.isFile())
+    const hasDirectSkill = children.some(
+      (entry) => entry.name === "SKILL.md" && (entry.isFile() || entry.isSymbolicLink()),
+    );
+    const paths = hasDirectSkill
       ? [join(root, "SKILL.md")]
       : children
           .filter((entry) => entry.isDirectory() || entry.isSymbolicLink())
@@ -124,7 +127,7 @@ export async function discoverSkills(
           enabled: enabled && !disabledIds.has(canonical),
         });
       } catch (error) {
-        if (hasCode(error, "ENOENT")) continue;
+        if (hasCode(error, "ENOENT") || (!hasDirectSkill && hasCode(error, "ENOTDIR"))) continue;
         catalog.issues.push({
           path,
           message: error instanceof Error ? error.message : "无法读取技能",
