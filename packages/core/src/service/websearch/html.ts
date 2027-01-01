@@ -85,7 +85,9 @@ function selectPrimaryHtmlRegion(html: string): string {
 function resolveLinkHref(rawHref: string, baseUrl?: string): string | undefined {
   const decoded = decodeHtmlEntities(rawHref).trim();
   if (!decoded || decoded.startsWith("#")) return undefined;
-  if (/^(?:javascript|data|vbscript|file):/iu.test(decoded)) return undefined;
+  // Strip ASCII control characters and whitespace before scheme inspection to match WHATWG URL parsing.
+  const schemeCandidate = decoded.replace(/[\p{Cc}\s]+/gu, "");
+  if (/^(?:javascript|data|vbscript|file):/iu.test(schemeCandidate)) return undefined;
   if (!baseUrl) return decoded;
   try {
     const resolved = new URL(decoded, baseUrl);

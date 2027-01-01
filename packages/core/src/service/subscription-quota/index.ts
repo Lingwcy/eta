@@ -33,6 +33,25 @@ class QueryFailure extends Error {
 const supported = new Set(["openai-codex", "github-copilot"]);
 const MAX_BODY = 1024 * 1024;
 const TTL = 60_000;
+const MAX_RETRY_AFTER_MS = 24 * 60 * 60 * 1000;
+const MAX_EPOCH_MS = 8.64e15;
+
+function parseRetryAfter(header: string | null, currentNow: number): number {
+  const trimmed = header?.trim();
+  if (!trimmed) return currentNow + TTL;
+  let candidate: number;
+  if (/^\d+(?:\.\d+)?$/u.test(trimmed)) {
+    const seconds = Number(trimmed);
+    candidate = Number.isFinite(seconds) && seconds >= 0 ? currentNow + seconds * 1000 : NaN;
+  } else {
+    candidate = Date.parse(trimmed);
+  }
+  // Out-of-range or non-finite values fall back to TTL; finite far-future deadlines clamp to 24h.
+  if (!Number.isFinite(candidate) || candidate < 0 || candidate > MAX_EPOCH_MS) {
+    return currentNow + TTL;
+  }
+  return Math.min(candidate, Math.min(currentNow + MAX_RETRY_AFTER_MS, MAX_EPOCH_MS));
+}
 
 async function json(response: Response): Promise<unknown> {
   if (!response.body) throw new QueryFailure("unavailable");
@@ -88,7 +107,11 @@ export function createSubscriptionQuotaService(options: Options) {
         signal.addEventListener("abort", abort, { once: true });
       });
     }
-    signal.throwIfAborted();
+    if (signal.aborted) {
+      // A waiter aborted after being handed a slot must pass the wakeup to the next queued waiter.
+      if (active < 3) waiting.shift()?.();
+      signal.throwIfAborted();
+    }
     active++;
     return () => {
       active--;
@@ -267,21 +290,9 @@ export function createSubscriptionQuotaService(options: Options) {
               if (response.status === 401 || response.status === 403)
                 throw new QueryFailure("unauthorized");
               if (response.status === 429) {
-                const header = response.headers.get("retry-after");
-                const seconds = header === null ? NaN : Number(header);
-                const date = header === null ? NaN : Date.parse(header);
-                const retryAt =
-                  Number.isFinite(seconds) && seconds >= 0
-                    ? now() + seconds * 1000
-                    : Number.isFinite(date)
-                      ? date
-                      : now() + TTL;
-                // Finite seconds can still overflow or exceed Date range after conversion.
                 throw new QueryFailure(
                   "rate-limit",
-                  Number.isFinite(retryAt) && retryAt >= 0 && retryAt <= 8.64e15
-                    ? retryAt
-                    : now() + TTL,
+                  parseRetryAfter(response.headers.get("retry-after"), now()),
                 );
               }
               throw new QueryFailure("unavailable");
