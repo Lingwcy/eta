@@ -230,6 +230,10 @@ export interface DesktopBridge extends AgentBridge {
   subscribeLibrary(listener: (reason?: "credentials") => void): () => void;
   openThreadWindow(id: string): Promise<void>;
   openThreadFile(id: string, mode: "default" | "reveal" | "choose"): Promise<void>;
+  saveMarkdownFile?(input: {
+    defaultName: string;
+    content: string;
+  }): Promise<{ saved: boolean; filePath?: string }>;
   readWorkspaceFile(input: WorkspaceFilePreviewInput): Promise<WorkspaceFilePreviewResult>;
   searchWorkspaceFiles?(input: WorkspaceFileSearchInput): Promise<WorkspaceFileSearchResult>;
   prepareAttachment?(input: PrepareAttachmentInput): Promise<PreparedAttachmentResult>;

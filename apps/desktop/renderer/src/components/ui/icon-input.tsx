@@ -13,17 +13,11 @@ export function IconInput({
   return (
     <div
       className={cn(
-        "flex items-center overflow-hidden border border-border bg-surface transition-[border-color,box-shadow] duration-(--eta-duration-fast) ease-(--eta-ease-in-out) hover:border-border-strong focus-within:border-focus focus-within:ring-2 focus-within:ring-focus/20",
-        variant === "compact" ? "rounded-lg" : "rounded-xl",
+        "flex items-center overflow-hidden bg-contrast/[0.045] transition-[background-color,box-shadow] duration-(--eta-duration-fast) ease-(--eta-ease-in-out) hover:bg-contrast/[0.07] focus-within:bg-surface focus-within:ring-2 focus-within:ring-focus-ring-400/60",
+        variant === "compact" ? "rounded-lg pl-2.5" : "rounded-xl pl-3",
       )}
     >
-      <span
-        className={cn(
-          "flex shrink-0 items-center justify-center border-r border-border text-strong",
-          variant === "compact" ? "size-8" : "size-11",
-        )}
-        aria-hidden="true"
-      >
+      <span className="flex shrink-0 items-center justify-center text-muted" aria-hidden="true">
         {icon}
       </span>
       <Input variant={variant === "compact" ? "embedded-compact" : "embedded"} {...props} />
