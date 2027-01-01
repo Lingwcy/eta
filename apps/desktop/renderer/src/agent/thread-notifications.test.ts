@@ -109,4 +109,22 @@ test("formats completed, failed, approval, and question events with bounded leng
   );
   expect(long.title.length).toBeLessThanOrEqual(MAX_NOTIFICATION_TITLE_LENGTH);
   expect(long.body.length).toBeLessThanOrEqual(MAX_NOTIFICATION_BODY_LENGTH);
+
+  // Truncating emoji/supplementary Unicode never leaves a lone high surrogate.
+  const emojiPreview = summarizeNotificationMarkdown(`a${"🚀".repeat(20)}`, 4);
+  expect(emojiPreview).toBe("a🚀…");
+  expect(emojiPreview!.isWellFormed()).toBe(true);
+
+  const emojiPayload = formatThreadNotification(
+    {
+      kind: "completed",
+      threadId: "t-emoji",
+      operationId: `op-${"🚀".repeat(300)}`,
+      replyText: `x${"🚀".repeat(100)}`,
+    },
+    `T${"🚀".repeat(100)}`,
+  );
+  expect(emojiPayload.title.isWellFormed()).toBe(true);
+  expect(emojiPayload.body.isWellFormed()).toBe(true);
+  expect(emojiPayload.eventKey.isWellFormed()).toBe(true);
 });
