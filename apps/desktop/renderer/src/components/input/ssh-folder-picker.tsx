@@ -166,7 +166,7 @@ export function SshFolderPicker({
             title={
               <span className="inline-flex min-w-0 items-center gap-2">
                 <span className="truncate">{t("chat:sshFolder.dialogTitle")}</span>
-                <span className="max-w-44 shrink-0 truncate rounded-md border border-border/70 bg-surface-subtle px-1.5 py-px font-mono text-[11px] font-normal text-subtle">
+                <span className="max-w-44 shrink-0 truncate rounded-full bg-contrast/[0.055] px-2 py-px font-mono text-[11px] font-normal text-subtle">
                   {binding.label ?? binding.target}
                 </span>
               </span>
@@ -205,7 +205,11 @@ export function SshFolderPicker({
               title={t("chat:sshFolder.refresh")}
               onClick={() => void loadDirectory(listing?.path ?? fullPath)}
             >
-              <RotateCw size={14} aria-hidden="true" />
+              <RotateCw
+                size={14}
+                className={loading ? "motion-safe:animate-spin" : undefined}
+                aria-hidden="true"
+              />
             </Button>
 
             <span className="mx-1 h-4 w-px bg-contrast/10" aria-hidden="true" />
@@ -252,7 +256,7 @@ export function SshFolderPicker({
               </Button>
               <div className="w-36">
                 <Input
-                  variant="compact"
+                  variant="tonal-compact"
                   value={filter}
                   onChange={(event) => setFilter(event.target.value)}
                   placeholder={t("chat:sshFolder.filterPlaceholder")}
@@ -264,7 +268,7 @@ export function SshFolderPicker({
 
           <nav
             aria-label={t("chat:sshFolder.dialogTitle")}
-            className="mt-2.5 flex items-center gap-0.5 overflow-x-auto rounded-lg border border-border bg-surface-subtle/60 px-2 py-1 text-xs"
+            className="mt-2.5 flex items-center gap-0.5 overflow-x-auto rounded-lg bg-contrast/[0.04] px-2 py-0.5 text-xs [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
           >
             <Button
               variant="ghost-muted"
@@ -274,22 +278,27 @@ export function SshFolderPicker({
             >
               /
             </Button>
-            {crumbs.map((crumb) => (
-              <span key={crumb.path} className="inline-flex shrink-0 items-center gap-0.5">
-                <ChevronRight size={12} className="text-muted" aria-hidden="true" />
-                <Button
-                  variant="ghost-muted"
-                  size="toolbar"
-                  disabled={loading}
-                  onClick={() => navigateTo(crumb.path)}
-                >
-                  {crumb.label}
-                </Button>
-              </span>
-            ))}
+            {crumbs.map((crumb, index) => {
+              const last = index === crumbs.length - 1;
+              return (
+                <span key={crumb.path} className="inline-flex shrink-0 items-center gap-0.5">
+                  <ChevronRight size={12} className="text-muted" aria-hidden="true" />
+                  <Button
+                    variant={last ? "ghost" : "ghost-muted"}
+                    size="toolbar"
+                    disabled={loading}
+                    onClick={() => navigateTo(crumb.path)}
+                  >
+                    <span className={last ? "font-medium text-heading" : undefined}>
+                      {crumb.label}
+                    </span>
+                  </Button>
+                </span>
+              );
+            })}
           </nav>
 
-          <div className="mt-2.5 overflow-hidden rounded-xl border border-border bg-surface">
+          <div className="mt-2.5 overflow-hidden rounded-xl bg-contrast/[0.03]">
             {loading && !listing ? (
               <div className="flex h-[300px] items-center justify-center text-xs text-muted">
                 {t("chat:sshFolder.loading")}
@@ -298,7 +307,7 @@ export function SshFolderPicker({
               <div className="flex h-[300px] flex-col items-center justify-center gap-2 px-4 text-center">
                 <p className="text-xs text-danger-text-600">{error}</p>
                 <Button
-                  variant="outline"
+                  variant="secondary"
                   size="compact"
                   onClick={() => void loadDirectory(listing?.path ?? fullPath)}
                 >
@@ -314,13 +323,17 @@ export function SshFolderPicker({
                 {!filter.trim() && (
                   <div className="flex flex-wrap items-center justify-center gap-2">
                     {!showHidden && hiddenCount > 0 && (
-                      <Button variant="outline" size="compact" onClick={() => setShowHidden(true)}>
+                      <Button
+                        variant="secondary"
+                        size="compact"
+                        onClick={() => setShowHidden(true)}
+                      >
                         <Eye size={13} aria-hidden="true" />
                         {t("chat:sshFolder.showHiddenCount", { count: hiddenCount })}
                       </Button>
                     )}
                     {listing && !isAtRoot && (
-                      <Button variant="outline" size="compact" onClick={() => navigateTo("/")}>
+                      <Button variant="secondary" size="compact" onClick={() => navigateTo("/")}>
                         <HardDrive size={13} aria-hidden="true" />
                         {t("chat:sshFolder.browseRoot")}
                       </Button>

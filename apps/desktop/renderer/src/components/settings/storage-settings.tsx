@@ -127,7 +127,7 @@ export function StorageSettings({ active }: { active: boolean }) {
           </Button>
         </div>
         {report && (
-          <div className="divide-y divide-border-soft overflow-hidden rounded-xl border border-border bg-surface">
+          <div className="divide-y divide-contrast/[0.06] overflow-hidden rounded-xl bg-contrast/[0.028]">
             {[
               {
                 label: t("settings:storageSettings.sessionDirectory"),
@@ -153,7 +153,7 @@ export function StorageSettings({ active }: { active: boolean }) {
                 type="button"
                 title={`${path}\n${finder}`}
                 onClick={() => void reveal(target)}
-                className="group flex w-full cursor-pointer items-center gap-3 px-3 py-2 text-left text-xs outline-none transition-colors hover:bg-surface-soft focus-visible:bg-surface-subtle"
+                className="group flex w-full cursor-pointer items-center gap-3 px-3.5 py-2 text-left text-xs outline-none transition-colors hover:bg-contrast/[0.035] focus-visible:bg-contrast/[0.05]"
               >
                 <span className="grid size-6 shrink-0 place-items-center rounded-md bg-contrast/[0.045] text-muted">
                   <Icon size={13} aria-hidden="true" />
@@ -172,8 +172,8 @@ export function StorageSettings({ active }: { active: boolean }) {
           </div>
         )}
       </section>
-      <div className="overflow-hidden rounded-xl border border-border bg-surface">
-        <div className="flex items-center gap-2 border-b border-border-soft bg-surface-subtle/40 px-2.5 py-2">
+      <div className="overflow-hidden rounded-xl bg-contrast/[0.028]">
+        <div className="flex items-center gap-2 border-b border-contrast/[0.06] px-2.5 py-2">
           <div className="min-w-0 flex-1">
             <SearchInput
               placeholder={t("settings:storageSettings.searchSessionsOrProjects")}
@@ -204,7 +204,7 @@ export function StorageSettings({ active }: { active: boolean }) {
             }}
           >
             <ScrollAreaContent gutter="overlay">
-              <div className="divide-y divide-border-soft">
+              <div className="divide-y divide-contrast/[0.06]">
                 {sessions.slice(0, visibleCount).map((session) => (
                   <button
                     key={session.path}
@@ -216,7 +216,7 @@ export function StorageSettings({ active }: { active: boolean }) {
                       title: session.title || t("settings:storageSettings.unnamedSession"),
                     })}
                     onClick={() => void reveal({ kind: "session", id: session.id })}
-                    className="group flex w-full cursor-pointer items-center gap-4 px-3.5 py-2.5 text-left outline-none transition-colors hover:bg-surface-soft focus-visible:bg-surface-subtle disabled:cursor-default"
+                    className="group flex w-full cursor-pointer items-center gap-4 px-3.5 py-2.5 text-left outline-none transition-colors hover:bg-contrast/[0.035] focus-visible:bg-contrast/[0.05] disabled:cursor-default"
                   >
                     <span className="min-w-0 flex-1">
                       <span className="block truncate text-[13px] font-medium text-heading">

@@ -83,11 +83,11 @@ export function DialogContent({
           className,
           variant === "form" && "top-1/2 max-w-[600px] -translate-y-1/2 bg-raised p-5",
           variant === "dense-form" &&
-            "top-1/2 max-w-[480px] -translate-y-1/2 rounded-xl border border-contrast/12 bg-raised p-4 shadow-popup ring-0",
+            "top-1/2 max-w-[480px] -translate-y-1/2 rounded-xl bg-raised p-4 shadow-popup",
           variant === "compact-form" &&
-            "top-1/2 max-w-[420px] -translate-y-1/2 overflow-y-auto rounded-xl border border-contrast/12 bg-raised p-4 shadow-popup ring-0",
+            "top-1/2 max-w-[420px] -translate-y-1/2 overflow-y-auto rounded-xl bg-raised p-4 shadow-popup",
           variant === "media" &&
-            "top-1/2 max-h-[90dvh] w-auto max-w-[min(92vw,1120px)] -translate-y-1/2 border border-border/80 bg-raised p-2 shadow-2xl ring-0",
+            "top-1/2 max-h-[90dvh] w-auto max-w-[min(92vw,1120px)] -translate-y-1/2 bg-raised p-2 shadow-2xl",
         )}
         {...props}
       />
