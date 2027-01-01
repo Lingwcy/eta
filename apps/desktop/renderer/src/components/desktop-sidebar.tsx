@@ -50,6 +50,7 @@ interface Props {
   onSettings: (category?: string) => void;
   onSkills: () => void;
   onToggleTerminal?: () => void;
+  onFindInChat?: () => void;
 }
 
 export function DesktopSidebar(props: Props) {
@@ -446,6 +447,7 @@ export function DesktopSidebar(props: Props) {
         onChoose={props.onChoose}
         onSkills={props.onSkills}
         onToggleTerminal={props.onToggleTerminal}
+        onFindInChat={props.onFindInChat}
         onSchedules={() => {
           setScheduleView(true);
           props.onExpand();

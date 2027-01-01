@@ -4,6 +4,13 @@ export default {
   "codeBlock.wrap": "Wrap lines",
   "codeBlock.copy": "Copy code",
   "codeBlock.copied": "Copied",
+  "find.ariaLabel": "Find in chat",
+  "find.placeholder": "Find in chat…",
+  "find.matchCount": "{{current}} / {{total}}",
+  "find.noResults": "No results",
+  "find.previous": "Previous match",
+  "find.next": "Next match",
+  "find.close": "Close find",
 
   "useDesktopController.temporaryWorkspaceUnsupported":
     "Update this Bot to start a chat without a project, or choose a project.",

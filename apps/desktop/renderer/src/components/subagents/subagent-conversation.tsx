@@ -22,6 +22,7 @@ export function SubagentConversation({
   draft,
   onDraft,
   active,
+  findRequestId,
   blocked,
   onBack,
   library,
@@ -31,6 +32,7 @@ export function SubagentConversation({
   draft: string;
   onDraft: (draft: string) => void;
   active: boolean;
+  findRequestId?: number;
   blocked: boolean;
   onBack: () => void;
   library: DesktopLibrary | null;
@@ -127,6 +129,7 @@ export function SubagentConversation({
         snapshot={snapshot}
         running={running}
         active={active}
+        findRequestId={findRequestId}
       >
         {snapshot?.recoveryRequired && (
           <Alert tone="warning">
