@@ -15,6 +15,8 @@ import { browserStorage } from "@/agent/browser-storage";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Search } from "lucide-react";
 import type { DesktopLibrary } from "../../../src/bridge.ts";
+import type { FileEditorOption, OpenFileTargetMode } from "../../../src/shared/workspace-files.ts";
+import type { SidebarWorkspace } from "./sidebar/project-actions";
 import { NavigationRail } from "./sidebar/navigation-rail";
 import { ProjectSidebar } from "./sidebar/project-sidebar";
 import { ProjectGroup } from "./sidebar/project-group";
@@ -51,6 +53,10 @@ interface Props {
   onSkills: () => void;
   onToggleTerminal?: () => void;
   onFindInChat?: () => void;
+  editors?: readonly FileEditorOption[];
+  onOpenWorkspaceTerminal?: (workspace: SidebarWorkspace, name: string) => void;
+  onOpenWorkspaceTarget?: (workspaceId: string, mode: OpenFileTargetMode) => void;
+  onOverlay?: (open: boolean) => void;
 }
 
 export function DesktopSidebar(props: Props) {
@@ -388,8 +394,12 @@ export function DesktopSidebar(props: Props) {
                               worktreeThreadIds={worktreeThreadIds}
                               archived={false}
                               sidebarCollapsed={props.collapsed}
+                              editors={props.editors}
                               onSelect={props.onSelect}
                               onNew={props.onNew}
+                              onOpenTerminal={props.onOpenWorkspaceTerminal}
+                              onOpenTarget={props.onOpenWorkspaceTarget}
+                              onOverlay={props.onOverlay}
                             />
                           ))}
                       </div>

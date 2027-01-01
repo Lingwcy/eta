@@ -26,6 +26,7 @@ async function makeWorkspace() {
 
 test("resolves relative, absolute, and ~/ paths and rejects malformed or unrooted relative paths", () => {
   expect(expandHome("~/repo/file.ts", "/home/alice")).toBe("/home/alice/repo/file.ts");
+  expect(resolveWorkspaceFilePath(".", "/repo")).toBe("/repo");
   expect(resolveWorkspaceFilePath("src/app.ts", "/repo")).toBe(join("/repo", "src/app.ts"));
   expect(resolveWorkspaceFilePath("/etc/hosts")).toBe("/etc/hosts");
   expect(resolveWorkspaceFilePath("~/notes.md")).toBe(join(homedir(), "notes.md"));

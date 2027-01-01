@@ -8,7 +8,12 @@ import { RunningIndicator } from "@/components/ui/running-indicator";
 import { Button } from "@/components/ui/button";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import type { DesktopLibrary } from "../../../../src/bridge.ts";
+import type {
+  FileEditorOption,
+  OpenFileTargetMode,
+} from "../../../../src/shared/workspace-files.ts";
 import type { ThreadActivityDetail } from "@/agent/thread-activity";
+import { ProjectContextMenu, type SidebarWorkspace } from "./project-actions";
 import { SIDEBAR_INITIAL_VISIBLE_THREADS } from "./project-expansion";
 import { ThreadItemStatus } from "./thread-item-status";
 import { SlidingLabel } from "./sliding-label";
@@ -36,8 +41,12 @@ interface Props extends Group {
   expandedWorkspaces?: ReadonlySet<string>;
   onWorkspaceExpandedChange?: (workspaceId: string, expanded: boolean) => void;
   sidebarCollapsed?: boolean;
+  editors?: readonly FileEditorOption[];
   onSelect: (id: string) => void;
   onNew?: (workspaceId: string) => void;
+  onOpenTerminal?: (workspace: SidebarWorkspace, name: string) => void;
+  onOpenTarget?: (workspaceId: string, mode: OpenFileTargetMode) => void;
+  onOverlay?: (open: boolean) => void;
 }
 export function ProjectGroup({
   name,
@@ -57,8 +66,12 @@ export function ProjectGroup({
   expandedWorkspaces,
   onWorkspaceExpandedChange,
   sidebarCollapsed = false,
+  editors,
   onSelect,
   onNew,
+  onOpenTerminal,
+  onOpenTarget,
+  onOverlay,
 }: Props) {
   useTranslation();
   const activeThreadRef = useRef<HTMLButtonElement>(null);
@@ -117,48 +130,59 @@ export function ProjectGroup({
 
   return (
     <Collapsible open={open} onOpenChange={handleOpenChange} className="flex flex-col gap-px pb-px">
-      <div className="group/project relative">
-        <CollapsibleTrigger
-          variant="ghost"
-          size="row-compact"
-          selected={folderSelected}
-          aria-current={projectSelected ? "page" : undefined}
-          title={workspace.cwd}
-        >
-          {worktree ? (
-            <GitBranch size={15} className="text-subtle" aria-hidden="true" />
-          ) : open ? (
-            <FolderOpen size={16} className="text-subtle" aria-hidden="true" />
-          ) : (
-            <FolderClosed size={16} className="text-subtle" aria-hidden="true" />
-          )}
-          <SlidingLabel text={name} />
-          {showProjectActivity && (
-            <span className="ml-auto group-focus-within/project:hidden group-hover/project:hidden">
-              <RunningIndicator />
+      <ProjectContextMenu
+        workspace={workspace}
+        name={name}
+        archived={archived}
+        editors={editors}
+        onNew={onNew}
+        onOpenTerminal={onOpenTerminal}
+        onOpenTarget={onOpenTarget}
+        onOverlay={onOverlay}
+      >
+        <div className="group/project relative">
+          <CollapsibleTrigger
+            variant="ghost"
+            size="row-compact"
+            selected={folderSelected}
+            aria-current={projectSelected ? "page" : undefined}
+            title={workspace.cwd}
+          >
+            {worktree ? (
+              <GitBranch size={15} className="text-subtle" aria-hidden="true" />
+            ) : open ? (
+              <FolderOpen size={16} className="text-subtle" aria-hidden="true" />
+            ) : (
+              <FolderClosed size={16} className="text-subtle" aria-hidden="true" />
+            )}
+            <SlidingLabel text={name} />
+            {showProjectActivity && (
+              <span className="ml-auto group-focus-within/project:hidden group-hover/project:hidden">
+                <RunningIndicator />
+              </span>
+            )}
+            {onNew && (
+              <span
+                aria-hidden="true"
+                className="hidden w-5 shrink-0 group-focus-within/project:block group-hover/project:block"
+              />
+            )}
+          </CollapsibleTrigger>
+          {onNew && (
+            <span className="absolute inset-y-0 right-0.5 flex items-center opacity-0 group-focus-within/project:opacity-100 group-hover/project:opacity-100">
+              <Button
+                variant="ghost-muted"
+                size="icon-tiny"
+                aria-label={`${t("navigation:projectGroup.newChat")} · ${name}`}
+                title={t("navigation:projectGroup.newChat")}
+                onClick={() => onNew(workspace.id)}
+              >
+                <Plus size={15} aria-hidden="true" />
+              </Button>
             </span>
           )}
-          {onNew && (
-            <span
-              aria-hidden="true"
-              className="hidden w-5 shrink-0 group-focus-within/project:block group-hover/project:block"
-            />
-          )}
-        </CollapsibleTrigger>
-        {onNew && (
-          <span className="absolute inset-y-0 right-0.5 flex items-center opacity-0 group-focus-within/project:opacity-100 group-hover/project:opacity-100">
-            <Button
-              variant="ghost-muted"
-              size="icon-tiny"
-              aria-label={`${t("navigation:projectGroup.newChat")} · ${name}`}
-              title={t("navigation:projectGroup.newChat")}
-              onClick={() => onNew(workspace.id)}
-            >
-              <Plus size={15} aria-hidden="true" />
-            </Button>
-          </span>
-        )}
-      </div>
+        </div>
+      </ProjectContextMenu>
       <CollapsibleContent className="flex flex-col gap-px">
         {visible.map((thread) => (
           <ThreadContextMenu key={thread.id} id={thread.id}>
@@ -229,8 +253,12 @@ export function ProjectGroup({
                 worktreeThreadIds={worktreeThreadIds}
                 archived={archived}
                 sidebarCollapsed={sidebarCollapsed}
+                editors={editors}
                 onSelect={onSelect}
                 onNew={onNew}
+                onOpenTerminal={onOpenTerminal}
+                onOpenTarget={onOpenTarget}
+                onOverlay={onOverlay}
               />
             ))}
           </div>

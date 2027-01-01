@@ -167,6 +167,10 @@ function ConversationWorkspace({ shell }: { shell: DesktopShell }) {
             onSkills={() => tabs.openSettings("skills")}
             onToggleTerminal={shell.toggleTerminal}
             onFindInChat={conversation ? shell.openFindInChat : undefined}
+            editors={shell.editors}
+            onOpenWorkspaceTerminal={shell.openWorkspaceTerminal}
+            onOpenWorkspaceTarget={shell.openWorkspaceTarget}
+            onOverlay={shell.setProjectOverlay}
             onSelect={shell.selectThread}
           />
         }
