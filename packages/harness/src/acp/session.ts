@@ -56,7 +56,22 @@ export const isFullAccess = (request: HarnessRunRequest) =>
 
 export const aborted = () => new Error("Aborted");
 
-const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+const sleep = (ms: number, signal?: AbortSignal) =>
+  new Promise<void>((resolve) => {
+    if (signal?.aborted) {
+      resolve();
+      return;
+    }
+    const onAbort = () => {
+      clearTimeout(timer);
+      resolve();
+    };
+    const timer = setTimeout(() => {
+      signal?.removeEventListener("abort", onAbort);
+      resolve();
+    }, ms);
+    signal?.addEventListener("abort", onAbort, { once: true });
+  });
 
 /** One agent process holding one conversation. Turns run one at a time. */
 export class AcpSession {
@@ -182,9 +197,12 @@ export class AcpSession {
     stopped.catch(() => {});
     let answer: Promise<Fields> | undefined;
     try {
-      await Promise.race([this.configure(turn), stopped]);
+      const configured = this.configure(turn);
+      configured.catch(() => {});
+      await Promise.race([configured, stopped]);
+      signal?.throwIfAborted();
       this.promptOpen = true;
-      answer = this.prompt(turn.prompt, events).finally(() => {
+      answer = this.prompt(turn.prompt, events, signal).finally(() => {
         this.promptOpen = false;
       });
       const result = await Promise.race([answer, stopped]);
@@ -192,7 +210,7 @@ export class AcpSession {
         throw new Error(
           `${this.spec.name} stopped: ${string(result.stopReason) ?? "missing stop reason"}`,
         );
-      await Promise.race([this.settle(events), stopped]);
+      await Promise.race([this.settle(events, signal), stopped]);
       return events.finish(result);
     } catch (error) {
       if (signal?.aborted && answer) this.draining = this.drain(answer);
@@ -225,29 +243,47 @@ export class AcpSession {
     await this.close();
   }
 
-  private async prompt(prompt: readonly Fields[], events: TurnEvents): Promise<Fields> {
+  private async prompt(
+    prompt: readonly Fields[],
+    events: TurnEvents,
+    signal?: AbortSignal,
+  ): Promise<Fields> {
     return this.retryBusy(
       () => this.peer.request("session/prompt", { sessionId: this.id, prompt }),
       () => !events.started,
+      signal,
     );
   }
 
-  private control(method: string, params: Fields, timeoutMs = CONTROL_TIMEOUT_MS) {
-    return this.retryBusy(() => this.peer.request(method, params, timeoutMs)).catch(
-      (error: unknown) => {
-        throw this.explain(error);
-      },
-    );
+  private control(
+    method: string,
+    params: Fields,
+    timeoutMs = CONTROL_TIMEOUT_MS,
+    signal?: AbortSignal,
+  ) {
+    return this.retryBusy(
+      () => this.peer.request(method, params, timeoutMs),
+      () => true,
+      signal,
+    ).catch((error: unknown) => {
+      throw this.explain(error);
+    });
   }
 
   /** Repeats only a request the agent refused before starting it. */
-  private async retryBusy(send: () => Promise<Fields>, safe = () => true): Promise<Fields> {
+  private async retryBusy(
+    send: () => Promise<Fields>,
+    safe = () => true,
+    signal?: AbortSignal,
+  ): Promise<Fields> {
     for (let attempt = 0; ; attempt++) {
+      signal?.throwIfAborted();
       try {
         return await send();
       } catch (error) {
-        if (attempt >= BUSY_RETRIES || !isBusy(error) || !safe()) throw error;
-        await sleep(250 * 2 ** attempt);
+        if (attempt >= BUSY_RETRIES || !isBusy(error) || !safe() || signal?.aborted) throw error;
+        await sleep(250 * 2 ** attempt, signal);
+        signal?.throwIfAborted();
       }
     }
   }
@@ -277,12 +313,12 @@ export class AcpSession {
     if (!settled) await this.close();
   }
 
-  private async settle(events: TurnEvents): Promise<void> {
+  private async settle(events: TurnEvents, signal?: AbortSignal): Promise<void> {
     if (!events.hasWorkingChildren) return;
     let activity = events.activity;
     let quietSince = Date.now();
-    while (this.turn?.events === events && !this.closed) {
-      await sleep(100);
+    while (this.turn?.events === events && !this.closed && !signal?.aborted) {
+      await sleep(100, signal);
       if (events.activity !== activity) {
         activity = events.activity;
         quietSince = Date.now();
@@ -293,21 +329,31 @@ export class AcpSession {
   }
 
   private async configure({ request, model, effort }: AcpTurn): Promise<void> {
-    if (model !== DEFAULT_MODEL_ID) await this.select("model", model);
+    const { signal } = request;
+    signal?.throwIfAborted();
+    if (model !== DEFAULT_MODEL_ID) await this.select("model", model, signal);
     if (effort) {
+      signal?.throwIfAborted();
       const offered = this.options.choices("thought_level");
       if (this.spec.strict || offered.some((item) => item.value === effort))
-        await this.select("thought_level", effort);
+        await this.select("thought_level", effort, signal);
     }
     for (const setting of this.options.drifted(this.spec.settings ?? {})) {
-      const answer = await this.control("session/set_config_option", {
-        sessionId: this.id,
-        ...setting,
-      });
+      signal?.throwIfAborted();
+      const answer = await this.control(
+        "session/set_config_option",
+        {
+          sessionId: this.id,
+          ...setting,
+        },
+        CONTROL_TIMEOUT_MS,
+        signal,
+      );
       this.options.replace(answer.configOptions);
     }
+    signal?.throwIfAborted();
     const mode = this.mode(request);
-    if (mode) await this.select("mode", mode);
+    if (mode) await this.select("mode", mode, signal);
   }
 
   /** The strictest mode that fits the sandbox. Without one, Eta answers each request instead. */
@@ -321,7 +367,11 @@ export class AcpSession {
     return modes.edit ?? modes.ask;
   }
 
-  private async select(kind: "model" | "thought_level" | "mode", value: string): Promise<void> {
+  private async select(
+    kind: "model" | "thought_level" | "mode",
+    value: string,
+    signal?: AbortSignal,
+  ): Promise<void> {
     if (this.options.current(kind) === value) return;
     const { name } = this.spec;
     const selection = this.options.selection(kind, value);
@@ -330,10 +380,15 @@ export class AcpSession {
       if (kind === "mode" && !this.spec.strict) return;
       throw new Error(`${name} does not offer ${kind} ${value}. Update it and retry.`);
     }
-    const answer = await this.control(selection.method, {
-      sessionId: this.id,
-      ...selection.params,
-    });
+    const answer = await this.control(
+      selection.method,
+      {
+        sessionId: this.id,
+        ...selection.params,
+      },
+      CONTROL_TIMEOUT_MS,
+      signal,
+    );
     this.options.replace(answer.configOptions);
     this.options.selected(kind, value);
     if (Array.isArray(answer.configOptions) && this.options.current(kind) !== value)
