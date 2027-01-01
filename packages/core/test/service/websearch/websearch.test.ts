@@ -738,4 +738,47 @@ describe("WebSearchEngine routing, failover, and caching", () => {
       releaseStale();
     }
   });
+
+  test("isolates cached/coalesced results from caller mutations, keys cache by searxngUrl, and truncates snippets without splitting surrogates", async () => {
+    let searxngUrl = "http://localhost:8080";
+    let calls = 0;
+    const engine = createWebSearchEngine({
+      readSettings: async () => ({ provider: "searxng", searxngUrl }),
+      adapters: [
+        makeFakeAdapter("searxng", {
+          authSource: "url",
+          onSearch: async (_input, ctx) => {
+            calls++;
+            // 998 ASCII chars + 🚀 (2 UTF-16 code units) + tail: slicing at 999 would split 🚀.
+            return [
+              {
+                url: `${ctx.searxngUrl}/doc`,
+                title: `Result ${calls}`,
+                domain: "localhost",
+                snippet: `${"a".repeat(998)}🚀${"b".repeat(50)}`,
+              },
+            ];
+          },
+        }),
+      ],
+    });
+
+    const first = await engine.search({ query: "unicode snippet" });
+    expect(first.results[0]?.snippet?.isWellFormed()).toBe(true);
+    expect(first.results[0]?.snippet).toBe(`${"a".repeat(998)}…`);
+
+    // Mutating the returned result array/object must not corrupt cached entries.
+    (first.results[0] as { title: string }).title = "MUTATED";
+    const cached = await engine.search({ query: "unicode snippet" });
+    expect(cached.cached).toBe(true);
+    expect(cached.results[0]?.title).toBe("Result 1");
+    expect(calls).toBe(1);
+
+    // Changing searxngUrl must miss the previous instance's cache entry.
+    searxngUrl = "http://localhost:9090";
+    const nextInstance = await engine.search({ query: "unicode snippet" });
+    expect(nextInstance.cached).toBe(false);
+    expect(nextInstance.results[0]?.url).toBe("http://localhost:9090/doc");
+    expect(calls).toBe(2);
+  });
 });
