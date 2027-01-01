@@ -3,7 +3,16 @@ import { useTranslation } from "react-i18next";
 import { t } from "@/i18n";
 import { ThreadContextMenu } from "../threads/thread-actions";
 import { useMemo, useState } from "react";
-import { Clock, FolderClosed, Search, SquarePen, BookOpen, SquareTerminal } from "lucide-react";
+import {
+  Clock,
+  Copy,
+  Download,
+  FolderClosed,
+  Search,
+  SquarePen,
+  BookOpen,
+  SquareTerminal,
+} from "lucide-react";
 import { DialogContent, DialogTitle } from "@/components/ui/dialog";
 import {
   Command,
@@ -51,6 +60,32 @@ export function ThreadSearchContent(props: SearchDialogProps & { onClose: () => 
             shortcut: navigator.userAgent.includes("Mac") ? "⌘F" : "Ctrl+F",
             disabled: false,
             run: props.onFindInChat,
+          },
+        ]
+      : []),
+    ...(props.onCopyChatMarkdown
+      ? [
+          {
+            id: "copy-chat-markdown",
+            label: t("navigation:threadSearchContent.copyChatAsMarkdown"),
+            kind: "action",
+            icon: Copy,
+            shortcut: "",
+            disabled: props.busy,
+            run: props.onCopyChatMarkdown,
+          },
+        ]
+      : []),
+    ...(props.onSaveChatMarkdown
+      ? [
+          {
+            id: "save-chat-markdown",
+            label: t("navigation:threadSearchContent.saveChatAsMarkdown"),
+            kind: "action",
+            icon: Download,
+            shortcut: "",
+            disabled: props.busy,
+            run: props.onSaveChatMarkdown,
           },
         ]
       : []),

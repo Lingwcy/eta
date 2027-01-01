@@ -6,12 +6,16 @@ import { CoreError } from "@eta/core/service/errors";
 import type { createAppearanceController } from "../platform/appearance.ts";
 import { LocalizedError } from "../../shared/i18n/messages.ts";
 import { isCloudId } from "../../shared/bot.ts";
-import { app, clipboard, dialog, ipcMain, shell } from "electron";
+import { app, BrowserWindow, clipboard, dialog, ipcMain, shell } from "electron";
 import type { DesktopApplication } from "../bootstrap.ts";
 import { commandReply, dispatchCommand } from "../ipc.ts";
 import { readClipboardFilePaths } from "../platform/clipboard-files.ts";
 import { detectInstalledEditors, openFileWithEditor } from "../platform/external-editors.ts";
 import { openWithApplication } from "../platform/thread-file.ts";
+import {
+  saveMarkdownFileWithDialog,
+  validateSaveMarkdownInput,
+} from "../platform/save-markdown.ts";
 import { releaseUrl } from "../platform/updater.ts";
 import type { Updater } from "../platform/updater.ts";
 import type { DesktopSettings } from "../../shared/settings.ts";
@@ -183,6 +187,20 @@ export function registerDesktopIpc({
       // 弹出文件选择框，让用户选择一个应用来打开文件
       if (mode !== "choose") throw new LocalizedError("errors:handlers.invalidOpenMethod");
       await chooseAndOpenWithApplication(file);
+    }),
+  );
+  ipcMain.handle("eta:save-markdown-file", (event, rawInput: unknown) =>
+    commandReply(async () => {
+      const input = validateSaveMarkdownInput(rawInput);
+      const ownerWindow = BrowserWindow.fromWebContents(event.sender);
+      return saveMarkdownFileWithDialog({
+        input,
+        title: t("native:dialog.saveMarkdown"),
+        showSaveDialog: (options) =>
+          ownerWindow
+            ? dialog.showSaveDialog(ownerWindow, options)
+            : dialog.showSaveDialog(options),
+      });
     }),
   );
   ipcMain.handle("eta:available-editors", () => commandReply(() => detectInstalledEditors()));
