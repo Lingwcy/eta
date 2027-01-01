@@ -11,6 +11,7 @@ lerna-debug.log*
 node_modules
 dist
 dist-ssr
+.native-cache/
 *.local
 # dotenv environment variable files
 .env
