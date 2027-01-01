@@ -2,9 +2,10 @@ import { useTranslation } from "react-i18next";
 import { t } from "@/i18n";
 import { isVideoMimeType } from "@eta/core/images/types";
 import { messageText } from "@eta/core/agent/message-text";
-import { memo } from "react";
-import { FileDiff, FileText, Folder, Terminal } from "lucide-react";
+import { memo, useState } from "react";
+import { FileDiff, FileText, Folder, Maximize2, Terminal } from "lucide-react";
 import { EntranceAnimation, Reveal } from "@/components/ui/reveal";
+import { ImageLightbox, type LightboxImageItem } from "./image-lightbox";
 import { MessageMarkdown } from "./message-markdown";
 import type { AgentSnapshot, SnapshotTool } from "@eta/core/agent/protocol";
 import { TaskList } from "@/components/task-list";
@@ -82,6 +83,7 @@ export function ChatMessage({
   useTranslation();
   const markdownActions = useMarkdownActions();
   if (message.role !== "user" && message.role !== "assistant") return null;
+  const [previewIndex, setPreviewIndex] = useState<number | null>(null);
   const rawText = messageText(message);
   const parsedUser = message.role === "user" ? parseComposerPrompt(rawText) : undefined;
   const displayText = parsedUser ? parsedUser.text : rawText;
@@ -91,6 +93,20 @@ export function ChatMessage({
     typeof message.content === "string"
       ? []
       : message.content.filter((part) => part.type === "image");
+  const lightboxImages: LightboxImageItem[] = [];
+  const lightboxIndexByPart = new Map<number, number>();
+  for (let index = 0; index < images.length; index++) {
+    const image = images[index]!;
+    if (isVideoMimeType(image.mimeType)) continue;
+    const alt = t("chat:chatMessage.attachedImage", { value1: index + 1 });
+    lightboxIndexByPart.set(index, lightboxImages.length);
+    lightboxImages.push({
+      src: `data:${image.mimeType};base64,${image.data}`,
+      alt,
+      title: alt,
+      mimeType: image.mimeType,
+    });
+  }
   const thinking =
     message.role === "assistant"
       ? message.content
@@ -135,13 +151,35 @@ export function ChatMessage({
                     className="max-h-56 max-w-full rounded-[12px] border border-border bg-surface-soft object-contain"
                   />
                 ) : (
-                  <img
+                  <button
                     key={index}
-                    src={`data:${image.mimeType};base64,${image.data}`}
-                    alt={t("chat:chatMessage.attachedImage", { value1: index + 1 })}
-                    className="max-h-56 max-w-full rounded-[12px] border border-border object-contain"
-                  />
+                    type="button"
+                    onClick={() => setPreviewIndex(lightboxIndexByPart.get(index) ?? 0)}
+                    aria-label={t("chat:imageLightbox.previewImage", {
+                      label: t("chat:chatMessage.attachedImage", { value1: index + 1 }),
+                    })}
+                    className="group relative block max-w-full cursor-zoom-in overflow-hidden rounded-[12px] border border-border bg-surface-soft p-0 text-left outline-none transition-shadow duration-(--eta-duration-fast) hover:shadow-popup focus-visible:ring-2 focus-visible:ring-focus-ring-400 focus-visible:ring-offset-2 focus-visible:ring-offset-surface motion-reduce:transition-none"
+                  >
+                    <img
+                      src={`data:${image.mimeType};base64,${image.data}`}
+                      alt={t("chat:chatMessage.attachedImage", { value1: index + 1 })}
+                      className="block max-h-56 max-w-full object-contain"
+                    />
+                    <span
+                      aria-hidden="true"
+                      className="pointer-events-none absolute top-2 right-2 flex size-6 items-center justify-center rounded-md bg-black/55 text-white opacity-0 backdrop-blur-xs transition-opacity duration-(--eta-duration-fast) group-hover:opacity-100 group-focus-visible:opacity-100 motion-reduce:transition-none"
+                    >
+                      <Maximize2 size={12} />
+                    </span>
+                  </button>
                 ),
+              )}
+              {lightboxImages.length > 0 && (
+                <ImageLightbox
+                  images={lightboxImages}
+                  index={previewIndex}
+                  onIndexChange={setPreviewIndex}
+                />
               )}
             </div>
           )}

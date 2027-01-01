@@ -14,6 +14,16 @@ export default {
   "scrollToBottom.label": "Scroll to bottom",
   "scrollToBottom.newOutput": "New output",
   "scrollToBottom.jumpToNewOutput": "Scroll to bottom — new output",
+  "imageLightbox.previewImage": "Preview {{label}}",
+  "imageLightbox.previous": "Previous image",
+  "imageLightbox.next": "Next image",
+  "imageLightbox.zoomOut": "Zoom out",
+  "imageLightbox.zoomIn": "Zoom in",
+  "imageLightbox.resetZoom": "Reset zoom",
+  "imageLightbox.copy": "Copy image",
+  "imageLightbox.copied": "Copied image",
+  "imageLightbox.download": "Save image",
+  "imageLightbox.close": "Close image preview",
 
   "useDesktopController.temporaryWorkspaceUnsupported":
     "Update this Bot to start a chat without a project, or choose a project.",
