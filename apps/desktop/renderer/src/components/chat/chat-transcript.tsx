@@ -234,6 +234,8 @@ export function ChatTranscript({
   const [findNavVersion, setFindNavVersion] = useState(0);
   const previousFocusRef = useRef<HTMLElement | null>(null);
   const activeMatchRef = useRef<ChatFindMatch | undefined>(undefined);
+  const findOwnerRef = useRef<symbol | null>(null);
+  if (!findOwnerRef.current) findOwnerRef.current = Symbol("chat-find");
   const hasHighlightsRef = useRef(false);
   const pendingRangeScrollRef = useRef(0);
   const lastFindRequestRef = useRef(findRequestId);
@@ -273,7 +275,7 @@ export function ChatTranscript({
   const closeFind = useCallback(() => {
     setFindOpen(false);
     if (hasHighlightsRef.current) {
-      clearChatFindHighlights();
+      clearChatFindHighlights(findOwnerRef.current ?? undefined);
       hasHighlightsRef.current = false;
     }
     const previous = previousFocusRef.current;
@@ -335,9 +337,10 @@ export function ChatTranscript({
 
   // Paint non-mutating CSS Custom Highlights across mounted rows and center tall-message hits.
   useLayoutEffect(() => {
+    const owner = findOwnerRef.current ?? undefined;
     if (!active || !findOpen || !findQuery.trim()) {
       if (hasHighlightsRef.current) {
-        clearChatFindHighlights();
+        clearChatFindHighlights(owner);
         hasHighlightsRef.current = false;
       }
       return;
@@ -346,6 +349,7 @@ export function ChatTranscript({
       root: list.current,
       query: findQuery,
       activeMatch: activeFindMatch,
+      owner,
     });
     hasHighlightsRef.current = true;
     if (
@@ -369,7 +373,7 @@ export function ChatTranscript({
   useEffect(
     () => () => {
       if (hasHighlightsRef.current) {
-        clearChatFindHighlights();
+        clearChatFindHighlights(findOwnerRef.current ?? undefined);
         hasHighlightsRef.current = false;
       }
     },
