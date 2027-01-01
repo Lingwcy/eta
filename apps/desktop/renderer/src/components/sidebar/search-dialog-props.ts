@@ -16,4 +16,6 @@ export interface SearchDialogProps {
   onSkills: () => void;
   onToggleTerminal?: () => void;
   onFindInChat?: () => void;
+  onCopyChatMarkdown?: () => void;
+  onSaveChatMarkdown?: () => void;
 }

@@ -18,6 +18,7 @@ export default {
   "dialog.chooseApplication": "选择打开会话记录的应用",
   "dialog.application": "应用",
   "dialog.chooseSshConfig": "选择 SSH 配置文件",
+  "dialog.saveMarkdown": "导出对话为 Markdown",
   "notification.defaultTitle": "Eta",
   "notification.completedBody": "已完成回复。",
   "notification.failedTitle": "运行出错 · {{title}}",

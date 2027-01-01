@@ -17,6 +17,13 @@ const fixture = vi.hoisted(() => ({
   activeId: "draft",
   history: ["draft"] as string[],
   historyIndex: 0,
+  threads: [] as Array<{
+    id: string;
+    workspaceId: string;
+    projectId: string | null;
+    title: string;
+    createdAt: number;
+  }>,
   select: vi.fn(),
   newConversation: vi.fn(() => "new-conv"),
   updateConversation: vi.fn(),
@@ -25,8 +32,8 @@ vi.mock("./use-desktop-library", () => ({
   useDesktopLibrary: () => ({
     library: {
       projects: [{ id: "project", name: "Repo" }],
-      workspaces: [{ id: "workspace", projectId: "project", kind: "project-root" }],
-      threads: [],
+      workspaces: [{ id: "workspace", projectId: "project", kind: "project-root", cwd: "/repo" }],
+      threads: fixture.threads,
     },
   }),
 }));
@@ -83,6 +90,7 @@ afterEach(async () => {
   fixture.activeId = "draft";
   fixture.history = ["draft"];
   fixture.historyIndex = 0;
+  fixture.threads = [];
   fixture.select.mockReset();
   fixture.newConversation.mockClear();
   fixture.updateConversation.mockReset();
@@ -270,4 +278,105 @@ test("openWorkspaceTerminal opens a workspace shell and openWorkspaceTarget invo
     shell.setProjectOverlay(false);
   });
   expect(shell.overlay).toBe(false);
+});
+
+test("exportThread copies or saves Markdown with per-thread deduplication and clean cancel handling", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  fixture.threads = [
+    {
+      id: "t-export",
+      workspaceId: "workspace",
+      projectId: "project",
+      title: "Architecture notes",
+      createdAt: Date.UTC(2027, 0, 2),
+    },
+  ];
+  const writeText = vi.fn(async (_text: string) => {});
+  Object.defineProperty(navigator, "clipboard", {
+    configurable: true,
+    value: { writeText },
+  });
+
+  const gate = Promise.withResolvers<void>();
+  const openThread = vi.fn(async (id: string) => {
+    await gate.promise;
+    return {
+      id,
+      workspaceId: "workspace",
+      model: { provider: "test", modelId: "m1" },
+      snapshot: {
+        configuration: { model: { provider: "test", modelId: "m1" }, thinkingLevel: "off" },
+        transcript: [
+          {
+            id: "u1",
+            type: "message" as const,
+            message: { role: "user" as const, content: "Summarize", timestamp: 1 },
+          },
+        ],
+        operation: null,
+        lastResult: null,
+        faulted: false,
+      },
+    };
+  });
+  const saveMarkdownFile = vi
+    .fn()
+    .mockResolvedValueOnce({ saved: true, filePath: "/tmp/Architecture-notes.md" })
+    .mockResolvedValueOnce({ saved: false });
+
+  Object.defineProperty(window, "eta", {
+    configurable: true,
+    value: {
+      openThread,
+      saveMarkdownFile,
+    },
+  });
+
+  let shell!: ReturnType<typeof useDesktopShell>;
+  function Harness() {
+    shell = useDesktopShell();
+    return null;
+  }
+
+  const container = document.createElement("div");
+  document.body.append(container);
+  root = createRoot(container);
+  await act(async () => root!.render(createElement(Harness)));
+
+  // Concurrent calls for the same thread deduplicate while in flight.
+  await act(async () => {
+    shell.exportThread("t-export", "copy");
+    shell.exportThread("t-export", "copy");
+  });
+  expect(openThread).toHaveBeenCalledOnce();
+  await act(async () => {
+    gate.resolve();
+    await Promise.resolve();
+    await Promise.resolve();
+  });
+  expect(writeText).toHaveBeenCalledOnce();
+  expect(writeText.mock.calls[0]![0]).toContain("# Architecture notes");
+  expect(writeText.mock.calls[0]![0]).toContain("## User\n\nSummarize");
+  expect(shell.exportNotice?.type).toBe("success");
+
+  // Save mode calls native saveMarkdownFile and reports saved filename.
+  await act(async () => {
+    shell.exportThread("t-export", "save");
+    await Promise.resolve();
+    await Promise.resolve();
+  });
+  expect(saveMarkdownFile).toHaveBeenNthCalledWith(
+    1,
+    expect.objectContaining({ defaultName: "Architecture-notes.md" }),
+  );
+  expect(shell.exportNotice?.message).toBe("Architecture-notes.md");
+
+  // Canceled save dialog leaves exportNotice null without reporting an error.
+  await act(async () => {
+    shell.exportThread("t-export", "save");
+    await Promise.resolve();
+    await Promise.resolve();
+  });
+  expect(shell.exportNotice).toBeNull();
+  expect(shell.actionError).toBeNull();
 });
