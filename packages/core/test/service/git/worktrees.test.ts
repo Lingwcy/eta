@@ -1,7 +1,17 @@
 import { execFile } from "node:child_process";
-import { access, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
+import {
+  access,
+  mkdir,
+  mkdtemp,
+  readdir,
+  readFile,
+  realpath,
+  rm,
+  symlink,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, relative } from "node:path";
 import { promisify } from "node:util";
 import { Effect } from "effect";
 import {
@@ -530,3 +540,83 @@ test("removal retains the live branch after external checkout and refuses detach
     }),
   ).toMatchObject({ branch: "eta/current", status: "ready", continues: created.workspaceId });
 });
+
+test("rejects leading-dash branch names before invoking git ref validation", async () => {
+  const { core, project, base } = await fixture();
+  for (const name of ["--help", "-foo", "   "]) {
+    await expect(
+      core.createWorktree({
+        projectId: project.id,
+        baseWorkspaceId: base.id,
+        branch: { kind: "new", name },
+        requestId: `invalid-dash-${name}`,
+      }),
+    ).rejects.toMatchObject({ code: "InvalidInput" });
+  }
+});
+
+test("removal cleans up admin metadata for externally deleted worktrees using relative gitdir paths", async () => {
+  const { core, root, project, base } = await fixture();
+  const created = await core.createWorktree({
+    projectId: project.id,
+    baseWorkspaceId: base.id,
+    branch: { kind: "new", name: "eta/relative-gitdir" },
+    requestId: "relative-gitdir",
+  });
+  const adminRoot = join(root, ".git", "worktrees");
+  const adminEntries = await readdir(adminRoot);
+  expect(adminEntries).toHaveLength(1);
+  const entryDir = join(adminRoot, adminEntries[0]!);
+  // Simulate Git 2.48+ worktree.useRelativePaths=true storing a relative gitdir pointer.
+  await writeFile(join(entryDir, "gitdir"), `${relative(entryDir, join(created.path, ".git"))}\n`);
+  await rm(created.path, { recursive: true, force: true });
+
+  const removed = await core.removeWorktree(created.workspaceId!, "remove-relative-gitdir");
+  expect(removed.status).toBe("removed");
+  expect(await readdir(adminRoot).catch(() => [])).toEqual([]);
+
+  // The branch must no longer be locked by stale worktree admin metadata.
+  const recreated = await core.createWorktree({
+    projectId: project.id,
+    baseWorkspaceId: base.id,
+    branch: { kind: "existing", name: "eta/relative-gitdir" },
+    requestId: "recreate-relative-gitdir",
+  });
+  expect(recreated.status).toBe("ready");
+});
+
+test.skipIf(process.platform === "win32")(
+  "settles symlinked receipt paths to canonical registered worktrees without false reconciliation",
+  async () => {
+    const { core, directory, project, base } = await fixture();
+    const realManaged = join(directory, "managed");
+    const linkManaged = join(directory, "managed-link");
+    await mkdir(realManaged, { recursive: true });
+    await symlink(realManaged, linkManaged);
+
+    const created = await core.createWorktree({
+      projectId: project.id,
+      baseWorkspaceId: base.id,
+      branch: { kind: "new", name: "eta/symlink-settle" },
+      requestId: "symlink-settle",
+    });
+    const storePath = join(directory, "data", "git.json");
+    const raw = JSON.parse(await readFile(storePath, "utf8")) as {
+      worktrees: Record<string, { path: string; status: string; workspaceId?: string }>;
+    };
+    const leaf = created.path.slice(realManaged.length + 1);
+    raw.worktrees["symlink-settle"]!.path = join(linkManaged, leaf);
+    raw.worktrees["symlink-settle"]!.status = "creating";
+    delete raw.worktrees["symlink-settle"]!.workspaceId;
+    await writeFile(storePath, JSON.stringify(raw, null, 2));
+
+    const settled = await core.listWorktrees(project.id);
+    expect(settled).toEqual([
+      expect.objectContaining({
+        requestId: "symlink-settle",
+        path: created.path,
+        status: "ready",
+      }),
+    ]);
+  },
+);
