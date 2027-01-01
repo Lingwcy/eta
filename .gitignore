@@ -39,3 +39,6 @@ docs/plan/*
 # Local Bot configuration and workspace
 /apps/bot/config.json
 /apps/bot/workspaces/
+
+# Local reference workspace
+/reference/

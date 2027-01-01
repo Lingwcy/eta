@@ -78,6 +78,12 @@ export const settingsPanels = {
       library={props.library}
       busy={props.busy}
       onTitleModelChange={(titleModel) => update(props, { titleModel })}
+      onDesktopNotificationsChange={(desktopNotifications) =>
+        update(props, { desktopNotifications })
+      }
+      onDesktopNotificationSoundChange={(desktopNotificationSound) =>
+        update(props, { desktopNotificationSound })
+      }
     />
   ),
   permissions: (props) => (

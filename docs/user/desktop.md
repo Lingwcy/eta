@@ -68,6 +68,12 @@ Use **Settings → Application → Storage (设置 → 应用 → 存储)** to c
 
 Back up the entire session directory, not just the main JSONL transcript. Subagents share that transcript, and task recovery also needs the adjacent state files. Reopening unfinished work requires an explicit resume or stop.
 
+## Desktop notifications
+
+Eta sends a system notification when a background chat finishes responding, encounters an error, or waits for your approval or answer. Clicking a notification brings Eta forward and opens that chat. Chats you are already viewing in the focused window do not notify, and focusing a chat clears its open notification.
+
+Turn desktop notifications or notification sounds on or off in **Settings → Conversations**.
+
 ## Context mentions, slash commands, and attachments
 
 Type **@** at the start of a message or after a space to attach workspace context without copying paths manually:

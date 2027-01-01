@@ -642,3 +642,46 @@ test("webSearch per-provider model overrides persist, reopen cleanly, and reject
     models: { "openai-codex": "gpt-5.6-luna", google: "gemini-3-flash-preview" },
   });
 });
+
+test("desktop notification preferences cross IPC, reject invalid types, and survive reopening", async () => {
+  const { runtime, settings, directory, open } = await setup();
+  expect((await runtime.runPromise(settings.read)).desktopNotifications).toBeUndefined();
+  expect((await runtime.runPromise(settings.read)).desktopNotificationSound).toBeUndefined();
+  const application = {
+    updateSettings: (patch) => runtime.runPromise(settings.update(patch)),
+  } satisfies Pick<DesktopApplication, "updateSettings">;
+
+  await dispatchCommand(application as DesktopApplication, {
+    type: "settings",
+    patch: { desktopNotifications: false, desktopNotificationSound: false },
+  });
+  const before = await readFile(join(directory, "settings.json"), "utf8");
+  await expect(
+    dispatchCommand(application as DesktopApplication, {
+      type: "settings",
+      patch: { desktopNotifications: "no" },
+    }),
+  ).rejects.toMatchObject({ code: "InvalidInput" });
+  expect(await readFile(join(directory, "settings.json"), "utf8")).toBe(before);
+
+  await runtime.dispose();
+  const next = open();
+  const restored = await next.runPromise(DesktopSettingsService);
+  expect(await next.runPromise(restored.read)).toMatchObject({
+    desktopNotifications: false,
+    desktopNotificationSound: false,
+  });
+
+  await dispatchCommand(
+    { updateSettings: (patch) => next.runPromise(restored.update(patch)) } as DesktopApplication,
+    { type: "settings", patch: { desktopNotifications: true } },
+  );
+  await next.dispose();
+  const final = open();
+  expect(
+    await final.runPromise((await final.runPromise(DesktopSettingsService)).read),
+  ).toMatchObject({
+    desktopNotifications: true,
+    desktopNotificationSound: false,
+  });
+});

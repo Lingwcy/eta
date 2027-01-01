@@ -1,3 +1,4 @@
+import { messageText } from "@eta/core/agent/message-text";
 import type { AgentBridge, AgentEvent } from "../../../src/bridge.ts";
 import type { AgentSnapshot, SnapshotTool } from "@eta/core/agent/protocol";
 
@@ -571,14 +572,66 @@ export function hasThreadActivity(snapshot: AgentSnapshot) {
   );
 }
 
+export type ThreadActivityEvent =
+  | {
+      readonly kind: "approval";
+      readonly threadId: string;
+      readonly requestId: string;
+      readonly summary?: string;
+    }
+  | {
+      readonly kind: "question";
+      readonly threadId: string;
+      readonly requestId: string;
+      readonly summary?: string;
+    }
+  | {
+      readonly kind: "completed";
+      readonly threadId: string;
+      readonly operationId: string;
+      readonly replyText?: string;
+    }
+  | {
+      readonly kind: "failed";
+      readonly threadId: string;
+      readonly operationId: string;
+      readonly errorMessage?: string;
+    };
+
+export interface WatchThreadOptions {
+  /** Prior `lastResult.operationId` before a newly admitted run, enabling fast-settlement detection. */
+  readonly previousLastResultId?: string | null;
+}
+
+function extractLastAssistantReply(snapshot: AgentSnapshot): string | undefined {
+  for (let index = snapshot.transcript.length - 1; index >= 0; index--) {
+    const message = snapshot.transcript[index]!.message;
+    if (message.role === "user") return undefined;
+    if (message.role !== "assistant") continue;
+    const text = messageText(message).trim();
+    if (text) return text;
+  }
+  return undefined;
+}
+
+interface ThreadWatchState {
+  unsubscribe?: () => void;
+  detail: ThreadActivityDetail;
+  observedActive: boolean;
+  allowImmediateSettlement: boolean;
+  hasExplicitBaseline: boolean;
+  baselineLastResultId?: string;
+  seenOperationId?: string;
+  readonly emittedApprovals: Set<string>;
+  readonly emittedQuestions: Set<string>;
+}
+
 /** Watches only known active threads so changing views does not lose their completion events. */
 export class ThreadActivity {
-  private readonly watches = new Map<
-    string,
-    { unsubscribe?: () => void; detail: ThreadActivityDetail }
-  >();
+  private readonly watches = new Map<string, ThreadWatchState>();
   private readonly listeners = new Set<() => void>();
   private readonly activityListeners = new Set<() => void>();
+  private readonly eventListeners = new Set<(event: ThreadActivityEvent) => void>();
   private running: ReadonlySet<string> = new Set();
   private activities: ReadonlyMap<string, ThreadActivityDetail> = new Map();
 
@@ -598,11 +651,32 @@ export class ThreadActivity {
       this.activityListeners.delete(listener);
     };
   };
+  subscribeEvents = (listener: (event: ThreadActivityEvent) => void) => {
+    this.eventListeners.add(listener);
+    return () => {
+      this.eventListeners.delete(listener);
+    };
+  };
 
-  watch(id: string) {
-    if (this.watches.has(id)) return;
-    const watch: { unsubscribe?: () => void; detail: ThreadActivityDetail } = {
+  watch(id: string, options?: WatchThreadOptions) {
+    const existing = this.watches.get(id);
+    if (existing) {
+      if (options?.previousLastResultId !== undefined && !existing.observedActive) {
+        existing.allowImmediateSettlement = true;
+        existing.hasExplicitBaseline = true;
+        existing.baselineLastResultId = options.previousLastResultId ?? undefined;
+      }
+      return;
+    }
+    const hasExplicitBaseline = options?.previousLastResultId !== undefined;
+    const watch: ThreadWatchState = {
       detail: DEFAULT_ACTIVITY,
+      observedActive: false,
+      allowImmediateSettlement: hasExplicitBaseline,
+      hasExplicitBaseline,
+      baselineLastResultId: options?.previousLastResultId ?? undefined,
+      emittedApprovals: new Set(),
+      emittedQuestions: new Set(),
     };
     this.watches.set(id, watch);
     this.update(true);
@@ -610,17 +684,29 @@ export class ThreadActivity {
       if (this.watches.get(id) !== watch) return;
       // A transport error says nothing about execution; keep the subscription alive to recover.
       if (event.type !== "snapshot") return;
-      if (!hasThreadActivity(event.value.snapshot)) {
+      const snapshot = event.value.snapshot;
+      if (!hasThreadActivity(snapshot)) {
         this.watches.delete(id);
         watch.unsubscribe?.();
         this.update(true);
+        this.emitTerminalEvent(id, watch, snapshot);
         return;
       }
-      const next = classifyThreadActivity(event.value.snapshot);
+      if (!watch.observedActive) {
+        watch.observedActive = true;
+        if (!watch.hasExplicitBaseline) {
+          watch.baselineLastResultId = snapshot.lastResult?.operationId;
+        }
+      }
+      if (snapshot.operation?.id) {
+        watch.seenOperationId = snapshot.operation.id;
+      }
+      const next = classifyThreadActivity(snapshot);
       if (!sameActivity(watch.detail, next)) {
         watch.detail = next;
         this.update(false);
       }
+      this.emitAttentionEvents(id, watch, snapshot);
     };
     try {
       const unsubscribe = this.bridge.subscribe(id, onEvent);
@@ -637,6 +723,107 @@ export class ThreadActivity {
     this.watches.clear();
     for (const watch of watches) watch.unsubscribe?.();
     this.update(true);
+  }
+
+  private emitEvent(event: ThreadActivityEvent) {
+    for (const listener of this.eventListeners) listener(event);
+  }
+
+  private emitAttentionEvents(id: string, watch: ThreadWatchState, snapshot: AgentSnapshot) {
+    const pendingApprovals = snapshot.approvals?.filter(
+      (approval) => approval.status === "pending",
+    );
+    const userApproval = pendingApprovals?.find(
+      (approval) => approval.review?.status !== "reviewing",
+    );
+    if (userApproval) {
+      if (!watch.emittedApprovals.has(userApproval.id)) {
+        watch.emittedApprovals.add(userApproval.id);
+        const summary = clipSummary(userApproval.reason) ?? clipSummary(userApproval.tool);
+        this.emitEvent({
+          kind: "approval",
+          threadId: id,
+          requestId: userApproval.id,
+          ...(summary ? { summary } : {}),
+        });
+      }
+      return;
+    }
+    if (pendingApprovals?.length) {
+      // Automatic review is evaluating this approval; wait before notifying the user.
+      return;
+    }
+    const question = snapshot.questions?.[0];
+    if (question) {
+      if (!watch.emittedQuestions.has(question.id)) {
+        watch.emittedQuestions.add(question.id);
+        const prompt = question.questions[0]?.question;
+        const summary = prompt ? clipSummary(prompt, 120) : undefined;
+        this.emitEvent({
+          kind: "question",
+          threadId: id,
+          requestId: question.id,
+          ...(summary ? { summary } : {}),
+        });
+      }
+      return;
+    }
+    if (snapshot.operation?.waitingForApproval) {
+      const waitingTool = snapshot.operation.runningTools.findLast(
+        (tool) => tool.status === "waiting",
+      );
+      if (waitingTool && !watch.emittedApprovals.has(waitingTool.toolCallId)) {
+        watch.emittedApprovals.add(waitingTool.toolCallId);
+        const summary =
+          summarizeTool(waitingTool, unwrapArgs(waitingTool)) ?? clipSummary(waitingTool.toolName);
+        this.emitEvent({
+          kind: "approval",
+          threadId: id,
+          requestId: waitingTool.toolCallId,
+          ...(summary ? { summary } : {}),
+        });
+      }
+    }
+  }
+
+  private emitTerminalEvent(id: string, watch: ThreadWatchState, snapshot: AgentSnapshot) {
+    if (!watch.observedActive && !watch.allowImmediateSettlement) return;
+    const result = snapshot.lastResult;
+    if (result?.status === "aborted") return;
+    if (result && (result.status === "completed" || result.status === "failed")) {
+      const isNewResult =
+        result.operationId !== watch.baselineLastResultId ||
+        (watch.seenOperationId !== undefined && result.operationId === watch.seenOperationId);
+      if (isNewResult) {
+        if (result.status === "completed") {
+          const replyText = extractLastAssistantReply(snapshot);
+          this.emitEvent({
+            kind: "completed",
+            threadId: id,
+            operationId: result.operationId,
+            ...(replyText ? { replyText } : {}),
+          });
+        } else {
+          const errorMessage = result.error?.message?.trim();
+          this.emitEvent({
+            kind: "failed",
+            threadId: id,
+            operationId: result.operationId,
+            ...(errorMessage ? { errorMessage } : {}),
+          });
+        }
+        return;
+      }
+    }
+    if (snapshot.faulted && watch.observedActive) {
+      const errorMessage = result?.error?.message?.trim();
+      this.emitEvent({
+        kind: "failed",
+        threadId: id,
+        operationId: watch.seenOperationId ?? result?.operationId ?? "fault",
+        ...(errorMessage ? { errorMessage } : {}),
+      });
+    }
   }
 
   private update(membershipChanged: boolean) {

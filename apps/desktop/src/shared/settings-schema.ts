@@ -14,5 +14,7 @@ export const SettingsSchema = Schema.Struct({
   activeThreadId: Schema.optionalKey(Schema.NonEmptyString),
   backgroundOnClose: Schema.optionalKey(Schema.Boolean),
   autoCheckUpdates: Schema.optionalKey(Schema.Boolean),
+  desktopNotifications: Schema.optionalKey(Schema.Boolean),
+  desktopNotificationSound: Schema.optionalKey(Schema.Boolean),
   sshConfigPath: Schema.optionalKey(Schema.NullOr(Schema.NonEmptyString)),
 });

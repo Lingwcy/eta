@@ -18,4 +18,12 @@ export default {
   "dialog.chooseApplication": "选择打开会话记录的应用",
   "dialog.application": "应用",
   "dialog.chooseSshConfig": "选择 SSH 配置文件",
+  "notification.defaultTitle": "Eta",
+  "notification.completedBody": "已完成回复。",
+  "notification.failedTitle": "运行出错 · {{title}}",
+  "notification.failedBody": "任务因错误中止。",
+  "notification.approvalTitle": "需要审批 · {{title}}",
+  "notification.approvalBody": "需要你批准后才能继续。",
+  "notification.questionTitle": "等待回答 · {{title}}",
+  "notification.questionBody": "代理正在等待你的回答。",
 } as const;

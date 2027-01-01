@@ -42,6 +42,9 @@ vi.mock("./use-desktop-tabs", () => ({
     };
     return {
       state,
+      activity: {
+        subscribeEvents: () => () => {},
+      },
       tabs: {
         get activeTab() {
           return fixture.tabs.find((tab) => tab.id === fixture.activeId) ?? fixture.tabs[0];

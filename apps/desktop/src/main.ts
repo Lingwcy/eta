@@ -2,7 +2,18 @@ import { createAppearanceController } from "./main/platform/appearance.ts";
 import { LocalizedError } from "./shared/i18n/messages.ts";
 import { createBackgroundResidence } from "./main/platform/background.ts";
 import { resolve } from "node:path";
-import { app, BrowserWindow, dialog, shell, Tray, Menu, nativeImage, nativeTheme } from "electron";
+import {
+  app,
+  BrowserWindow,
+  dialog,
+  Menu,
+  nativeImage,
+  nativeTheme,
+  Notification,
+  shell,
+  Tray,
+} from "electron";
+import { createDesktopNotifications } from "./main/platform/notifications.ts";
 import { processImage } from "@eta/core/node/images";
 import { resolveShellPath } from "./main/platform/shell-path.ts";
 import { createDesktopApplication } from "./main/bootstrap.ts";
@@ -41,13 +52,33 @@ const terminals = new TerminalRegistry({
 const appearance = createAppearanceController(nativeTheme, (snapshot) =>
   windows.updateAppearance(snapshot),
 );
-let stopAppearanceSettings: (() => void) | undefined;
+let stopSettingsSubscription: (() => void) | undefined;
+const notifications = createDesktopNotifications({
+  isSupported: () => Notification.isSupported(),
+  createNotification: ({ title, body, silent }) =>
+    new Notification({
+      title,
+      body,
+      silent,
+      ...(process.platform === "win32" ? { icon: applicationIconPath() } : {}),
+    }),
+  focusedContentsId: () => windows.focusedContentsId(),
+  onSelectThread: (threadId, preferredContentsId) =>
+    windows.focusThread(threadId, preferredContentsId),
+});
 const windows = createDesktopWindows(
-  subscriptions.disposeWindow,
+  (contentsId) => {
+    subscriptions.disposeWindow(contentsId);
+    notifications.clearWindow(contentsId);
+  },
   () => quitting,
   appearance.snapshot,
   (contentsId) => {
     void terminals.disposeWindow(contentsId);
+    notifications.clearWindow(contentsId);
+  },
+  (contentsId) => {
+    notifications.dismissActiveForWindow(contentsId);
   },
 );
 const openWindow = windows.open;
@@ -115,6 +146,7 @@ registerDesktopIpc({
   notifyLibrary,
   appearance,
   terminals,
+  notifications,
 });
 
 if (process.argv.includes("--eta-computer-overlay")) {
@@ -136,7 +168,8 @@ if (process.argv.includes("--eta-computer-overlay")) {
     event.preventDefault();
     quitting = true;
     background.dispose();
-    stopAppearanceSettings?.();
+    stopSettingsSubscription?.();
+    notifications.dispose();
     appearance.dispose();
     updater?.dispose();
     windows.dispose();
@@ -229,9 +262,17 @@ if (process.argv.includes("--eta-computer-overlay")) {
       background.configure(initialSettings.backgroundOnClose === true);
       if (!quitting) {
         appearance.configure(initialSettings.theme ?? "system");
-        stopAppearanceSettings = agentService.subscribeSettings((settings) =>
-          appearance.configure(settings.theme ?? "system"),
-        );
+        notifications.configure({
+          enabled: initialSettings.desktopNotifications !== false,
+          sound: initialSettings.desktopNotificationSound !== false,
+        });
+        stopSettingsSubscription = agentService.subscribeSettings((settings) => {
+          appearance.configure(settings.theme ?? "system");
+          notifications.configure({
+            enabled: settings.desktopNotifications !== false,
+            sound: settings.desktopNotificationSound !== false,
+          });
+        });
       }
       ready = true;
       if (!quitting) openWindow();

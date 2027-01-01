@@ -21,6 +21,7 @@ export function createDesktopWindows(
   closing: () => boolean,
   appearance: () => AppearanceSnapshot,
   onWindowReset?: (contentsId: number) => void,
+  onWindowFocus?: (contentsId: number) => void,
 ) {
   let window: BrowserWindow | undefined;
   const browsers = new Map<number, BrowserManager>();
@@ -145,6 +146,9 @@ export function createDesktopWindows(
         onWindowReset?.(contentsId);
       }
     });
+    currentWindow.on("focus", () => {
+      onWindowFocus?.(contentsId);
+    });
     currentWindow.on("closed", () => {
       browsers.get(contentsId)?.dispose();
       browsers.delete(contentsId);
@@ -197,6 +201,43 @@ export function createDesktopWindows(
       return (id === undefined ? undefined : browsers.get(id)) ?? browsers.values().next().value;
     },
   });
+  const focusedContentsId = () => {
+    const focused = BrowserWindow.getFocusedWindow();
+    if (!focused || focused.isDestroyed()) return undefined;
+    return browsers.has(focused.webContents.id) ? focused.webContents.id : undefined;
+  };
+  const focusThread = (threadId: string, preferredContentsId?: number) => {
+    if (closing()) return;
+    const liveWindows = BrowserWindow.getAllWindows().filter(
+      (candidate) => !candidate.isDestroyed() && browsers.has(candidate.webContents.id),
+    );
+    const target =
+      (preferredContentsId !== undefined
+        ? liveWindows.find((candidate) => candidate.webContents.id === preferredContentsId)
+        : undefined) ??
+      (window && !window.isDestroyed() && browsers.has(window.webContents.id)
+        ? window
+        : liveWindows[0]);
+    if (!target) {
+      openWindow(threadId);
+      return;
+    }
+    if (target.isMinimized()) target.restore();
+    target.show();
+    target.focus();
+    if (!target.webContents.isDestroyed()) {
+      target.webContents.send("eta:open-thread", threadId);
+    }
+  };
   const browserManagers = () => [...browsers.values()];
-  return { open: openWindow, browserFor, browserHost, browserManagers, updateAppearance, dispose };
+  return {
+    open: openWindow,
+    focusThread,
+    focusedContentsId,
+    browserFor,
+    browserHost,
+    browserManagers,
+    updateAppearance,
+    dispose,
+  };
 }

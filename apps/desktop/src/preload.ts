@@ -301,6 +301,15 @@ const bridge: DesktopBridge = {
     ipcRenderer.on("eta:update-state", onEvent);
     return () => ipcRenderer.removeListener("eta:update-state", onEvent);
   },
+  notifyThread: (request) => invoke("eta:notify", request),
+  setActiveThread: (threadId) => ipcRenderer.send("eta:active-thread", threadId),
+  subscribeOpenThread(listener) {
+    const onEvent = (_event: Electron.IpcRendererEvent, threadId: unknown) => {
+      if (typeof threadId === "string" && threadId) listener(threadId);
+    };
+    ipcRenderer.on("eta:open-thread", onEvent);
+    return () => ipcRenderer.removeListener("eta:open-thread", onEvent);
+  },
   subscribe(sessionId, listener, path) {
     const subscriptionId = globalThis.crypto.randomUUID();
     let currentSnapshot: SnapshotResponse | undefined;
