@@ -103,6 +103,22 @@ test("bounds large files by bytes and lines and reports binary, directory, and m
   });
 });
 
+test("byte-truncated single-line UTF-8 previews never emit a replacement character for a split multibyte sequence", async () => {
+  const root = await makeWorkspace();
+  // 512 KiB - 1 ASCII bytes + 3-byte UTF-8 CJK character ("中") + tail: boundary cuts inside "中".
+  const payload = `${"a".repeat(WORKSPACE_FILE_PREVIEW_MAX_BYTES - 1)}中文结尾`;
+  await writeFile(join(root, "single-line-utf8.txt"), payload, "utf8");
+
+  const result = await readWorkspaceFilePreview("single-line-utf8.txt", root);
+  expect(result.status).toBe("ready");
+  if (result.status === "ready") {
+    expect(result.truncated).toBe(true);
+    expect(result.content).not.toContain("\uFFFD");
+    expect(result.content.isWellFormed()).toBe(true);
+    expect(result.content).toBe("a".repeat(WORKSPACE_FILE_PREVIEW_MAX_BYTES - 1));
+  }
+});
+
 test.skipIf(process.platform === "win32")(
   "rejects non-regular files such as FIFOs without blocking the preview reader",
   async () => {
