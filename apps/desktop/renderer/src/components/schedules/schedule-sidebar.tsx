@@ -200,83 +200,95 @@ export function ScheduleSidebar({
           onRetry={() => void controller.refresh()}
         />
         <nav>
-          {groups.map((group) => (
-            <div key={group.id} className="px-2 py-1">
-              <div className="relative">
-                <Button
-                  variant="ghost"
-                  size="row-sm"
-                  selected={group.id === selectedThreadId}
-                  onClick={() => onSelect(group.id)}
-                >
-                  <span className="flex min-w-0 flex-col gap-1 pr-6">
-                    <span className="flex min-w-0 items-center gap-1.5">
-                      {group.environment.id === "local" ? (
-                        <Monitor
-                          size={13}
-                          aria-label={t("schedules:scheduleSidebar.localTask")}
-                          className="shrink-0 text-muted"
-                        />
-                      ) : (
-                        <Cloud
-                          size={13}
-                          aria-label={t("schedules:scheduleSidebar.botTask")}
-                          className="shrink-0 text-muted"
-                        />
-                      )}
-                      <span className="truncate">{group.title}</span>
+          {groups.map((group) => {
+            const isSelected = group.id === selectedThreadId;
+            return (
+              <div key={group.id} className="px-2 py-0.5">
+                <div className="group/row relative">
+                  <Button
+                    variant="ghost"
+                    size="row-sm"
+                    selected={isSelected}
+                    onClick={() => onSelect(group.id)}
+                  >
+                    <span className="flex min-w-0 flex-1 flex-col gap-0.5 pr-6">
+                      <span className="flex min-w-0 items-center gap-1.5">
+                        {group.environment.id === "local" ? (
+                          <Monitor
+                            size={13}
+                            aria-label={t("schedules:scheduleSidebar.localTask")}
+                            className="shrink-0 text-muted"
+                          />
+                        ) : (
+                          <Cloud
+                            size={13}
+                            aria-label={t("schedules:scheduleSidebar.botTask")}
+                            className="shrink-0 text-muted"
+                          />
+                        )}
+                        <span className="min-w-0 truncate">{group.title}</span>
+                        {group.status && (
+                          <span
+                            role="status"
+                            aria-label={group.status.label}
+                            title={group.status.detail ?? group.status.label}
+                            className={`size-1.5 shrink-0 rounded-full ${
+                              group.status.state === "running"
+                                ? "bg-info-fill-500"
+                                : group.status.state === "succeeded"
+                                  ? "bg-positive-fill-500"
+                                  : group.status.state === "failed"
+                                    ? "bg-danger-fill-500"
+                                    : "bg-control-muted"
+                            }`}
+                          />
+                        )}
+                      </span>
+                      <span
+                        className="truncate text-[11px]/4 text-subtle"
+                        title={group.status?.detail}
+                      >
+                        {group.next
+                          ? `${scheduleTime(group.next.nextRunAt)} · ${scheduleRuleText(group.next.rule)}`
+                          : group.archived
+                            ? t("schedules:scheduleSidebar.archived")
+                            : group.plans.some((plan) => plan.state === "paused")
+                              ? t("schedules:scheduleSidebar.paused")
+                              : t("schedules:scheduleSidebar.completed")}
+                        {group.plans.length > 1
+                          ? t("schedules:scheduleSidebar.schedules", { count: group.plans.length })
+                          : ""}
+                        {group.status
+                          ? ` · ${group.status.label}${group.status.detail ? ` · ${group.status.detail}` : ""}`
+                          : ""}
+                      </span>
                     </span>
-                    <span className="truncate text-xs text-subtle" title={group.status?.detail}>
-                      {group.next
-                        ? `${scheduleTime(group.next.nextRunAt)} · ${scheduleRuleText(group.next.rule)}`
-                        : group.archived
-                          ? t("schedules:scheduleSidebar.archived")
-                          : group.plans.some((plan) => plan.state === "paused")
-                            ? t("schedules:scheduleSidebar.paused")
-                            : t("schedules:scheduleSidebar.completed")}
-                      {group.plans.length > 1
-                        ? t("schedules:scheduleSidebar.schedules", { count: group.plans.length })
-                        : ""}
-                      {group.status
-                        ? ` · ${group.status.label}${group.status.detail ? ` · ${group.status.detail}` : ""}`
-                        : ""}
-                    </span>
-                  </span>
-                </Button>
-                {group.status && (
-                  <span
-                    role="status"
-                    aria-label={group.status.label}
-                    title={group.status.detail ?? group.status.label}
-                    className={`absolute top-1.5 right-2 size-1.5 rounded-full ${
-                      group.status.state === "running"
-                        ? "bg-info-fill-500"
-                        : group.status.state === "succeeded"
-                          ? "bg-positive-fill-500"
-                          : group.status.state === "failed"
-                            ? "bg-danger-fill-500"
-                            : "bg-control-muted"
-                    }`}
-                  />
-                )}
-                {!!group.plans.length && (
-                  <div className="absolute top-1/2 right-1 -translate-y-1/2">
-                    <ScheduleMenu
-                      plans={group.plans}
-                      label={group.title}
-                      disabled={
-                        acting ||
-                        group.unavailable ||
-                        group.archived ||
-                        group.environment.status !== "connected"
-                      }
-                      onAction={(plan, kind) => void action(plan, kind)}
-                    />
-                  </div>
-                )}
+                  </Button>
+                  {!!group.plans.length && (
+                    <div
+                      className={`absolute top-1/2 right-1 -translate-y-1/2 transition-opacity duration-150 ${
+                        isSelected
+                          ? "opacity-100"
+                          : "opacity-0 group-hover/row:opacity-100 group-focus-within/row:opacity-100"
+                      }`}
+                    >
+                      <ScheduleMenu
+                        plans={group.plans}
+                        label={group.title}
+                        disabled={
+                          acting ||
+                          group.unavailable ||
+                          group.archived ||
+                          group.environment.status !== "connected"
+                        }
+                        onAction={(plan, kind) => void action(plan, kind)}
+                      />
+                    </div>
+                  )}
+                </div>
               </div>
-            </div>
-          ))}
+            );
+          })}
         </nav>
         {!groups.length && (
           <p className="px-3 py-2 text-xs text-secondary">
