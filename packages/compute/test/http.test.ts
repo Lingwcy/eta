@@ -1,7 +1,16 @@
+import { mkdir, mkdtemp, readdir, rm } from "node:fs/promises";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, expect, it } from "vite-plus/test";
-import { buildDirectSshTunnelArgs, nodeHttpTransport, normalizeApiBaseUrl } from "../src/http.ts";
+import {
+  buildDirectSshTunnelArgs,
+  nodeHttpTransport,
+  normalizeApiBaseUrl,
+  requestJson,
+} from "../src/http.ts";
+import { ComputeAccountStore } from "../src/store.ts";
 
 describe("compute HTTP and direct SSH tunnel hardening", () => {
   it("terminates SSH options with -- and rejects leading-dash hosts, malicious usernames, and invalid ports", () => {
@@ -128,6 +137,61 @@ describe("compute HTTP and direct SSH tunnel hardening", () => {
       expect(Date.now() - started).toBeLessThan(2_000);
     } finally {
       await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
+  });
+
+  it("deduplicates case-insensitive request headers, handles null error JSON, and cleans up failed account store temp files", async () => {
+    let seenRawHeaders: string[] = [];
+    const server = createServer((req, res) => {
+      seenRawHeaders = [...req.rawHeaders];
+      if (req.url === "/null-error") {
+        res.writeHead(500, { "Content-Type": "application/json" });
+        res.end("null");
+        return;
+      }
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end('{"ok":true}');
+    });
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", () => resolve()));
+    const dir = await mkdtemp(join(tmpdir(), "eta-compute-store-cleanup-"));
+    try {
+      const { port } = server.address() as AddressInfo;
+      await nodeHttpTransport({
+        method: "POST",
+        url: `http://127.0.0.1:${port}/headers`,
+        headers: {
+          accept: "application/vnd.custom+json",
+          "content-type": "text/plain",
+          "content-length": "9999",
+        },
+        body: { ok: true },
+      });
+      const headerNames = seenRawHeaders
+        .filter((_value, index) => index % 2 === 0)
+        .map((name) => name.toLowerCase());
+      expect(headerNames.filter((name) => name === "accept")).toHaveLength(1);
+      expect(headerNames.filter((name) => name === "content-type")).toHaveLength(1);
+      expect(headerNames.filter((name) => name === "content-length")).toHaveLength(1);
+
+      await expect(
+        requestJson(
+          nodeHttpTransport,
+          { method: "GET", url: `http://127.0.0.1:${port}/null-error` },
+          "Test API",
+        ),
+      ).rejects.toThrow("Test API returned HTTP 500: null");
+
+      // Make accounts.json a directory so rename() fails; verify no orphaned .tmp file remains.
+      const store = new ComputeAccountStore(dir);
+      await mkdir(store.filePath, { recursive: true });
+      await expect(
+        store.save({ version: 1, activeAccountId: null, accounts: [] }),
+      ).rejects.toThrow();
+      const entries = await readdir(join(dir, "compute"));
+      expect(entries.filter((name) => name.endsWith(".tmp"))).toEqual([]);
+    } finally {
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+      await rm(dir, { recursive: true, force: true });
     }
   });
 });
