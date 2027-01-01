@@ -161,7 +161,7 @@ export function LoginDialog({
                 </p>
               )}
               {login?.deviceCode && (
-                <div className="flex items-center justify-between rounded-lg border border-border bg-surface px-3 py-2">
+                <div className="flex items-center justify-between rounded-xl bg-contrast/[0.04] px-3 py-2">
                   <code className="font-mono text-base font-semibold tracking-[0.16em]">
                     {login.deviceCode}
                   </code>
@@ -183,7 +183,7 @@ export function LoginDialog({
               {login?.links.map((link) => (
                 <div key={link.url} className="flex items-center gap-1.5">
                   <Button
-                    variant="outline"
+                    variant="secondary"
                     size="compact"
                     onClick={() => void auth.openLink(link.url)}
                   >
