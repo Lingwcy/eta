@@ -166,4 +166,22 @@ describe("WebFetchEngine", () => {
       timeoutEngine.fetch({ url: "https://eta.dev/stall", timeoutSeconds: 5 }),
     ).rejects.toThrow("Web fetch timed out after 5s");
   });
+
+  test("truncation never splits a UTF-16 surrogate pair across maxChars", async () => {
+    // 999 ASCII chars + 🚀 (2 UTF-16 code units) + tail: cutting at 1000 would split the emoji.
+    const payload = `${"a".repeat(999)}🚀${"b".repeat(500)}`;
+    const engine = createWebFetchEngine({
+      fetchImpl: async () =>
+        new Response(payload, {
+          status: 200,
+          headers: { "content-type": "text/plain; charset=utf-8" },
+        }),
+    });
+
+    const fetched = await engine.fetch({ url: "https://eta.dev/emoji", maxChars: 1_000 });
+    expect(fetched.details.truncated).toBe(true);
+    const text = fetched.content[0]?.type === "text" ? fetched.content[0].text : "";
+    expect(text.isWellFormed()).toBe(true);
+    expect(text).toContain(`[Content truncated: showing 999 of ${payload.length} characters]`);
+  });
 });

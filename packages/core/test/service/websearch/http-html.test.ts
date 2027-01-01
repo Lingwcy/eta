@@ -56,6 +56,28 @@ describe("websearch http & url hygiene", () => {
     await expect(readBoundedBytes(declaredTooBig, 100, "test")).rejects.toBeInstanceOf(
       BoundedResponseError,
     );
+
+    const declaredBeyondSafeInt = new Response("ok", {
+      headers: { "content-length": "999999999999999999999999999999" },
+    });
+    await expect(readBoundedBytes(declaredBeyondSafeInt, 100, "test")).rejects.toBeInstanceOf(
+      BoundedResponseError,
+    );
+
+    // Stream errors must still cancel/unlock the reader cleanly.
+    let erroredCancelled = false;
+    const failingStream = new ReadableStream<Uint8Array>({
+      pull() {
+        throw new Error("boom");
+      },
+      cancel() {
+        erroredCancelled = true;
+      },
+    });
+    const failingResponse = new Response(failingStream);
+    await expect(readBoundedBytes(failingResponse, 100, "test")).rejects.toThrow("boom");
+    expect(failingStream.locked).toBe(false);
+    expect(erroredCancelled).toBe(false);
   });
 
   test("follows safe redirects, strips cross-origin auth headers, rejects unsafe redirects, and retries Cloudflare challenge", async () => {
@@ -127,7 +149,9 @@ describe("websearch http & url hygiene", () => {
         method: "GET",
         headers: {
           Authorization: "Bearer secret",
+          "api-key": "azure-secret",
           "x-api-key": "exa-secret",
+          "x-auth-token": "token-secret",
           "x-goog-api-key": "gemini-secret",
           "X-Subscription-Token": "brave-secret",
           "chatgpt-account-id": "acct-secret",
@@ -140,7 +164,9 @@ describe("websearch http & url hygiene", () => {
     expect(redirectedHeaders).toHaveLength(1);
     const seen = redirectedHeaders[0]!;
     expect(seen.get("authorization")).toBeNull();
+    expect(seen.get("api-key")).toBeNull();
     expect(seen.get("x-api-key")).toBeNull();
+    expect(seen.get("x-auth-token")).toBeNull();
     expect(seen.get("x-goog-api-key")).toBeNull();
     expect(seen.get("x-subscription-token")).toBeNull();
     expect(seen.get("chatgpt-account-id")).toBeNull();
@@ -268,5 +294,19 @@ describe("html conversion", () => {
     expect(md).toContain("@@ETA_CODEBLOCK_0@@");
     expect(md).toContain("@@ETA_CODEBLOCK_99@@");
     expect(md).toContain("```ts\nconst ok: Promise<void> = Promise.resolve();\n```");
+  });
+
+  test("blocks control-character obfuscated unsafe link schemes even without baseUrl", () => {
+    const html = `
+      <p><a href="java&#x09;script:alert(1)">tab-js</a></p>
+      <p><a href="&#x01;javascript:alert(2)">ctrl-js</a></p>
+      <p><a href="da&#x0a;ta:text/html,boom">newline-data</a></p>
+      <p><a href="https://eta.dev/docs">safe</a></p>
+    `;
+    const md = htmlToMarkdown(html);
+    expect(md).not.toContain("alert(");
+    expect(md).not.toContain("text/html");
+    expect(md).toContain("tab-js");
+    expect(md).toContain("[safe](https://eta.dev/docs)");
   });
 });
