@@ -18,6 +18,7 @@ interface ManagedTunnel {
 }
 
 const MAX_LOG_LINES = 50;
+const MAX_TERMINATED_TUNNELS = 50;
 
 function validatePort(port: number, label: string): number {
   if (!Number.isInteger(port) || port < 1 || port > 65535) {
@@ -107,6 +108,7 @@ export class TunnelManager {
         `ProxyCommand=${proxyCommand}`,
         "-L",
         `127.0.0.1:${localPort}:127.0.0.1:${remotePort}`,
+        "--",
         `root@${input.account.provider}`,
       ];
     } else {
@@ -134,6 +136,9 @@ export class TunnelManager {
     };
 
     const managed: ManagedTunnel = { info, process: proc };
+    // Register before attaching listeners so synchronous error/exit events are observed.
+    this.tunnels.set(id, managed);
+
     const isActiveEntry = () =>
       this.tunnels.get(id) === managed && (info.status === "starting" || info.status === "active");
 
@@ -172,6 +177,7 @@ export class TunnelManager {
       info.status = "error";
       info.lastError = error.message;
       pushLogLines(error.message);
+      this.pruneTerminated();
       this.onChange();
     });
     proc.onExit((code, signal) => {
@@ -183,19 +189,36 @@ export class TunnelManager {
         info.status = "error";
         info.lastError = logs.at(-1) ?? `SSH tunnel exited unexpectedly (code ${code ?? "null"})`;
       }
+      this.pruneTerminated();
       this.onChange();
     });
 
-    this.tunnels.set(id, managed);
     this.onChange();
     return { ...info, logs: [...logs] };
+  }
+
+  private pruneTerminated(): void {
+    const terminatedIds: string[] = [];
+    for (const [id, entry] of this.tunnels) {
+      if (entry.info.status === "stopped" || entry.info.status === "error") {
+        terminatedIds.push(id);
+      }
+    }
+    const excess = terminatedIds.length - MAX_TERMINATED_TUNNELS;
+    for (let i = 0; i < excess; i++) {
+      this.tunnels.delete(terminatedIds[i]!);
+    }
   }
 
   private teardownEntry(id: string, entry: ManagedTunnel): void {
     clearTimeout(entry.readyTimer);
     entry.info.status = "stopped";
-    entry.process.kill();
     this.tunnels.delete(id);
+    try {
+      entry.process.kill();
+    } catch {
+      // Process may have already exited.
+    }
   }
 
   stop(tunnelId: string): boolean {
