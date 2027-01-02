@@ -49,6 +49,15 @@ export interface DesktopTabState {
   historyIndex: number;
 }
 
+function compactHistory(entries: readonly string[], activeId: string): string[] {
+  const history: string[] = [];
+  for (const entry of entries) {
+    if (history.at(-1) !== entry) history.push(entry);
+  }
+  if (history.at(-1) !== activeId) history.push(activeId);
+  return history;
+}
+
 /** View history only: closing a tab never sends a command to the agent runtime. */
 export class DesktopTabs {
   private readonly listeners = new Set<() => void>();
@@ -59,8 +68,11 @@ export class DesktopTabs {
     private readonly makeId: () => string = () => crypto.randomUUID(),
     restored?: Pick<DesktopTabState, "tabs" | "activeId">,
   ) {
-    const tabs = restored?.tabs ?? [this.conversation(null)];
-    const activeId = restored?.activeId ?? tabs[0]!.id;
+    const tabs = restored?.tabs.length ? [...restored.tabs] : [this.conversation(null)];
+    const activeId =
+      restored?.activeId && tabs.some((tab) => tab.id === restored.activeId)
+        ? restored.activeId
+        : tabs[0]!.id;
     this.state = { tabs, activeId, closed: [], history: [activeId], historyIndex: 0 };
   }
 
@@ -254,8 +266,10 @@ export class DesktopTabs {
     if (!tabs.length) tabs.push(this.conversation(null));
     const activeId =
       id === this.state.activeId ? tabs[Math.min(index, tabs.length - 1)]!.id : this.state.activeId;
-    const history = this.state.history.filter((entry) => entry !== id);
-    if (history.at(-1) !== activeId) history.push(activeId);
+    const history = compactHistory(
+      this.state.history.filter((entry) => entry !== id),
+      activeId,
+    );
     this.publish({ tabs, closed, activeId, history, historyIndex: history.length - 1 });
   }
 
@@ -283,8 +297,10 @@ export class DesktopTabs {
     const tabs = this.state.tabs.slice(0, index + 1);
     const closed = [...this.state.closed, ...removed].slice(-20);
     const activeId = removedIds.has(this.state.activeId) ? tabs[index]!.id : this.state.activeId;
-    const history = this.state.history.filter((entry) => !removedIds.has(entry));
-    if (history.at(-1) !== activeId) history.push(activeId);
+    const history = compactHistory(
+      this.state.history.filter((entry) => !removedIds.has(entry)),
+      activeId,
+    );
     this.publish({ tabs, closed, activeId, history, historyIndex: history.length - 1 });
   }
 
