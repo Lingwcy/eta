@@ -173,7 +173,7 @@ export function ImageLightbox({
     >
       {current && safeIndex !== null && (
         <DialogContent variant="media" data-image-lightbox>
-          <div className="mb-2 flex items-center justify-between gap-3 px-1.5 pt-0.5">
+          <div className="mb-2 flex items-center justify-between gap-3 px-1">
             <div className="flex min-w-0 items-center gap-2">
               <DialogTitle className="min-w-0 truncate text-xs font-medium text-heading">
                 {resolvedTitle}
@@ -181,15 +181,15 @@ export function ImageLightbox({
               {images.length > 1 && (
                 <span
                   data-image-lightbox-count
-                  className="shrink-0 text-[11px] tabular-nums text-subtle"
+                  className="shrink-0 rounded-full bg-contrast/[0.06] px-2 py-0.5 text-[11px] font-medium tabular-nums text-subtle"
                 >
                   {safeIndex + 1} / {images.length}
                 </span>
               )}
             </div>
-            <div className="flex shrink-0 items-center gap-0.5">
+            <div className="flex shrink-0 items-center gap-1.5">
               {images.length > 1 && (
-                <>
+                <div className="flex items-center rounded-full bg-contrast/[0.05] p-0.5">
                   <Button
                     variant="ghost-muted"
                     size="icon-tiny"
@@ -208,85 +208,85 @@ export function ImageLightbox({
                   >
                     <ChevronRight size={14} aria-hidden="true" />
                   </Button>
-                  <span aria-hidden="true" className="mx-1 h-3.5 w-px bg-contrast/10" />
-                </>
+                </div>
               )}
-              <Button
-                variant="ghost-muted"
-                size="icon-tiny"
-                disabled={zoom <= MIN_ZOOM}
-                aria-label={t("chat:imageLightbox.zoomOut")}
-                title={t("chat:imageLightbox.zoomOut")}
-                onClick={() => adjustZoom(-1)}
-              >
-                <ZoomOut size={14} aria-hidden="true" />
-              </Button>
-              <Button
-                variant="ghost-muted"
-                size="compact"
-                aria-label={t("chat:imageLightbox.resetZoom")}
-                title={t("chat:imageLightbox.resetZoom")}
-                onClick={resetZoom}
-              >
-                <span data-image-lightbox-zoom className="tabular-nums">
-                  {formatZoomPercent(zoom)}
-                </span>
-              </Button>
-              <Button
-                variant="ghost-muted"
-                size="icon-tiny"
-                disabled={zoom >= MAX_ZOOM}
-                aria-label={t("chat:imageLightbox.zoomIn")}
-                title={t("chat:imageLightbox.zoomIn")}
-                onClick={() => adjustZoom(1)}
-              >
-                <ZoomIn size={14} aria-hidden="true" />
-              </Button>
-              <span aria-hidden="true" className="mx-1 h-3.5 w-px bg-contrast/10" />
-              {canCopy && (
+              <div className="flex items-center rounded-full bg-contrast/[0.05] p-0.5">
                 <Button
                   variant="ghost-muted"
                   size="icon-tiny"
-                  aria-label={
-                    copied ? t("chat:imageLightbox.copied") : t("chat:imageLightbox.copy")
-                  }
-                  title={copied ? t("chat:imageLightbox.copied") : t("chat:imageLightbox.copy")}
-                  onClick={() => void handleCopy()}
+                  disabled={zoom <= MIN_ZOOM}
+                  aria-label={t("chat:imageLightbox.zoomOut")}
+                  title={t("chat:imageLightbox.zoomOut")}
+                  onClick={() => adjustZoom(-1)}
                 >
-                  {copied ? (
-                    <Check size={14} aria-hidden="true" />
-                  ) : (
-                    <Copy size={14} aria-hidden="true" />
-                  )}
+                  <ZoomOut size={13.5} aria-hidden="true" />
                 </Button>
-              )}
-              <Button
-                variant="ghost-muted"
-                size="icon-tiny"
-                aria-label={t("chat:imageLightbox.download")}
-                title={t("chat:imageLightbox.download")}
-                onClick={handleDownload}
-              >
-                <Download size={14} aria-hidden="true" />
-              </Button>
-              <DialogClose
-                render={
+                <button
+                  type="button"
+                  aria-label={t("chat:imageLightbox.resetZoom")}
+                  title={t("chat:imageLightbox.resetZoom")}
+                  onClick={resetZoom}
+                  className="inline-flex h-6 cursor-pointer items-center justify-center rounded-full px-1.5 text-[11px] font-medium tabular-nums text-subtle outline-none transition-colors hover:bg-contrast/[0.06] hover:text-heading focus-visible:ring-2 focus-visible:ring-focus-ring-400"
+                >
+                  <span data-image-lightbox-zoom>{formatZoomPercent(zoom)}</span>
+                </button>
+                <Button
+                  variant="ghost-muted"
+                  size="icon-tiny"
+                  disabled={zoom >= MAX_ZOOM}
+                  aria-label={t("chat:imageLightbox.zoomIn")}
+                  title={t("chat:imageLightbox.zoomIn")}
+                  onClick={() => adjustZoom(1)}
+                >
+                  <ZoomIn size={13.5} aria-hidden="true" />
+                </Button>
+              </div>
+              <div className="flex items-center gap-0.5">
+                {canCopy && (
                   <Button
                     variant="ghost-muted"
                     size="icon-tiny"
-                    aria-label={resolvedCloseLabel}
-                    title={resolvedCloseLabel}
-                  />
-                }
-              >
-                <X size={14} aria-hidden="true" />
-              </DialogClose>
+                    aria-label={
+                      copied ? t("chat:imageLightbox.copied") : t("chat:imageLightbox.copy")
+                    }
+                    title={copied ? t("chat:imageLightbox.copied") : t("chat:imageLightbox.copy")}
+                    onClick={() => void handleCopy()}
+                  >
+                    {copied ? (
+                      <Check size={14} className="text-success-text-600" aria-hidden="true" />
+                    ) : (
+                      <Copy size={14} aria-hidden="true" />
+                    )}
+                  </Button>
+                )}
+                <Button
+                  variant="ghost-muted"
+                  size="icon-tiny"
+                  aria-label={t("chat:imageLightbox.download")}
+                  title={t("chat:imageLightbox.download")}
+                  onClick={handleDownload}
+                >
+                  <Download size={14} aria-hidden="true" />
+                </Button>
+                <DialogClose
+                  render={
+                    <Button
+                      variant="ghost-muted"
+                      size="icon-tiny"
+                      aria-label={resolvedCloseLabel}
+                      title={resolvedCloseLabel}
+                    />
+                  }
+                >
+                  <X size={14} aria-hidden="true" />
+                </DialogClose>
+              </div>
             </div>
           </div>
           <div
             ref={stageRef}
             data-image-lightbox-stage
-            className="max-h-[calc(90dvh-64px)] max-w-[calc(92vw-24px)] overflow-auto overscroll-contain rounded-[8px] bg-surface-subtle/50"
+            className="flex max-h-[calc(90dvh-68px)] max-w-[calc(92vw-24px)] items-center justify-center overflow-auto overscroll-contain rounded-[10px] bg-contrast/[0.03] ring-1 ring-contrast/[0.06]"
           >
             <img
               src={current.src}
@@ -302,7 +302,7 @@ export function ImageLightbox({
                 "block select-none",
                 zoom > 1
                   ? "h-auto cursor-zoom-out"
-                  : "max-h-[calc(90dvh-64px)] w-auto max-w-[calc(92vw-24px)] cursor-zoom-in object-contain",
+                  : "max-h-[calc(90dvh-68px)] w-auto max-w-[calc(92vw-24px)] cursor-zoom-in object-contain",
               )}
             />
           </div>

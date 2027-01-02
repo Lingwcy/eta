@@ -1,3 +1,4 @@
+import { realpathSync } from "node:fs";
 import { readdir, realpath, stat } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { runGit } from "@eta/core/platform/git";
@@ -55,6 +56,25 @@ interface InFlightEntry {
 
 const indexCache = new Map<string, CacheEntry>();
 const inFlightLoads = new Map<string, InFlightEntry>();
+const resolvedPathAliases = new Map<string, string>();
+const MAX_ALIAS_ENTRIES = CACHE_MAX_ENTRIES * 4;
+
+function pruneAliasesForKey(cacheKey: string): void {
+  for (const [alias, target] of resolvedPathAliases) {
+    if (target === cacheKey) resolvedPathAliases.delete(alias);
+  }
+}
+
+function recordPathAlias(resolvedPath: string, cacheKey: string): void {
+  if (resolvedPath === cacheKey) return;
+  resolvedPathAliases.delete(resolvedPath);
+  while (resolvedPathAliases.size >= MAX_ALIAS_ENTRIES) {
+    const oldest = resolvedPathAliases.keys().next().value;
+    if (oldest === undefined) break;
+    resolvedPathAliases.delete(oldest);
+  }
+  resolvedPathAliases.set(resolvedPath, cacheKey);
+}
 
 function clampLimit(limit?: number): number {
   if (typeof limit !== "number" || !Number.isFinite(limit)) return DEFAULT_SEARCH_LIMIT;
@@ -239,6 +259,7 @@ function touchLruCache(key: string, entry: CacheEntry) {
     const oldest = indexCache.keys().next().value;
     if (oldest === undefined) break;
     indexCache.delete(oldest);
+    if (!inFlightLoads.has(oldest)) pruneAliasesForKey(oldest);
   }
   indexCache.set(key, entry);
 }
@@ -248,6 +269,7 @@ function getValidCachedIndex(key: string, now: number): WorkspaceIndex | undefin
   if (!cached) return undefined;
   if (cached.expiresAt <= now) {
     indexCache.delete(key);
+    if (!inFlightLoads.has(key)) pruneAliasesForKey(key);
     return undefined;
   }
   // Refresh LRU recency.
@@ -261,13 +283,27 @@ export function clearWorkspaceFileSearchCache(cwd?: string): void {
   if (cwd === undefined) {
     indexCache.clear();
     inFlightLoads.clear();
+    resolvedPathAliases.clear();
     return;
   }
   const resolved = resolve(cwd);
-  indexCache.delete(cwd);
-  indexCache.delete(resolved);
-  inFlightLoads.delete(cwd);
-  inFlightLoads.delete(resolved);
+  const keys = new Set<string>([cwd, resolved]);
+  const mappedRaw = resolvedPathAliases.get(cwd);
+  if (mappedRaw) keys.add(mappedRaw);
+  const mappedResolved = resolvedPathAliases.get(resolved);
+  if (mappedResolved) keys.add(mappedResolved);
+  try {
+    keys.add(realpathSync(resolved));
+  } catch {
+    // Directory or symlink may already have been deleted; tracked aliases still cover it.
+  }
+  for (const key of keys) {
+    indexCache.delete(key);
+    inFlightLoads.delete(key);
+    pruneAliasesForKey(key);
+  }
+  resolvedPathAliases.delete(cwd);
+  resolvedPathAliases.delete(resolved);
 }
 
 function isWordBoundaryChar(code: number): boolean {
@@ -457,6 +493,7 @@ export async function searchWorkspaceFiles(
   }
 
   const cacheKey = await realpath(resolvedCwd).catch(() => resolvedCwd);
+  recordPathAlias(resolvedCwd, cacheKey);
   const now = options?._now ?? Date.now;
   const builder = options?._buildIndex ?? buildWorkspaceIndex;
 

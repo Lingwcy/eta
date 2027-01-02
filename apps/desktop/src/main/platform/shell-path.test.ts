@@ -110,4 +110,24 @@ test("keeps the Windows environment without invoking a Unix shell", async () => 
   expect(await resolveShellPath({ PATH: "C:\\Windows", SHELL: "/missing-shell" }, "win32")).toBe(
     "C:\\Windows",
   );
+  expect(await resolveShellPath({ Path: "C:\\Windows\\System32" }, "win32")).toBe(
+    "C:\\Windows\\System32",
+  );
 });
+
+test.skipIf(process.platform !== "darwin")(
+  "strips empty PATH segments and falls back from blank SHELL",
+  async () => {
+    const { directory, bin, environment } = await shellFixture();
+    await writeFile(join(directory, ".zshrc"), `export PATH=":${bin}::/usr/bin:"\n`);
+    const resolved = await resolveShellPath({
+      ...environment,
+      SHELL: "   ",
+      PATH: `:/usr/bin::/bin:`,
+    });
+    const parts = resolved?.split(":") ?? [];
+    expect(parts).not.toContain("");
+    expect(parts).toContain(bin);
+    expect(parts).toContain("/bin");
+  },
+);

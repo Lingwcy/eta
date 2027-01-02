@@ -105,7 +105,7 @@ function historyLabel(request: SandboxApproval) {
 function Scope({ request }: { request: SandboxApproval }) {
   useTranslation();
   return (
-    <div className="mx-2 mt-1 space-y-1 border-t border-contrast/10 pt-2 pb-1 text-secondary">
+    <div className="mx-1.5 mt-1 space-y-1 rounded-lg bg-surface/75 px-2.5 py-2 text-[11px]/4.5 text-secondary">
       {request.gitMetadata && (
         <p className="break-all">
           {t("chat:approvalNotice.gitMetadata")}
@@ -159,7 +159,7 @@ export function ApprovalNotice({
   useTranslation();
   if (!requests.length && !history.length) return null;
   return (
-    <div className="mx-3 -mb-4 rounded-t-2xl border border-contrast/10 bg-surface-subtle/95 pb-4.5 text-heading">
+    <div className="mx-3 -mb-4 rounded-t-2xl bg-surface-subtle/90 pb-4.5 text-heading">
       <div className="max-h-[min(280px,35vh)] overflow-y-auto overscroll-contain">
         {requests.map((request) => {
           const note = reviewNote(request);
@@ -168,7 +168,7 @@ export function ApprovalNotice({
             <section
               key={request.id}
               aria-label={t("chat:approvalNotice.approvalRequested", { tool: request.tool })}
-              className="px-1.5 py-2 not-first:border-t not-first:border-contrast/10"
+              className="px-1.5 py-2 not-first:border-t not-first:border-contrast/[0.06]"
             >
               <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5 px-1.5">
                 <span className="grid size-5 shrink-0 place-items-center rounded-md bg-warning-tint-50 text-warning-text-600">
@@ -268,7 +268,7 @@ export function ApprovalNotice({
         })}
         {history.length > 0 && (
           <details
-            className="group/history px-1.5 pt-1 text-[11px] not-first:border-t not-first:border-contrast/10"
+            className="group/history px-1.5 pt-1 text-[11px] not-first:border-t not-first:border-contrast/[0.06]"
             aria-label={t("chat:approvalNotice.automaticReviewHistory")}
           >
             <summary className="flex cursor-pointer list-none items-center gap-1.5 rounded-[5px] px-1.5 py-1 text-subtle outline-none hover:bg-contrast/5 focus-visible:bg-contrast/5 [&::-webkit-details-marker]:hidden">
