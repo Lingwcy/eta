@@ -1,7 +1,15 @@
 import { useTranslation } from "react-i18next";
 import { t } from "@/i18n";
 import { ThreadContextMenu } from "../threads/thread-actions";
-import { ChevronDown, Globe2, MessageCircle, RotateCcw, Settings2 } from "lucide-react";
+import {
+  ArrowRightToLine,
+  ChevronDown,
+  CircleX,
+  Globe2,
+  MessageCircle,
+  RotateCcw,
+  Settings2,
+} from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from "@/components/ui/menu";
 import type { DesktopTabs } from "@/agent/desktop-tabs";
@@ -25,6 +33,9 @@ export function TabListMenu({
 }) {
   useTranslation();
   const state = tabs.getSnapshot();
+  const activeIndex = state.tabs.findIndex((tab) => tab.id === state.activeId);
+  const canCloseOthers = state.tabs.length > 1;
+  const canCloseToRight = activeIndex >= 0 && activeIndex < state.tabs.length - 1;
   return (
     <Menu open={open} onOpenChange={onOpenChange} triggerId={triggerId} modal={false}>
       <MenuTrigger
@@ -60,6 +71,14 @@ export function TabListMenu({
           <RotateCcw size={16} />
           {t("navigation:tabListMenu.reopenClosedTab")}
           <span className="ml-auto text-xs text-muted">⇧⌘T</span>
+        </MenuItem>
+        <MenuItem disabled={!canCloseOthers} onClick={() => tabs.closeOthers(state.activeId)}>
+          <CircleX size={16} />
+          {t("navigation:tabContextMenu.closeOtherTabs")}
+        </MenuItem>
+        <MenuItem disabled={!canCloseToRight} onClick={() => tabs.closeToRight(state.activeId)}>
+          <ArrowRightToLine size={16} />
+          {t("navigation:tabContextMenu.closeTabsToRight")}
         </MenuItem>
         <MenuSeparator />
         <div className="max-h-[45vh] overflow-y-auto">
