@@ -192,7 +192,7 @@ export function ProjectGroup({
                   <span
                     role="img"
                     data-project-unread="completed"
-                    className="inline-block size-2 rounded-full bg-info-text-600 forced-colors:bg-[Highlight]"
+                    className="inline-block size-1.5 rounded-full bg-info-text-500 forced-colors:bg-[Highlight]"
                     aria-label={t("navigation:threadItemStatus.unread")}
                     title={t("navigation:threadItemStatus.unread")}
                   />
