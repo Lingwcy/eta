@@ -191,6 +191,11 @@ export default {
   "tabListMenu.settings": "Settings",
   "tabListMenu.reopenClosedTab": "Reopen closed tab",
   "tabListMenu.current": "Current",
+  "tabContextMenu.copyUrl": "Copy URL",
+  "tabContextMenu.closeTab": "Close tab",
+  "tabContextMenu.closeOtherTabs": "Close other tabs",
+  "tabContextMenu.closeTabsToRight": "Close tabs to the right",
+  "tabContextMenu.reopenClosedTab": "Reopen closed tab",
   "desktopSidebar.offline": " · Offline",
   "threadActions.deleteDescription":
     "The chat history and subtask data for “{{title}}” will be permanently deleted. Project files will remain.",

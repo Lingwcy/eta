@@ -187,6 +187,11 @@ export default {
   "tabListMenu.settings": "设置",
   "tabListMenu.reopenClosedTab": "重新打开关闭的标签",
   "tabListMenu.current": "当前",
+  "tabContextMenu.copyUrl": "复制网址",
+  "tabContextMenu.closeTab": "关闭标签",
+  "tabContextMenu.closeOtherTabs": "关闭其他标签",
+  "tabContextMenu.closeTabsToRight": "关闭右侧标签",
+  "tabContextMenu.reopenClosedTab": "重新打开关闭的标签",
   "desktopSidebar.offline": " · 离线",
   "threadActions.deleteDescription":
     "“{{title}}”的会话记录与子任务数据将被删除，无法恢复。项目文件会保留。",

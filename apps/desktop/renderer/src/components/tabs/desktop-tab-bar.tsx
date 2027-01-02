@@ -1,7 +1,6 @@
 import { useTranslation } from "react-i18next";
 import { t } from "@/i18n";
-import { ThreadContextMenu } from "../threads/thread-actions";
-import { lazy, Suspense, useEffect, useId, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useId, useState } from "react";
 import { PreviewCard } from "@base-ui/react/preview-card";
 import { ArrowLeft, ArrowRight, ChevronDown, PanelLeft, PanelRight, Plus, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -10,6 +9,7 @@ import { cn } from "@/lib/utils";
 import type { DesktopTabState, DesktopTabs } from "@/agent/desktop-tabs";
 import type { TabPresentation } from "@/agent/tab-presentations";
 import { TabIcon } from "./tab-icon";
+import { TabContextMenu } from "./tab-context-menu";
 import { useWindowControlsInset } from "./use-window-controls-inset";
 
 const TabListMenu = lazy(() =>
@@ -43,6 +43,7 @@ export function DesktopTabBar({
   const [handle] = useState(() => PreviewCard.createHandle<TabPresentation>());
   const [previewOpen, setPreviewOpen] = useState(false);
   const [listOpen, setListOpen] = useState(false);
+  const [tabMenuCount, setTabMenuCount] = useState(0);
   const menuTriggerId = useId();
   const tabRipple = withRippleHandlers("subtle", {});
   const browsing = tabs.activeTab.kind === "browser";
@@ -55,9 +56,14 @@ export function DesktopTabBar({
       !collapsed);
   const mac = navigator.userAgent.includes("Mac");
   const windowControlsInset = useWindowControlsInset();
+  const handleTabMenuOpen = useCallback((open: boolean) => {
+    if (open) setPreviewOpen(false);
+    setTabMenuCount((count) => Math.max(0, count + (open ? 1 : -1)));
+  }, []);
   useEffect(() => {
-    onOverlay(previewOpen || listOpen);
-  }, [previewOpen, listOpen, onOverlay]);
+    onOverlay(previewOpen || listOpen || tabMenuCount > 0);
+  }, [previewOpen, listOpen, tabMenuCount, onOverlay]);
+  useEffect(() => () => onOverlay(false), [onOverlay]);
   useEffect(() => {
     setPreviewOpen(false);
     setListOpen(false);
@@ -131,13 +137,16 @@ export function DesktopTabBar({
       {single ? (
         <div className="flex min-w-0 flex-1 select-none items-center gap-2 pl-3 text-[13px] font-medium text-heading">
           <TabIcon item={items[0]!} />
-          <ThreadContextMenu
-            id={state.tabs[0]?.kind === "conversation" ? state.tabs[0].threadId : undefined}
+          <TabContextMenu
+            tab={state.tabs[0]!}
+            state={state}
+            tabs={tabs}
+            onOpenChange={handleTabMenuOpen}
           >
             <span id={`tab-${state.activeId}`} className="truncate [-webkit-app-region:no-drag]">
               {items[0]!.title}
             </span>
-          </ThreadContextMenu>
+          </TabContextMenu>
         </div>
       ) : (
         <div
@@ -169,10 +178,14 @@ export function DesktopTabBar({
           {items.map((item) => {
             const active = item.id === state.activeId;
             const tab = state.tabs.find((tab) => tab.id === item.id);
+            if (!tab) return null;
             return (
-              <ThreadContextMenu
+              <TabContextMenu
                 key={item.id}
-                id={tab?.kind === "conversation" ? tab.threadId : undefined}
+                tab={tab}
+                state={state}
+                tabs={tabs}
+                onOpenChange={handleTabMenuOpen}
               >
                 <div
                   className={cn(
@@ -251,7 +264,7 @@ export function DesktopTabBar({
                     </button>
                   </div>
                 </div>
-              </ThreadContextMenu>
+              </TabContextMenu>
             );
           })}
         </div>
