@@ -16,6 +16,19 @@ import type {
   SshRemoteDirListing,
 } from "./types.ts";
 
+const MAX_TIMER_MS = 2_147_483_647;
+
+function normalizeTimeoutMs(value: number | undefined, fallback: number, min = 1000): number {
+  if (typeof value !== "number" || !Number.isFinite(value) || value <= 0) return fallback;
+  return Math.min(MAX_TIMER_MS, Math.max(min, Math.floor(value)));
+}
+
+function appendBounded(current: string, chunk: string, maxChars: number): string {
+  const remaining = maxChars - current.length;
+  if (remaining <= 0) return current;
+  return chunk.length <= remaining ? current + chunk : current + chunk.slice(0, remaining);
+}
+
 export interface ProbeSshOptions {
   readonly sshBinary?: string;
   readonly timeoutMs?: number;
@@ -158,7 +171,7 @@ export async function probeSshTarget(
     };
   }
 
-  const timeoutMs = Math.max(1000, options?.timeoutMs ?? 12_000);
+  const timeoutMs = normalizeTimeoutMs(options?.timeoutMs, 12_000);
   const sshBinary = options?.sshBinary ?? "ssh";
   const args = [
     ...buildSshBaseArgs(valid, {
@@ -242,10 +255,10 @@ export async function probeSshTarget(
     child.stdout?.setEncoding("utf8");
     child.stderr?.setEncoding("utf8");
     child.stdout?.on("data", (chunk: string) => {
-      if (stdout.length < 32 * 1024) stdout += chunk;
+      stdout = appendBounded(stdout, chunk, 32 * 1024);
     });
     child.stderr?.on("data", (chunk: string) => {
-      if (stderr.length < 32 * 1024) stderr += chunk;
+      stderr = appendBounded(stderr, chunk, 32 * 1024);
     });
 
     child.once("error", (error: NodeJS.ErrnoException) => {
@@ -297,7 +310,7 @@ export async function listSshRemoteDirectories(
     throw new Error("Listing remote directories was cancelled.");
   }
 
-  const timeoutMs = Math.max(1000, options?.timeoutMs ?? 10_000);
+  const timeoutMs = normalizeTimeoutMs(options?.timeoutMs, 10_000);
   const sshBinary = options?.sshBinary ?? "ssh";
   const listScript = [
     `cd -- ${remotePathShellExpr(requested)} 2>/dev/null || exit 44`,
@@ -389,7 +402,7 @@ export async function listSshRemoteDirectories(
     });
     child.stderr?.setEncoding("utf8");
     child.stderr?.on("data", (chunk: string) => {
-      if (stderr.length < 16 * 1024) stderr += chunk;
+      stderr = appendBounded(stderr, chunk, 16 * 1024);
     });
 
     child.once("error", (error) => done(() => reject(error)));

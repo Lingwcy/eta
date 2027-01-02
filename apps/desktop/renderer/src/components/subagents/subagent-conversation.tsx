@@ -4,11 +4,12 @@ import { t } from "@/i18n";
 import { isCloudId } from "../../../../src/shared/bot.ts";
 import type { DesktopLibrary } from "../../../../src/bridge.ts";
 import type { ImageAttachment } from "@eta/core/images/types";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { ArrowLeft } from "lucide-react";
 import type { SnapshotResponse } from "@eta/core/agent/protocol";
 import type { SubagentSummary } from "@eta/core/shared/subagents";
 import { ChatTranscript } from "@/components/chat/chat-transcript";
+import { appendQuoteToDraft, focusComposerTextarea } from "@/components/chat/chat-quote";
 import { CompositeInput } from "@/components/input";
 import { Button } from "@/components/ui/button";
 import { Alert } from "@/components/ui/alert";
@@ -103,6 +104,36 @@ export function SubagentConversation({
       setBusy(false);
     }
   };
+  const composerDisabled = busy || blocked || !observation || !enabled;
+  const composerWrapRef = useRef<HTMLDivElement>(null);
+  const draftRef = useRef(draft);
+  draftRef.current = draft;
+  const onDraftRef = useRef(onDraft);
+  onDraftRef.current = onDraft;
+  const activeRef = useRef(active);
+  activeRef.current = active;
+  const quoteFocusFrameRef = useRef<number | null>(null);
+  useEffect(
+    () => () => {
+      if (quoteFocusFrameRef.current !== null) {
+        cancelAnimationFrame(quoteFocusFrameRef.current);
+      }
+    },
+    [],
+  );
+  const handleQuote = useCallback((selectedText: string) => {
+    const nextDraft = appendQuoteToDraft(draftRef.current, selectedText);
+    if (nextDraft === draftRef.current) return;
+    onDraftRef.current(nextDraft);
+    if (quoteFocusFrameRef.current !== null) {
+      cancelAnimationFrame(quoteFocusFrameRef.current);
+    }
+    quoteFocusFrameRef.current = requestAnimationFrame(() => {
+      quoteFocusFrameRef.current = null;
+      if (!activeRef.current) return;
+      focusComposerTextarea(composerWrapRef.current);
+    });
+  }, []);
   return (
     <>
       <ToastNotice
@@ -128,6 +159,7 @@ export function SubagentConversation({
         key={`${threadId}:${child.path}`}
         snapshot={snapshot}
         running={running}
+        onQuote={composerDisabled ? undefined : handleQuote}
         active={active}
         findRequestId={findRequestId}
       >
@@ -143,7 +175,7 @@ export function SubagentConversation({
         )}
       </ChatTranscript>
       <div className="w-full shrink-0 px-4 pb-4 min-[901px]:px-8">
-        <div className="mx-auto w-full max-w-[794px]">
+        <div ref={composerWrapRef} className="mx-auto w-full max-w-[794px]">
           <ApprovalNotice
             requests={
               snapshot?.approvals?.filter(
@@ -191,7 +223,7 @@ export function SubagentConversation({
             allowSubmitWhileRunning
             isStopping={busy || snapshot?.operation?.status === "aborting"}
             onStop={() => void act("stop").catch(() => {})}
-            disabled={busy || blocked || !observation || !enabled}
+            disabled={composerDisabled}
             placeholder={
               !enabled
                 ? t("inspector:subagentConversation.subagentsAreOffEnableThemAgainIn")
