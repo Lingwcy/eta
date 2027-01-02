@@ -22,7 +22,7 @@ function ChoiceMark({ chosen, multiple }: { chosen: boolean; multiple?: boolean 
       className={cn(
         "mt-px grid size-3.5 shrink-0 place-items-center border transition-colors duration-150",
         multiple ? "rounded-[4px]" : "rounded-full",
-        chosen ? "border-transparent bg-solid text-on-solid" : "border-border-strong",
+        chosen ? "border-transparent bg-solid text-on-solid" : "border-contrast/22 bg-surface/75",
       )}
     >
       {chosen &&
@@ -71,7 +71,7 @@ function Question({
   const typed = Boolean(answer.text?.trim());
   const input = question.text && (
     <Input
-      variant={question.options.length ? "menu" : "compact"}
+      variant={question.options.length ? "menu" : "tonal-compact"}
       value={answer.text ?? ""}
       disabled={disabled}
       aria-label={t("chat:questionNotice.typedAnswer", { question: question.question })}
@@ -266,7 +266,7 @@ export function QuestionNotice({
   const request = requests[0];
   if (!request) return null;
   return (
-    <div className="mx-3 -mb-4 rounded-t-2xl border border-contrast/10 bg-surface-subtle/95 pb-4 text-heading">
+    <div className="mx-3 -mb-4 rounded-t-2xl bg-surface-subtle/90 pb-4 text-heading">
       <QuestionCard key={request.id} request={request} busy={busy} onAnswer={onAnswer} />
     </div>
   );

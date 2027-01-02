@@ -136,21 +136,26 @@ export function ThreadActionsProvider({
   );
 }
 
-export function ThreadContextMenu({
+export function useThreadContextTarget(id?: string) {
+  const actions = useContext(Actions);
+  const library = actions?.desktop.library;
+  const thread = library?.threads.find((entry) => entry.id === id);
+  if (!actions || !thread || !library) return null;
+  return { actions, thread, library };
+}
+
+export function ThreadContextMenuItems({
   id,
-  children,
   onScheduleOpen,
 }: {
   id?: string;
-  children: ReactElement;
   onScheduleOpen?: () => void;
 }) {
   useTranslation();
-  const actions = useContext(Actions);
-  const thread = actions?.desktop.library?.threads.find((thread) => thread.id === id);
-  if (!actions || !thread || !actions.desktop.library) return children;
-  const { desktop, edit, overlay } = actions;
-  const library = desktop.library!;
+  const target = useThreadContextTarget(id);
+  if (!target) return null;
+  const { actions, thread, library } = target;
+  const { desktop, edit } = actions;
   const projectId = threadProjectId(thread, library);
   const pinned = actions.pinnedThreadIds?.has(thread.id) ?? false;
   const unread = actions.unreadThreads?.has(thread.id) ?? false;
@@ -160,183 +165,201 @@ export function ThreadContextMenu({
       await action();
     });
   return (
-    <ContextMenu onOpenChange={overlay}>
-      <ContextMenuTrigger render={children} />
-      <ContextMenuContent>
-        {actions.togglePin && (thread.archivedAt === undefined || pinned) && (
-          <ContextMenuItem onClick={() => actions.togglePin?.(thread.id)}>
-            {pinned ? <PinOff size={16} /> : <Pin size={16} />}
-            {pinned ? t("chat:threadActions.unpin") : t("chat:threadActions.pin")}
-          </ContextMenuItem>
-        )}
-        {actions.toggleUnread && (unread || (thread.archivedAt === undefined && !running)) && (
-          <ContextMenuItem onClick={() => actions.toggleUnread?.(thread.id)}>
-            {unread ? <CircleCheck size={16} /> : <CircleDot size={16} />}
-            {unread ? t("chat:threadActions.markAsRead") : t("chat:threadActions.markAsUnread")}
-          </ContextMenuItem>
-        )}
-        {actions.schedule && thread.archivedAt === undefined && (
-          <ContextMenuItem
-            disabled={desktop.busy}
-            onClick={() => {
-              onScheduleOpen?.();
-              actions.schedule?.(thread.id);
-            }}
-          >
-            <Clock size={16} />
-            {t("chat:threadActions.addScheduledTask")}
-          </ContextMenuItem>
-        )}
-        <ContextMenuItem disabled={desktop.busy} onClick={() => edit({ kind: "rename", thread })}>
-          <Pencil size={16} />
-          {t("chat:threadActions.rename")}
+    <>
+      {actions.togglePin && (thread.archivedAt === undefined || pinned) && (
+        <ContextMenuItem onClick={() => actions.togglePin?.(thread.id)}>
+          {pinned ? <PinOff size={16} /> : <Pin size={16} />}
+          {pinned ? t("chat:threadActions.unpin") : t("chat:threadActions.pin")}
         </ContextMenuItem>
-        {typeof window.eta?.forkThread === "function" && (
-          <ContextMenuSubmenu>
-            <ContextMenuSubmenuTrigger disabled={desktop.busy}>
-              <GitFork size={16} />
-              {t("chat:threadActions.forkConversation")}
-            </ContextMenuSubmenuTrigger>
-            <ContextMenuContent submenu>
-              <ContextMenuItem
-                disabled={desktop.busy}
-                onClick={() =>
-                  void forkConversation({
-                    threadId: thread.id,
-                    mode: "current",
-                    workspaceId: thread.workspaceId,
-                    projectId: projectId ?? undefined,
-                    desktop,
-                    onOpenThread: actions.openThread,
-                  })
-                }
-              >
-                <Folder size={16} />
-                {t("chat:threadActions.forkInCurrentFolder")}
-              </ContextMenuItem>
-              <ContextMenuItem
-                disabled={desktop.busy || Boolean(thread.ssh) || !projectId}
-                onClick={() =>
-                  void forkConversation({
-                    threadId: thread.id,
-                    mode: "worktree",
-                    workspaceId: thread.workspaceId,
-                    projectId: projectId ?? undefined,
-                    desktop,
-                    onOpenThread: actions.openThread,
-                  })
-                }
-              >
-                <GitBranch size={16} />
-                {t("chat:threadActions.forkInNewWorktree")}
-              </ContextMenuItem>
-            </ContextMenuContent>
-          </ContextMenuSubmenu>
-        )}
+      )}
+      {actions.toggleUnread && (unread || (thread.archivedAt === undefined && !running)) && (
+        <ContextMenuItem onClick={() => actions.toggleUnread?.(thread.id)}>
+          {unread ? <CircleCheck size={16} /> : <CircleDot size={16} />}
+          {unread ? t("chat:threadActions.markAsRead") : t("chat:threadActions.markAsUnread")}
+        </ContextMenuItem>
+      )}
+      {actions.schedule && thread.archivedAt === undefined && (
+        <ContextMenuItem
+          disabled={desktop.busy}
+          onClick={() => {
+            onScheduleOpen?.();
+            actions.schedule?.(thread.id);
+          }}
+        >
+          <Clock size={16} />
+          {t("chat:threadActions.addScheduledTask")}
+        </ContextMenuItem>
+      )}
+      <ContextMenuItem disabled={desktop.busy} onClick={() => edit({ kind: "rename", thread })}>
+        <Pencil size={16} />
+        {t("chat:threadActions.rename")}
+      </ContextMenuItem>
+      {typeof window.eta?.forkThread === "function" && (
         <ContextMenuSubmenu>
           <ContextMenuSubmenuTrigger disabled={desktop.busy}>
-            <FolderSymlink size={16} />
-            {t("chat:threadActions.projects")}
-          </ContextMenuSubmenuTrigger>
-          <ContextMenuContent submenu>
-            {library.projects
-              .filter((project) => sameEnvironment(thread.id, project.id))
-              .map((project) => (
-                <ContextMenuItem
-                  key={project.id}
-                  title={project.name}
-                  disabled={project.id === projectId}
-                  onClick={() => run(() => window.eta.moveThread(thread.id, project.id))}
-                >
-                  <Folder size={16} />
-                  <span className="min-w-0 flex-1 truncate">{project.name}</span>
-                </ContextMenuItem>
-              ))}
-            {projectId && (
-              <>
-                <ContextMenuSeparator />
-                <ContextMenuItem onClick={() => run(() => window.eta.moveThread(thread.id, null))}>
-                  <FolderMinus size={16} />
-                  {t("chat:threadActions.removeFromProject")}
-                </ContextMenuItem>
-              </>
-            )}
-          </ContextMenuContent>
-        </ContextMenuSubmenu>
-        <ContextMenuSeparator />
-        <ContextMenuItem
-          disabled={desktop.busy}
-          onClick={() => run(() => window.eta.openThreadWindow(thread.id))}
-        >
-          <AppWindow size={16} />
-          {t("chat:threadActions.openInNewWindow")}
-        </ContextMenuItem>
-        <ContextMenuSubmenu>
-          <ContextMenuSubmenuTrigger disabled={desktop.busy || isCloudId(thread.id)}>
-            <ArrowUpRight size={16} />
-            {t("chat:threadActions.openWith")}
+            <GitFork size={16} />
+            {t("chat:threadActions.forkConversation")}
           </ContextMenuSubmenuTrigger>
           <ContextMenuContent submenu>
             <ContextMenuItem
-              onClick={() => run(() => window.eta.openThreadFile(thread.id, "default"))}
-            >
-              <FileText size={16} />
-              {t("chat:threadActions.systemDefaultApp")}
-            </ContextMenuItem>
-            <ContextMenuItem
-              onClick={() => run(() => window.eta.openThreadFile(thread.id, "reveal"))}
+              disabled={desktop.busy}
+              onClick={() =>
+                void forkConversation({
+                  threadId: thread.id,
+                  mode: "current",
+                  workspaceId: thread.workspaceId,
+                  projectId: projectId ?? undefined,
+                  desktop,
+                  onOpenThread: actions.openThread,
+                })
+              }
             >
               <Folder size={16} />
-              {navigator.userAgent.includes("Mac")
-                ? t("chat:threadActions.showInFinder")
-                : t("chat:threadActions.showInFileManager")}
+              {t("chat:threadActions.forkInCurrentFolder")}
             </ContextMenuItem>
             <ContextMenuItem
-              onClick={() => run(() => window.eta.openThreadFile(thread.id, "choose"))}
+              disabled={desktop.busy || Boolean(thread.ssh) || !projectId}
+              onClick={() =>
+                void forkConversation({
+                  threadId: thread.id,
+                  mode: "worktree",
+                  workspaceId: thread.workspaceId,
+                  projectId: projectId ?? undefined,
+                  desktop,
+                  onOpenThread: actions.openThread,
+                })
+              }
             >
-              <ArrowUpRight size={16} />
-              {t("chat:threadActions.chooseAnotherApp")}
+              <GitBranch size={16} />
+              {t("chat:threadActions.forkInNewWorktree")}
             </ContextMenuItem>
           </ContextMenuContent>
         </ContextMenuSubmenu>
-        {actions.exportThread && (
-          <ContextMenuSubmenu>
-            <ContextMenuSubmenuTrigger disabled={desktop.busy}>
+      )}
+      <ContextMenuSubmenu>
+        <ContextMenuSubmenuTrigger disabled={desktop.busy}>
+          <FolderSymlink size={16} />
+          {t("chat:threadActions.projects")}
+        </ContextMenuSubmenuTrigger>
+        <ContextMenuContent submenu>
+          {library.projects
+            .filter((project) => sameEnvironment(thread.id, project.id))
+            .map((project) => (
+              <ContextMenuItem
+                key={project.id}
+                title={project.name}
+                disabled={project.id === projectId}
+                onClick={() => run(() => window.eta.moveThread(thread.id, project.id))}
+              >
+                <Folder size={16} />
+                <span className="min-w-0 flex-1 truncate">{project.name}</span>
+              </ContextMenuItem>
+            ))}
+          {projectId && (
+            <>
+              <ContextMenuSeparator />
+              <ContextMenuItem onClick={() => run(() => window.eta.moveThread(thread.id, null))}>
+                <FolderMinus size={16} />
+                {t("chat:threadActions.removeFromProject")}
+              </ContextMenuItem>
+            </>
+          )}
+        </ContextMenuContent>
+      </ContextMenuSubmenu>
+      <ContextMenuSeparator />
+      <ContextMenuItem
+        disabled={desktop.busy}
+        onClick={() => run(() => window.eta.openThreadWindow(thread.id))}
+      >
+        <AppWindow size={16} />
+        {t("chat:threadActions.openInNewWindow")}
+      </ContextMenuItem>
+      <ContextMenuSubmenu>
+        <ContextMenuSubmenuTrigger disabled={desktop.busy || isCloudId(thread.id)}>
+          <ArrowUpRight size={16} />
+          {t("chat:threadActions.openWith")}
+        </ContextMenuSubmenuTrigger>
+        <ContextMenuContent submenu>
+          <ContextMenuItem
+            onClick={() => run(() => window.eta.openThreadFile(thread.id, "default"))}
+          >
+            <FileText size={16} />
+            {t("chat:threadActions.systemDefaultApp")}
+          </ContextMenuItem>
+          <ContextMenuItem
+            onClick={() => run(() => window.eta.openThreadFile(thread.id, "reveal"))}
+          >
+            <Folder size={16} />
+            {navigator.userAgent.includes("Mac")
+              ? t("chat:threadActions.showInFinder")
+              : t("chat:threadActions.showInFileManager")}
+          </ContextMenuItem>
+          <ContextMenuItem
+            onClick={() => run(() => window.eta.openThreadFile(thread.id, "choose"))}
+          >
+            <ArrowUpRight size={16} />
+            {t("chat:threadActions.chooseAnotherApp")}
+          </ContextMenuItem>
+        </ContextMenuContent>
+      </ContextMenuSubmenu>
+      {actions.exportThread && (
+        <ContextMenuSubmenu>
+          <ContextMenuSubmenuTrigger disabled={desktop.busy}>
+            <Download size={16} />
+            {t("chat:threadActions.export")}
+          </ContextMenuSubmenuTrigger>
+          <ContextMenuContent submenu>
+            <ContextMenuItem onClick={() => actions.exportThread?.(thread.id, "copy")}>
+              <Copy size={16} />
+              {t("chat:threadActions.copyAsMarkdown")}
+            </ContextMenuItem>
+            <ContextMenuItem onClick={() => actions.exportThread?.(thread.id, "save")}>
               <Download size={16} />
-              {t("chat:threadActions.export")}
-            </ContextMenuSubmenuTrigger>
-            <ContextMenuContent submenu>
-              <ContextMenuItem onClick={() => actions.exportThread?.(thread.id, "copy")}>
-                <Copy size={16} />
-                {t("chat:threadActions.copyAsMarkdown")}
-              </ContextMenuItem>
-              <ContextMenuItem onClick={() => actions.exportThread?.(thread.id, "save")}>
-                <Download size={16} />
-                {t("chat:threadActions.saveAsMarkdown")}
-              </ContextMenuItem>
-            </ContextMenuContent>
-          </ContextMenuSubmenu>
-        )}
-        <ContextMenuSeparator />
-        <ContextMenuItem
-          disabled={desktop.busy}
-          onClick={() =>
-            run(() => window.eta.archiveThread(thread.id, thread.archivedAt === undefined))
-          }
-        >
-          {thread.archivedAt === undefined ? <Archive size={16} /> : <ArchiveRestore size={16} />}
-          {thread.archivedAt === undefined
-            ? t("chat:threadActions.archive")
-            : t("chat:threadActions.resume")}
-        </ContextMenuItem>
-        <ContextMenuItem
-          destructive
-          disabled={desktop.busy}
-          onClick={() => edit({ kind: "delete", thread })}
-        >
-          <Trash2 size={16} />
-          {t("chat:threadActions.deletePermanently")}
-        </ContextMenuItem>
+              {t("chat:threadActions.saveAsMarkdown")}
+            </ContextMenuItem>
+          </ContextMenuContent>
+        </ContextMenuSubmenu>
+      )}
+      <ContextMenuSeparator />
+      <ContextMenuItem
+        disabled={desktop.busy}
+        onClick={() =>
+          run(() => window.eta.archiveThread(thread.id, thread.archivedAt === undefined))
+        }
+      >
+        {thread.archivedAt === undefined ? <Archive size={16} /> : <ArchiveRestore size={16} />}
+        {thread.archivedAt === undefined
+          ? t("chat:threadActions.archive")
+          : t("chat:threadActions.resume")}
+      </ContextMenuItem>
+      <ContextMenuItem
+        destructive
+        disabled={desktop.busy}
+        onClick={() => edit({ kind: "delete", thread })}
+      >
+        <Trash2 size={16} />
+        {t("chat:threadActions.deletePermanently")}
+      </ContextMenuItem>
+    </>
+  );
+}
+
+export function ThreadContextMenu({
+  id,
+  children,
+  onScheduleOpen,
+}: {
+  id?: string;
+  children: ReactElement;
+  onScheduleOpen?: () => void;
+}) {
+  const target = useThreadContextTarget(id);
+  if (!target) return children;
+  return (
+    <ContextMenu onOpenChange={(open) => target.actions.overlay(open)}>
+      <ContextMenuTrigger render={children} />
+      <ContextMenuContent>
+        <ThreadContextMenuItems id={id} onScheduleOpen={onScheduleOpen} />
       </ContextMenuContent>
     </ContextMenu>
   );

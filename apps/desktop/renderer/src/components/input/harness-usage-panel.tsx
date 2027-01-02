@@ -111,7 +111,11 @@ export function HarnessUsagePanel({
             if (!loading && !cooldown) refresh();
           }}
         >
-          <RefreshCw size={13} aria-hidden="true" className={cn(loading && "animate-spin")} />
+          <RefreshCw
+            size={13}
+            aria-hidden="true"
+            className={cn(loading && "motion-safe:animate-spin")}
+          />
         </Button>
       </div>
       <ScrollArea gutter="overlay" className="min-h-0 flex-1">
@@ -122,18 +126,17 @@ export function HarnessUsagePanel({
             </p>
           )}
           {groups.map((section, sectionIndex) => (
-            <div key={section.group ?? sectionIndex} className="space-y-1.5">
+            <div key={section.group ?? sectionIndex} className="space-y-1">
               {section.group && (
-                <p className="text-xs font-medium text-foreground">{section.group}</p>
+                <p className="px-1 text-[11px] font-medium text-subtle">{section.group}</p>
               )}
-              <div className="space-y-1.5">
+              <div className="divide-y divide-contrast/[0.06] rounded-[10px] bg-contrast/[0.035] px-2.5">
                 {section.windows.map((win) => (
-                  <div
-                    key={win.id}
-                    className="flex items-center justify-between gap-2 rounded-[7px] px-1 py-0.5"
-                  >
+                  <div key={win.id} className="flex items-center justify-between gap-2 py-1.5">
                     <div className="min-w-0">
-                      <p className="truncate text-xs text-foreground">{quotaWindowName(win)}</p>
+                      <p className="truncate text-xs font-medium text-heading">
+                        {quotaWindowName(win)}
+                      </p>
                       {win.resetsAt !== undefined && (
                         <p className="truncate text-[11px] text-subtle">
                           {quotaResetText(win.resetsAt, now)}
@@ -141,7 +144,7 @@ export function HarnessUsagePanel({
                       )}
                     </div>
                     <div className="flex shrink-0 items-center gap-1.5">
-                      <span className="text-xs tabular-nums text-subtle">
+                      <span className="text-xs font-medium tabular-nums text-subtle">
                         {quotaRemainingText(win)}
                       </span>
                       <UsageRing window={win} />

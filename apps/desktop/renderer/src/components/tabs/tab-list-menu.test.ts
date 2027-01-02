@@ -187,6 +187,7 @@ test("the menu supports ArrowDown, Enter and Escape keyboard interactions", asyn
     button.dispatchEvent(
       new KeyboardEvent("keydown", { key: "ArrowDown", code: "ArrowDown", bubbles: true }),
     );
+    await new Promise((resolve) => requestAnimationFrame(resolve));
   });
   expect(document.querySelector('[role="menu"][aria-label="标签操作"]')).not.toBeNull();
 
@@ -225,4 +226,24 @@ test("reopening a closed tab is enabled only when there is a closed tab", async 
   expect(reopenItem.getAttribute("aria-disabled")).not.toBe("true");
   await act(async () => reopenItem.click());
   expect(reopen).toHaveBeenCalledTimes(1);
+});
+
+test("batch tab close actions in TabListMenu reflect active tab position and invoke DesktopTabs", async () => {
+  const closeToRight = vi.spyOn(tabs, "closeToRight");
+  const closeOthers = vi.spyOn(tabs, "closeOthers");
+  await renderMenu();
+  await openMenu();
+
+  // Active tab is leftmost ("conversation"): both Close other tabs and Close tabs to the right are enabled.
+  expect(item("关闭其他标签").getAttribute("aria-disabled")).not.toBe("true");
+  expect(item("关闭右侧标签").getAttribute("aria-disabled")).not.toBe("true");
+  await clickItem("关闭右侧标签");
+  expect(closeToRight).toHaveBeenCalledWith("conversation");
+
+  // Only one tab remains: both batch close actions are disabled.
+  await openMenu();
+  expect(item("关闭其他标签").getAttribute("aria-disabled")).toBe("true");
+  expect(item("关闭右侧标签").getAttribute("aria-disabled")).toBe("true");
+  await act(async () => item("关闭其他标签").click());
+  expect(closeOthers).not.toHaveBeenCalled();
 });

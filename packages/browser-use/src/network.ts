@@ -21,6 +21,22 @@ interface Entry extends BrowserRequest {
 const text = (value: unknown) => (typeof value === "string" ? value : "");
 const record = (value: unknown) => (value ?? {}) as Record<string, unknown>;
 
+function sliceUtf16Safe(value: string, maxUnits: number): string {
+  if (value.length <= maxUnits) return value;
+  let end = maxUnits;
+  if (
+    end > 0 &&
+    end < value.length &&
+    value.charCodeAt(end - 1) >= 0xd800 &&
+    value.charCodeAt(end - 1) <= 0xdbff &&
+    value.charCodeAt(end) >= 0xdc00 &&
+    value.charCodeAt(end) <= 0xdfff
+  ) {
+    end -= 1;
+  }
+  return value.slice(0, end);
+}
+
 export function redactHeaders(headers: Headers): Headers {
   return Object.fromEntries(
     Object.entries(headers).map(([name, value]) => [
@@ -33,11 +49,28 @@ export function redactHeaders(headers: Headers): Headers {
 /** `*` matches anything; without one the pattern may appear anywhere in the address. */
 export function urlMatches(pattern: string, url: string) {
   if (!pattern.includes("*")) return url.includes(pattern);
-  const source = pattern
-    .split(/\*+/)
-    .map((part) => part.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"))
-    .join(".*");
-  return new RegExp(`^${source}$`, "s").test(url);
+  let pi = 0;
+  let ui = 0;
+  let star = -1;
+  let match = 0;
+  while (ui < url.length) {
+    if (pi < pattern.length && pattern[pi] === "*") {
+      while (pi < pattern.length && pattern[pi] === "*") pi++;
+      star = pi - 1;
+      match = ui;
+    } else if (pi < pattern.length && pattern[pi] === url[ui]) {
+      pi++;
+      ui++;
+    } else if (star !== -1) {
+      pi = star + 1;
+      match++;
+      ui = match;
+    } else {
+      return false;
+    }
+  }
+  while (pi < pattern.length && pattern[pi] === "*") pi++;
+  return pi === pattern.length;
 }
 
 /** The route that answers a request, the most recently added first. */
@@ -73,6 +106,7 @@ export class NetworkLog {
           this.entries.delete(key);
           this.entries.set(`${key}#${entry.id}`, entry);
         }
+        this.entries.delete(key);
         this.entries.set(key, {
           id: `r${this.next++}`,
           cdpId: text(params.requestId),
@@ -82,9 +116,11 @@ export class NetworkLog {
           type: text(params.type).toLowerCase() || "other",
           started: time,
           requestHeaders: (request.headers ?? {}) as Headers,
-          ...(request.postData ? { postData: text(request.postData).slice(0, POST_LIMIT) } : {}),
+          ...(request.postData
+            ? { postData: sliceUtf16Safe(text(request.postData), POST_LIMIT) }
+            : {}),
         });
-        if (this.entries.size > REQUEST_LIMIT)
+        while (this.entries.size > REQUEST_LIMIT)
           this.entries.delete(this.entries.keys().next().value!);
         break;
       }
@@ -115,7 +151,9 @@ export class NetworkLog {
 
   private finish(entry: Entry, time: number) {
     entry.finished = true;
-    entry.durationMs = Math.max(0, Math.round(time - entry.started));
+    if (Number.isFinite(time) && Number.isFinite(entry.started)) {
+      entry.durationMs = Math.max(0, Math.round(time - entry.started));
+    }
   }
 
   mocked(networkId: unknown, session?: string) {
@@ -132,21 +170,28 @@ export class NetworkLog {
         (!filter.url || urlMatches(filter.url, entry.url)) &&
         (!filter.type || entry.type === filter.type.toLowerCase()),
     );
+    const limit =
+      filter.limit === undefined ||
+      typeof filter.limit !== "number" ||
+      !Number.isFinite(filter.limit)
+        ? 50
+        : Math.trunc(filter.limit);
+    const slice = limit <= 0 ? [] : found.slice(-limit);
     return {
       total: found.length,
-      requests: found
-        .slice(-(filter.limit ?? 50))
-        .map(({ id, method, url, type, status, error, mocked, durationMs, bytes }) => ({
+      requests: slice.map(
+        ({ id, method, url, type, status, error, mocked, durationMs, bytes }) => ({
           id,
           method,
-          url: url.length > 500 ? `${url.slice(0, 500)}…` : url,
+          url: url.length > 500 ? `${sliceUtf16Safe(url, 500)}…` : url,
           type,
           ...(status === undefined ? {} : { status }),
           ...(error ? { error } : {}),
           ...(mocked ? { mocked } : {}),
           ...(durationMs === undefined ? {} : { durationMs }),
           ...(bytes === undefined ? {} : { bytes }),
-        })),
+        }),
+      ),
     };
   }
 

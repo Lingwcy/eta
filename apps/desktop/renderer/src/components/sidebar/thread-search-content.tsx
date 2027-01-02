@@ -3,19 +3,7 @@ import { useTranslation } from "react-i18next";
 import { t } from "@/i18n";
 import { ThreadContextMenu } from "../threads/thread-actions";
 import { useMemo, useState } from "react";
-import {
-  Clock,
-  Copy,
-  Download,
-  FolderClosed,
-  MessageSquare,
-  Pin,
-  PinOff,
-  Search,
-  SquarePen,
-  BookOpen,
-  SquareTerminal,
-} from "lucide-react";
+import { Check, MessageSquare } from "lucide-react";
 import { sortThreadsWithPins } from "@/agent/thread-pins";
 import { DialogContent, DialogTitle } from "@/components/ui/dialog";
 import {
@@ -29,8 +17,19 @@ import {
 import { Kbd } from "@/components/ui/kbd";
 import { ThreadItemStatus } from "./thread-item-status";
 import { searchThreads } from "./search-threads";
+import { buildCommandPaletteGroups, type PaletteActionItem } from "./command-palette-actions";
 
 import type { SearchDialogProps } from "./search-dialog-props";
+
+interface ChatPaletteItem {
+  readonly id: string;
+  readonly label: string;
+  readonly project: string;
+  readonly kind: "chat";
+  readonly worktree: boolean;
+}
+
+type PaletteItem = ChatPaletteItem | PaletteActionItem;
 
 export function ThreadSearchContent(props: SearchDialogProps & { onClose: () => void }) {
   useTranslation();
@@ -49,131 +48,24 @@ export function ThreadSearchContent(props: SearchDialogProps & { onClose: () => 
     rawMatches.map((entry) => ({ ...entry, id: entry.thread.id })),
     props.pinnedThreadOrder,
   );
-  const chats = (query.trim() ? matches : matches.slice(0, 9)).map(({ thread, project }) => ({
-    id: thread.id,
-    label: threadTitle(thread),
-    project,
-    kind: "chat",
-    worktree: worktrees.has(thread.workspaceId),
-  }));
-  const actionSearch = query.trim().toLocaleLowerCase();
-  const actions = [
-    ...(props.onTogglePinChat
-      ? [
-          {
-            id: "toggle-pin-chat",
-            label: props.activeThreadPinned
-              ? t("navigation:threadSearchContent.unpinChat")
-              : t("navigation:threadSearchContent.pinChat"),
-            kind: "action",
-            icon: props.activeThreadPinned ? PinOff : Pin,
-            shortcut: "",
-            disabled: false,
-            run: props.onTogglePinChat,
-          },
-        ]
-      : []),
-    ...(props.onFindInChat
-      ? [
-          {
-            id: "find-in-chat",
-            label: t("navigation:threadSearchContent.findInChat"),
-            kind: "action",
-            icon: Search,
-            shortcut: navigator.userAgent.includes("Mac") ? "⌘F" : "Ctrl+F",
-            disabled: false,
-            run: props.onFindInChat,
-          },
-        ]
-      : []),
-    ...(props.onCopyChatMarkdown
-      ? [
-          {
-            id: "copy-chat-markdown",
-            label: t("navigation:threadSearchContent.copyChatAsMarkdown"),
-            kind: "action",
-            icon: Copy,
-            shortcut: "",
-            disabled: props.busy,
-            run: props.onCopyChatMarkdown,
-          },
-        ]
-      : []),
-    ...(props.onSaveChatMarkdown
-      ? [
-          {
-            id: "save-chat-markdown",
-            label: t("navigation:threadSearchContent.saveChatAsMarkdown"),
-            kind: "action",
-            icon: Download,
-            shortcut: "",
-            disabled: props.busy,
-            run: props.onSaveChatMarkdown,
-          },
-        ]
-      : []),
-    ...(props.onToggleTerminal
-      ? [
-          {
-            id: "terminal",
-            label: t("navigation:threadSearchContent.toggleTerminal"),
-            kind: "action",
-            icon: SquareTerminal,
-            shortcut: "⌃`",
-            disabled: false,
-            run: props.onToggleTerminal,
-          },
-        ]
-      : []),
-    ...(props.onSchedules
-      ? [
-          {
-            id: "schedules",
-            label: t("navigation:threadSearchContent.scheduledTasks"),
-            kind: "action",
-            icon: Clock,
-            shortcut: "",
-            disabled: props.busy,
-            run: props.onSchedules,
-          },
-        ]
-      : []),
-    {
-      id: "skills",
-      label: t("navigation:threadSearchContent.skillSettings"),
-      kind: "action",
-      icon: BookOpen,
-      shortcut: "",
-      disabled: props.busy,
-      run: props.onSkills,
-    },
-    {
-      id: "new",
-      label: t("navigation:threadSearchContent.newChat"),
-      kind: "action",
-      icon: SquarePen,
-      shortcut: "⌘N",
-      disabled: !props.canCreate,
-      run: props.onNew,
-    },
-    {
-      id: "choose",
-      label: t("navigation:threadSearchContent.openFolder"),
-      kind: "action",
-      icon: FolderClosed,
-      shortcut: "⌘O",
-      disabled: props.busy,
-      run: props.onChoose,
-    },
-  ].filter((action) => !actionSearch || action.label.toLocaleLowerCase().includes(actionSearch));
-  const groups = [
-    {
-      label: props.archived
-        ? t("navigation:threadSearchContent.archivedChats")
-        : t("navigation:threadSearchContent.chat"),
-      items: chats,
-    },
-    { label: t("navigation:threadSearchContent.quickActions"), items: actions },
+  const chats: ChatPaletteItem[] = (query.trim() ? matches : matches.slice(0, 9)).map(
+    ({ thread, project }) => ({
+      id: thread.id,
+      label: threadTitle(thread),
+      project,
+      kind: "chat",
+      worktree: worktrees.has(thread.workspaceId),
+    }),
+  );
+  const mac = navigator.userAgent.includes("Mac");
+  const actionGroups = buildCommandPaletteGroups(props, query, mac);
+  const showChatsGroup = !query.trim() || chats.length > 0 || actionGroups.length === 0;
+  const chatGroupLabel = props.archived
+    ? t("navigation:threadSearchContent.archivedChats")
+    : t("navigation:threadSearchContent.chat");
+  const groups: { label: string; items: readonly PaletteItem[] }[] = [
+    ...(showChatsGroup ? [{ label: chatGroupLabel, items: chats }] : []),
+    ...actionGroups.map((group) => ({ label: group.label, items: group.items })),
   ];
   const choose = (action: () => void) => {
     props.onClose();
@@ -193,11 +85,15 @@ export function ThreadSearchContent(props: SearchDialogProps & { onClose: () => 
         }
         if (event.metaKey || event.ctrlKey) {
           const key = event.key.toLowerCase();
-          if (key === "n" || key === "o") {
+          if (key === "n" || key === "o" || (key === "," && props.onOpenSettings)) {
             event.preventDefault();
             event.stopPropagation();
             if (key === "n" && props.canCreate) choose(props.onNew);
             if (key === "o" && !props.busy) choose(props.onChoose);
+            if (key === "," && !props.busy && props.onOpenSettings) {
+              const openSettings = props.onOpenSettings;
+              choose(() => openSettings());
+            }
           }
         }
       }}
@@ -218,51 +114,49 @@ export function ThreadSearchContent(props: SearchDialogProps & { onClose: () => 
         <CommandInput
           variant="search"
           aria-label={t("navigation:threadSearchContent.searchChats")}
-          placeholder={t("navigation:threadSearchContent.searchChats")}
+          placeholder={t("navigation:threadSearchContent.searchPlaceholder")}
         />
         <CommandList>
-          <CommandGroup>
-            <CommandGroupLabel>
-              {props.archived
-                ? t("navigation:threadSearchContent.archivedChats")
-                : t("navigation:threadSearchContent.chat")}
-            </CommandGroupLabel>
-            {chats.map((chat, index) => (
-              <ThreadContextMenu key={chat.id} id={chat.id} onScheduleOpen={props.onClose}>
-                <CommandItem
-                  variant="row"
-                  value={chat}
-                  onClick={() => choose(() => props.onSelect(chat.id))}
-                >
-                  <MessageSquare size={14} className="shrink-0 text-muted" aria-hidden="true" />
-                  <span className="min-w-0 flex-1 truncate">{chat.label}</span>
-                  <ThreadItemStatus
-                    running={props.runningThreadIds.has(chat.id)}
-                    activity={props.threadActivities?.get(chat.id)}
-                    scheduled={props.scheduledThreadIds?.has(chat.id) ?? false}
-                    worktree={chat.worktree}
-                    pinned={props.pinnedThreadIds?.has(chat.id) ?? false}
-                    unread={props.unreadThreads?.get(chat.id)}
-                  />
-                  <span className="max-w-28 truncate text-[11px] text-subtle">{chat.project}</span>
-                  {index < 9 && <Kbd variant="badge">⌃{index + 1}</Kbd>}
-                </CommandItem>
-              </ThreadContextMenu>
-            ))}
-            {!chats.length && (
-              <p className="px-4 py-3 text-[13px] text-subtle">
-                {query.trim()
-                  ? t("navigation:threadSearchContent.noMatchingChatsFound")
-                  : t("navigation:threadSearchContent.noChatHistory")}
-              </p>
-            )}
-          </CommandGroup>
-          {actions.length > 0 && (
+          {showChatsGroup && (
             <CommandGroup>
-              <CommandGroupLabel>
-                {t("navigation:threadSearchContent.quickActions")}
-              </CommandGroupLabel>
-              {actions.map((action) => (
+              <CommandGroupLabel>{chatGroupLabel}</CommandGroupLabel>
+              {chats.map((chat, index) => (
+                <ThreadContextMenu key={chat.id} id={chat.id} onScheduleOpen={props.onClose}>
+                  <CommandItem
+                    variant="row"
+                    value={chat}
+                    onClick={() => choose(() => props.onSelect(chat.id))}
+                  >
+                    <MessageSquare size={14} className="shrink-0 text-muted" aria-hidden="true" />
+                    <span className="min-w-0 flex-1 truncate">{chat.label}</span>
+                    <ThreadItemStatus
+                      running={props.runningThreadIds.has(chat.id)}
+                      activity={props.threadActivities?.get(chat.id)}
+                      scheduled={props.scheduledThreadIds?.has(chat.id) ?? false}
+                      worktree={chat.worktree}
+                      pinned={props.pinnedThreadIds?.has(chat.id) ?? false}
+                      unread={props.unreadThreads?.get(chat.id)}
+                    />
+                    <span className="max-w-28 truncate text-[11px] text-subtle">
+                      {chat.project}
+                    </span>
+                    {index < 9 && <Kbd variant="badge">⌃{index + 1}</Kbd>}
+                  </CommandItem>
+                </ThreadContextMenu>
+              ))}
+              {!chats.length && (
+                <p className="px-3 py-3 text-xs text-subtle">
+                  {query.trim()
+                    ? t("navigation:threadSearchContent.noMatchingChatsFound")
+                    : t("navigation:threadSearchContent.noChatHistory")}
+                </p>
+              )}
+            </CommandGroup>
+          )}
+          {actionGroups.map((group) => (
+            <CommandGroup key={group.id}>
+              <CommandGroupLabel>{group.label}</CommandGroupLabel>
+              {group.items.map((action) => (
                 <CommandItem
                   key={action.id}
                   variant="row"
@@ -270,13 +164,24 @@ export function ThreadSearchContent(props: SearchDialogProps & { onClose: () => 
                   disabled={action.disabled}
                   onClick={() => choose(action.run)}
                 >
-                  <action.icon aria-hidden="true" />
-                  <span className="flex-1">{action.label}</span>
+                  <action.icon className="shrink-0 text-muted" aria-hidden="true" />
+                  <span className="min-w-0 flex-1 truncate">{action.label}</span>
+                  {action.current && (
+                    <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-contrast/[0.065] px-1.5 py-px text-[10.5px]/3.5 font-medium text-strong">
+                      <Check size={10} strokeWidth={2.4} aria-hidden="true" />
+                      {t("navigation:tabListMenu.current")}
+                    </span>
+                  )}
+                  {action.detail && (
+                    <span className="max-w-28 shrink-0 truncate text-[11px] text-subtle">
+                      {action.detail}
+                    </span>
+                  )}
                   {action.shortcut && <Kbd variant="badge">{action.shortcut}</Kbd>}
                 </CommandItem>
               ))}
             </CommandGroup>
-          )}
+          ))}
         </CommandList>
       </Command>
     </DialogContent>

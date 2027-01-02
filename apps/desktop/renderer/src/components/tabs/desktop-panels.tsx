@@ -171,9 +171,12 @@ function ConversationWorkspace({ shell }: { shell: DesktopShell }) {
             onChoose={shell.chooseProject}
             onCompute={() => tabs.openCompute()}
             onPlugins={() => tabs.openPlugins()}
-            onSettings={() => tabs.openSettings()}
+            onSettings={(category) => tabs.openSettings(category)}
             onSkills={() => tabs.openSettings("skills")}
+            onToggleSidebar={shell.toggleSidebar}
             onToggleTerminal={shell.toggleTerminal}
+            onOpenDiff={shell.diff.available ? shell.diff.showWorkspace : undefined}
+            onThemeChange={(theme) => void desktop.updateSettings({ theme }).catch(() => {})}
             onFindInChat={conversation ? shell.openFindInChat : undefined}
             onCopyChatMarkdown={
               conversation?.threadId

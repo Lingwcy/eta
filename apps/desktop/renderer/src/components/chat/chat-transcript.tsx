@@ -37,6 +37,7 @@ import {
   viewportDistanceFromEnd,
 } from "./chat-scroll-bottom";
 import { ChatScrollBottomButton } from "./chat-scroll-bottom-button";
+import { ChatSelectionToolbar } from "./chat-selection-toolbar";
 import {
   ScrollAreaRoot,
   ScrollAreaViewport,
@@ -51,6 +52,7 @@ export function ChatTranscript({
   running,
   origins,
   fork,
+  onQuote,
   active = true,
   findRequestId = 0,
   children,
@@ -60,6 +62,8 @@ export function ChatTranscript({
   running: boolean;
   origins?: ReadonlyMap<string, string>;
   fork?: MessageForkAction;
+  /** Inserts selected assistant text as a quote into the active composer. */
+  onQuote?: (text: string) => void;
   active?: boolean;
   /** Bumped by external triggers (e.g. command palette) to open or focus Find. */
   findRequestId?: number;
@@ -546,6 +550,7 @@ export function ChatTranscript({
         onScrollToBottom={scrollToBottom}
         onReturnFocus={focusViewport}
       />
+      <ChatSelectionToolbar viewportRef={viewport} active={active} onQuote={onQuote} />
       <ChatFindBar
         open={findOpen}
         query={findQuery}
