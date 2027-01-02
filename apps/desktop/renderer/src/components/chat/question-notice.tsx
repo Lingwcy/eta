@@ -6,6 +6,7 @@ import type { QuestionRequest, UserAnswer, UserQuestion } from "@eta/core/shared
 import { t } from "@/i18n";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Spinner } from "@/components/ui/spinner";
 import { cn } from "@/lib/utils";
 
 const emptyAnswer = (question: UserQuestion): UserAnswer => ({
@@ -244,6 +245,7 @@ function QuestionCard({
           disabled={busy || (last ? !canSubmit : !accepted)}
           onClick={advance}
         >
+          {busy && <Spinner size="xs" />}
           {t(last ? "chat:questionNotice.submit" : "chat:questionNotice.next")}
         </Button>
       </div>

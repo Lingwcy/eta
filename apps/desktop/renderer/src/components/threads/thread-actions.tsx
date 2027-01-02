@@ -52,6 +52,7 @@ import { Dialog, DialogContent, DialogFooter, DialogHeader } from "@/components/
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Alert } from "@/components/ui/alert";
+import { Spinner } from "@/components/ui/spinner";
 
 type Edit = { kind: "rename" | "delete"; thread: ThreadMetadata };
 const Actions = createContext<{
@@ -489,7 +490,7 @@ function ThreadEditForm({
             disabled={busy}
           />
         )}
-        {error && <Alert>{renderMessage(error)}</Alert>}
+        {error && <Alert size="compact">{renderMessage(error)}</Alert>}
         <DialogFooter>
           <Button variant="ghost-muted" size="compact" disabled={busy} onClick={onClose}>
             {t("chat:threadActions.cancel")}
@@ -500,6 +501,7 @@ function ThreadEditForm({
             type="submit"
             disabled={busy || (!deleting && !title.trim())}
           >
+            {busy && <Spinner size="xs" />}
             {busy
               ? t("chat:threadActions.processing")
               : deleting

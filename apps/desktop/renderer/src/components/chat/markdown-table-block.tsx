@@ -1,4 +1,13 @@
-import { AlertCircle, Check, Code2, Copy, FileSpreadsheet, FileText, Table2 } from "lucide-react";
+import {
+  AlertCircle,
+  Check,
+  ChevronDown,
+  Code2,
+  Copy,
+  FileSpreadsheet,
+  FileText,
+  Table2,
+} from "lucide-react";
 import { useEffect, useRef, useState, type ComponentPropsWithoutRef } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
@@ -117,12 +126,12 @@ export function MarkdownTableBlock({
         tabIndex={0}
         role="region"
         aria-label={t("chat:markdownTable.regionLabel")}
-        className="max-w-full overflow-x-auto rounded-md outline-none focus-visible:ring-2 focus-visible:ring-focus-ring-400 focus-visible:ring-offset-2 focus-visible:ring-offset-surface"
+        className="max-w-full overflow-x-auto rounded-xl bg-contrast/[0.025] outline-none focus-visible:ring-2 focus-visible:ring-focus-ring-400 focus-visible:ring-offset-2 focus-visible:ring-offset-surface"
       >
         <table
           ref={tableRef}
           {...props}
-          className="w-full border-collapse text-left text-[13px]/5 tabular-nums"
+          className="w-full border-collapse text-left text-[13px]/5 tabular-nums [&_tbody_tr]:transition-colors [&_tbody_tr]:duration-(--eta-duration-fast) [&_tbody_tr:hover]:bg-contrast/[0.025] [&_thead_tr]:bg-contrast/[0.03]"
         />
       </div>
       <div
@@ -132,22 +141,30 @@ export function MarkdownTableBlock({
           "mt-1 flex select-none items-center justify-end transition-opacity duration-(--eta-duration-fast) motion-reduce:transition-none",
           menuOpen || copyState !== "idle"
             ? "opacity-100"
-            : "opacity-70 group-hover/table:opacity-100 group-focus-within/table:opacity-100 [@media(hover:none)]:opacity-100",
+            : "opacity-65 group-hover/table:opacity-100 group-focus-within/table:opacity-100 [@media(hover:none)]:opacity-100",
         )}
       >
         <Menu open={menuOpen} onOpenChange={setMenuOpen}>
           <Tooltip content={triggerLabel}>
             <MenuTrigger
               aria-label={triggerLabel}
-              render={<Button variant="ghost-muted" size="icon-xs" selected={menuOpen} />}
+              render={<Button variant="ghost-muted" size="toolbar" selected={menuOpen} />}
             >
               {copyState === "copied" ? (
-                <Check size={14} className="text-success-text-600" aria-hidden="true" />
+                <Check size={13} className="text-success-text-600" aria-hidden="true" />
               ) : copyState === "failed" ? (
-                <AlertCircle size={14} className="text-danger-text-600" aria-hidden="true" />
+                <AlertCircle size={13} className="text-danger-text-600" aria-hidden="true" />
               ) : (
-                <Copy size={14} aria-hidden="true" />
+                <Copy size={13} aria-hidden="true" />
               )}
+              <ChevronDown
+                size={11}
+                aria-hidden="true"
+                className={cn(
+                  "opacity-60 transition-transform duration-(--eta-duration-fast) motion-reduce:transition-none",
+                  menuOpen && "rotate-180",
+                )}
+              />
             </MenuTrigger>
           </Tooltip>
           <MenuContent align="end" size="auto">

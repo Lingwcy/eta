@@ -90,11 +90,11 @@ function createMarkdownComponents(preview: boolean): Components {
     th: ({ node: _node, ...props }) => (
       <th
         {...props}
-        className="min-w-24 border-b border-contrast/[0.12] py-2 pr-4 align-bottom text-[11px] font-medium text-subtle"
+        className="min-w-24 px-3 py-2 align-bottom text-[11px] font-medium text-muted"
       />
     ),
     td: ({ node: _node, ...props }) => (
-      <td {...props} className="border-b border-contrast/[0.06] py-2 pr-4 align-top" />
+      <td {...props} className="border-t border-contrast/[0.05] px-3 py-2 align-top" />
     ),
     a: ({ node: _node, href, children }) => {
       const target = classifyMarkdownLink(href);
