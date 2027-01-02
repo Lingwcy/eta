@@ -6,9 +6,9 @@ export function SearchInput(props: Omit<ComponentProps<typeof Input>, "variant" 
   return (
     <div className="relative">
       <Search
-        size={16}
+        size={13.5}
         aria-hidden="true"
-        className="pointer-events-none absolute top-1/2 left-3 z-10 -translate-y-1/2 text-muted"
+        className="pointer-events-none absolute top-1/2 left-2.5 z-10 -translate-y-1/2 text-muted"
       />
       <Input variant="search" {...props} />
     </div>

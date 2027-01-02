@@ -254,7 +254,7 @@ export function ComposerAttachments({
                   "inline-flex h-7 max-w-52 items-center gap-1 rounded-lg px-2 text-xs transition-colors duration-(--eta-duration-fast) motion-reduce:transition-none",
                   item.status === "error"
                     ? "bg-danger-tint-50 text-danger-text-600"
-                    : "bg-surface-subtle text-heading hover:bg-surface-hover/80",
+                    : "bg-contrast/[0.045] text-heading hover:bg-contrast/[0.08]",
                 )}
               >
                 {openable ? (
@@ -269,7 +269,7 @@ export function ComposerAttachments({
                       })
                     }
                     aria-label={t("chat:composerAttachments.openFile", { name: item.label })}
-                    className="flex min-w-0 flex-1 cursor-pointer items-center gap-1.5 text-left outline-none disabled:cursor-not-allowed"
+                    className="flex min-w-0 flex-1 cursor-pointer items-center gap-1.5 rounded-sm text-left outline-none focus-visible:ring-2 focus-visible:ring-focus-ring-400/70 disabled:cursor-not-allowed"
                   >
                     {content}
                   </button>
@@ -290,7 +290,7 @@ export function ComposerAttachments({
                   disabled={disabled}
                   onClick={() => onRemove(item.id)}
                   aria-label={t("chat:imageAttachments.remove", { name: item.label })}
-                  className="ml-0.5 inline-flex size-4 shrink-0 cursor-pointer items-center justify-center rounded text-subtle transition-colors hover:bg-contrast/10 hover:text-heading disabled:cursor-not-allowed disabled:opacity-40 motion-reduce:transition-none"
+                  className="ml-0.5 inline-flex size-4 shrink-0 cursor-pointer items-center justify-center rounded text-subtle outline-none transition-colors hover:bg-contrast/10 hover:text-heading focus-visible:ring-2 focus-visible:ring-focus-ring-400/70 disabled:cursor-not-allowed disabled:opacity-40 motion-reduce:transition-none"
                 >
                   <X size={12} aria-hidden="true" />
                 </button>

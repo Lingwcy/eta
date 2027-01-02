@@ -42,18 +42,18 @@ export function DiffCommentComposer({
       data-diff-comment-composer
       contentEditable={false}
       onPointerDown={(event) => event.stopPropagation()}
-      className="my-1.5 mr-3 ml-2 rounded-lg border border-border bg-raised px-3 py-2 font-sans text-foreground shadow-sm caret-foreground selection:bg-info-tint-200 selection:text-heading"
+      className="my-2 mr-3 ml-2 rounded-xl bg-raised/96 p-2.5 font-sans text-foreground shadow-popup ring-1 ring-contrast/[0.08] backdrop-blur-md caret-brand selection:bg-info-tint-200 selection:text-heading"
     >
-      <div className="mb-1.5 flex items-center justify-between gap-2">
+      <div className="mb-2 flex items-center justify-between gap-2">
         <div className="flex min-w-0 items-center gap-1.5">
           <span
             title={rangeLabel}
-            className="min-w-0 truncate font-mono text-[11px] font-medium text-heading"
+            className="inline-flex min-w-0 items-center truncate rounded-md bg-contrast/[0.045] px-1.5 py-0.5 font-mono text-[11px] font-medium tabular-nums text-heading"
           >
             {rangeLabel}
           </span>
           {selection.side === "deletions" && (
-            <span className="shrink-0 rounded bg-danger-tint-50 px-1 py-px text-[10px] font-medium text-danger-text-600">
+            <span className="shrink-0 rounded-full bg-danger-tint-50 px-1.5 py-px text-[10px] font-medium text-danger-text-600">
               {t("diff:comment.removed")}
             </span>
           )}
@@ -106,7 +106,7 @@ export function DiffCommentComposer({
               if (canSubmit) formRef.current?.requestSubmit();
             }
           }}
-          className="h-auto min-h-[2.5lh] max-h-[8lh] w-full resize-none rounded-md border border-border-soft bg-surface px-2.5 py-1.5 text-xs/5 text-heading outline-none [field-sizing:content] placeholder:text-muted focus-visible:border-border-strong focus-visible:ring-2 focus-visible:ring-focus-ring-400"
+          className="h-auto min-h-[2.5lh] max-h-[8lh] w-full resize-none rounded-lg bg-contrast/[0.045] px-2.5 py-2 text-xs/5 text-heading outline-none transition-[background-color,box-shadow] duration-(--eta-duration-fast) [field-sizing:content] placeholder:text-muted hover:bg-contrast/[0.065] focus:bg-surface focus:ring-2 focus:ring-focus-ring-400/50"
         />
         <div className="mt-2 flex items-center justify-between gap-2">
           <Button
@@ -120,10 +120,16 @@ export function DiffCommentComposer({
             {t("diff:comment.quoteLines")}
           </Button>
           <div className="flex items-center gap-1.5">
-            <Button variant="ghost" size="compact" type="button" onClick={onCancel}>
+            <Button variant="ghost-muted" size="compact" type="button" onClick={onCancel}>
               {t("diff:comment.cancel")}
             </Button>
-            <Button variant="default" size="compact" type="submit" disabled={!canSubmit}>
+            <Button
+              variant="default"
+              size="compact"
+              type="submit"
+              title="↵ / ⌘↵"
+              disabled={!canSubmit}
+            >
               {t("diff:comment.addToChat")}
             </Button>
           </div>

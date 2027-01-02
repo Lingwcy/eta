@@ -135,7 +135,7 @@ export function ModelPicker({
         }
         title={model ? `${model.provider}/${model.id}` : placeholder}
         className={cn(
-          "inline-flex h-8 min-w-0 cursor-pointer items-center justify-center rounded-full border border-transparent bg-transparent text-[13px] font-normal text-strong outline-none transition-colors hover:bg-surface-subtle focus-visible:ring-2 focus-visible:ring-focus-ring-400 focus-visible:ring-offset-2 disabled:cursor-default [&_svg]:shrink-0",
+          "inline-flex h-8 min-w-0 cursor-pointer items-center justify-center rounded-full border border-transparent bg-transparent text-[13px] font-normal text-strong outline-none transition-colors hover:bg-contrast/[0.06] focus-visible:ring-2 focus-visible:ring-focus-ring-400 focus-visible:ring-offset-2 disabled:cursor-default [&_svg]:shrink-0",
           responsive
             ? "w-8 gap-0 px-0 @min-[520px]/composer:w-auto @min-[520px]/composer:gap-1.5 @min-[520px]/composer:px-2.5"
             : "gap-1.5 px-2.5",
@@ -237,7 +237,7 @@ export function ModelPicker({
               />
             ) : (
               <div className="flex min-w-0 flex-1 flex-col pl-1.5">
-                <div className="mr-2 mb-1 flex h-7 shrink-0 items-center gap-1.5 rounded-[8px] bg-contrast/[0.045] px-2 transition-colors focus-within:bg-contrast/[0.07]">
+                <div className="mr-1 mb-1 flex h-7 shrink-0 items-center gap-1.5 rounded-[8px] bg-contrast/[0.045] px-2 transition-colors focus-within:bg-contrast/[0.07]">
                   <Search size={13} aria-hidden="true" className="shrink-0 text-muted" />
                   <input
                     ref={searchInput}
@@ -409,10 +409,10 @@ export function ModelPicker({
                   </div>
                 )}
                 {!models.length && (
-                  <div className="p-2">
+                  <div className="flex justify-center p-2">
                     <Button
                       variant="secondary"
-                      size="sm"
+                      size="compact"
                       disabled={!onSettings}
                       onClick={() => {
                         setOpen(false);

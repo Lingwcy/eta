@@ -128,21 +128,23 @@ export function ScheduleSidebar({
     >
       <div className="px-2 py-1">
         <Button variant="ghost" size="row-sm" disabled={!library} onClick={() => setCreating(true)}>
-          <Plus size={16} />
+          <Plus size={14.5} />
           {t("schedules:scheduleSidebar.newTask")}
         </Button>
       </div>
-      <div className="flex items-center justify-between px-3 py-2">
-        <span className="text-xs text-subtle">{t("schedules:scheduleSidebar.upcoming")}</span>
+      <div className="flex items-center justify-between px-3 pt-2 pb-1">
+        <span className="text-[11px] font-medium text-muted">
+          {t("schedules:scheduleSidebar.upcoming")}
+        </span>
         <Menu>
           <MenuTrigger
             render={
               <Button
-                variant="ghost"
+                variant="ghost-muted"
                 size="icon-xs"
                 aria-label={t("schedules:scheduleSidebar.filterTaskStatus")}
               >
-                <ListFilter size={15} />
+                <ListFilter size={14} />
               </Button>
             }
           />
@@ -226,7 +228,7 @@ export function ScheduleSidebar({
                             className="shrink-0 text-muted"
                           />
                         )}
-                        <span className="min-w-0 truncate">{group.title}</span>
+                        <span className="min-w-0 truncate font-medium">{group.title}</span>
                         {group.status && (
                           <span
                             role="status"
@@ -245,7 +247,7 @@ export function ScheduleSidebar({
                         )}
                       </span>
                       <span
-                        className="truncate text-[11px]/4 text-subtle"
+                        className="truncate text-[11px]/4 tabular-nums text-muted"
                         title={group.status?.detail}
                       >
                         {group.next

@@ -474,7 +474,6 @@ export function ToolSettings({
                             />
                           </div>
                           <Button
-                            variant="secondary"
                             size="compact"
                             disabled={
                               busy ||
@@ -526,7 +525,7 @@ export function ToolSettings({
                             </Button>
                           )}
                           <Button
-                            variant="ghost"
+                            variant="ghost-muted"
                             size="compact"
                             disabled={busy || isTesting || !provider.available}
                             onClick={() => void handleTest(provider.id)}
@@ -576,7 +575,6 @@ export function ToolSettings({
                             />
                           </div>
                           <Button
-                            variant="secondary"
                             size="compact"
                             disabled={savingKey || !draftKey}
                             onClick={() => void handleSaveKey(keyedId)}
@@ -621,7 +619,7 @@ export function ToolSettings({
                             </Button>
                           )}
                           <Button
-                            variant="ghost"
+                            variant="ghost-muted"
                             size="compact"
                             disabled={busy || isTesting || !provider.available}
                             onClick={() => void handleTest(provider.id)}

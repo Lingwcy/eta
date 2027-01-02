@@ -1,7 +1,7 @@
 import { renderMessage } from "@/i18n/messages";
 import { useTranslation } from "react-i18next";
 import { t } from "@/i18n";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Check, Copy, ExternalLink, LoaderCircle, KeyRound } from "lucide-react";
 import type { LoginPrompt } from "../../../../../src/authentication.ts";
 import type { useAuthentication } from "@/agent/use-authentication";
@@ -84,6 +84,26 @@ export function LoginDialog({
   useTranslation();
   const login = auth.login;
   const [copied, setCopied] = useState<string | null>(null);
+  const copyTimer = useRef<number | undefined>(undefined);
+  useEffect(
+    () => () => {
+      if (copyTimer.current !== undefined) window.clearTimeout(copyTimer.current);
+    },
+    [],
+  );
+  const copyText = (key: string, value: string) => {
+    void navigator.clipboard
+      .writeText(value)
+      .then(() => {
+        if (copyTimer.current !== undefined) window.clearTimeout(copyTimer.current);
+        setCopied(key);
+        copyTimer.current = window.setTimeout(() => {
+          copyTimer.current = undefined;
+          setCopied((current) => (current === key ? null : current));
+        }, 1500);
+      })
+      .catch(() => {});
+  };
   return (
     <Dialog
       open={!!login}
@@ -169,14 +189,13 @@ export function LoginDialog({
                     variant="ghost-muted"
                     size="icon-xs"
                     aria-label={t("settings:loginDialog.copyDeviceCode")}
-                    onClick={() =>
-                      void navigator.clipboard
-                        .writeText(login.deviceCode ?? "")
-                        .then(() => setCopied(login.id))
-                        .catch(() => {})
-                    }
+                    onClick={() => copyText(login.id, login.deviceCode ?? "")}
                   >
-                    {copied === login.id ? <Check size={14} /> : <Copy size={14} />}
+                    {copied === login.id ? (
+                      <Check size={14} className="text-success-text-600" />
+                    ) : (
+                      <Copy size={14} />
+                    )}
                   </Button>
                 </div>
               )}
@@ -196,14 +215,13 @@ export function LoginDialog({
                     variant="ghost-muted"
                     size="icon-xs"
                     aria-label={t("settings:loginDialog.copyAuthorizationLink")}
-                    onClick={() =>
-                      void navigator.clipboard
-                        .writeText(link.url)
-                        .then(() => setCopied(link.url))
-                        .catch(() => {})
-                    }
+                    onClick={() => copyText(link.url, link.url)}
                   >
-                    {copied === link.url ? <Check size={14} /> : <Copy size={14} />}
+                    {copied === link.url ? (
+                      <Check size={14} className="text-success-text-600" />
+                    ) : (
+                      <Copy size={14} />
+                    )}
                   </Button>
                 </div>
               ))}

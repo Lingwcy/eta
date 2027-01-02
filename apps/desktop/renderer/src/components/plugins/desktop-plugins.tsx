@@ -32,7 +32,7 @@ import { DesktopLayout } from "@/components/desktop-layout";
 import { MessageMarkdown } from "@/components/chat/message-markdown";
 import { NavigationRail } from "@/components/sidebar/navigation-rail";
 import { Button } from "@/components/ui/button";
-import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
+import { Dialog, DialogContent, DialogFooter, DialogHeader } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Spinner } from "@/components/ui/spinner";
@@ -1183,9 +1183,11 @@ export function DesktopPlugins({
                 <Spinner />
               </div>
             ) : (
-              <div className="flex flex-col items-center justify-center gap-2 py-20 text-center">
-                <Blocks size={28} className="text-subtle" aria-hidden="true" />
-                <h2 className="text-base font-medium text-heading">{t("plugins:empty.title")}</h2>
+              <div className="flex flex-col items-center justify-center gap-2.5 py-20 text-center">
+                <div className="flex size-10 items-center justify-center rounded-xl bg-contrast/[0.04] text-subtle">
+                  <Blocks size={19} strokeWidth={1.6} aria-hidden="true" />
+                </div>
+                <h2 className="text-sm font-medium text-heading">{t("plugins:empty.title")}</h2>
                 <p className="max-w-md text-xs text-subtle">{t("plugins:empty.description")}</p>
               </div>
             )}
@@ -1202,19 +1204,20 @@ export function DesktopPlugins({
         {confirmUninstall && (
           <DialogContent variant="compact-form">
             <div className="flex flex-col gap-3">
-              <DialogTitle className="text-sm font-medium text-foreground">
-                {t("plugins:detail.uninstallConfirmTitle", {
+              <DialogHeader
+                title={t("plugins:detail.uninstallConfirmTitle", {
                   name: localizedPluginText(locale, confirmUninstall.name, confirmUninstall.nameZh),
                 })}
-              </DialogTitle>
-              <p className="text-xs leading-relaxed text-subtle">
+                closeLabel={t("plugins:detail.cancel")}
+              />
+              <p className="text-xs/5 text-subtle">
                 {confirmUninstall.removablePackage
                   ? t("plugins:detail.uninstallConfirmBodyPackage")
                   : t("plugins:detail.uninstallConfirmBodyRuntime", {
                       size: confirmUninstall.runtime?.estimatedSize ?? "",
                     })}
               </p>
-              <div className="mt-1 flex justify-end gap-2">
+              <DialogFooter>
                 <Button
                   variant="ghost-muted"
                   size="compact"
@@ -1233,7 +1236,7 @@ export function DesktopPlugins({
                 >
                   {t("plugins:detail.uninstallConfirmAction")}
                 </Button>
-              </div>
+              </DialogFooter>
             </div>
           </DialogContent>
         )}

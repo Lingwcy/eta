@@ -124,10 +124,10 @@ export function ScheduleToolNotice({ result }: { result: ScheduleToolResult }) {
     delete: t("schedules:scheduleToolNotice.scheduledTaskCancelled"),
   };
   return (
-    <div className="flex flex-col gap-1 py-1 text-xs text-subtle">
+    <div className="my-1 flex flex-col gap-1 rounded-xl bg-contrast/[0.03] px-3 py-2 text-xs text-subtle">
       <div className="flex items-center gap-2">
-        <Clock3 size={14} aria-hidden="true" />
-        <span className="min-w-0 flex-1 truncate">
+        <Clock3 size={13.5} className="shrink-0 text-muted" aria-hidden="true" />
+        <span className="min-w-0 flex-1 truncate font-medium text-heading">
           {deleted
             ? t("schedules:scheduleToolNotice.scheduleCancelled")
             : receiptState === "rejected"
@@ -151,7 +151,7 @@ export function ScheduleToolNotice({ result }: { result: ScheduleToolResult }) {
         )}
       </div>
       {!deleted && shownRule && (
-        <p className="pl-6">
+        <p className="pl-[21px] text-[11px]/4 tabular-nums text-subtle">
           {scheduleRuleText(shownRule)}
           {plan?.nextRunAt
             ? t("schedules:scheduleToolNotice.next", { value1: scheduleTime(plan.nextRunAt) })

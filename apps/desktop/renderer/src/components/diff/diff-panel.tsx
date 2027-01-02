@@ -119,8 +119,8 @@ export function DiffPanel({
   const location = source === "history" ? historyKey : JSON.stringify([workspaceKey, file?.path]);
   const retry = (
     <Button
-      variant="ghost"
-      size="toolbar"
+      variant="secondary"
+      size="compact"
       onClick={() =>
         source === "history" ? setHistoryRefresh((value) => value + 1) : list.refresh()
       }
@@ -167,7 +167,7 @@ export function DiffPanel({
     fileTree = (
       <Notice>
         {t("diff:error")}{" "}
-        <Button variant="ghost" size="toolbar" onClick={list.refresh}>
+        <Button variant="secondary" size="compact" onClick={list.refresh}>
           {t("diff:retry")}
         </Button>
       </Notice>
@@ -203,10 +203,10 @@ export function DiffPanel({
       <DiffFilePane>
         {source === "history" && history && (
           <div
-            className="flex items-center gap-2 px-2 py-1 text-[11px] text-subtle dark:text-muted"
+            className="mb-1 flex items-center gap-1.5 rounded-md bg-contrast/[0.04] px-2 py-1 text-[11px] text-subtle dark:text-muted"
             title={history.path}
           >
-            <span className="shrink-0">{t("diff:history")}</span>
+            <span className="shrink-0 font-medium">{t("diff:history")}</span>
             <span className="min-w-0 truncate">
               {history.path.split("/").at(-1) || history.path}
             </span>
