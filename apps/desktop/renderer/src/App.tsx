@@ -99,6 +99,7 @@ export function App() {
                       onOpenDiff={shell.diff.openWorkspaceFile}
                       editors={shell.editors}
                       cloud={isCloudId(shell.contextWorkspace?.id ?? conversation?.threadId)}
+                      visible={shell.inspectorOpen && shell.inspectorContent === "files"}
                     />
                   ) : undefined
                 }
