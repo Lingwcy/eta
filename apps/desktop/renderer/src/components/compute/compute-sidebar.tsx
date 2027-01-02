@@ -32,7 +32,7 @@ export function ComputeSidebar({
           {t("compute:sidebar.addAccount")}
         </Button>
       </div>
-      <div className="px-3 pt-2 pb-1 text-[11px] font-medium text-muted">
+      <div className="px-4 pt-2 pb-1 text-[11px] font-medium text-muted">
         {t("compute:sidebar.accounts")}
       </div>
       <ScrollArea className="flex-1" gutter="overlay">

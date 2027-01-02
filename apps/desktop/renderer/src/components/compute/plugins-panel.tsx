@@ -48,24 +48,24 @@ export function PluginsPanel({
   const runs = pluginRuns.filter((run) => run.accountId === accountId).slice(0, 6);
 
   return (
-    <div className="flex flex-col gap-6">
+    <div className="flex flex-col gap-5">
       <Card>
         {plugins.map((plugin) => {
           const selected = plugin.id === selectedId;
           return (
             <div key={plugin.id} className="py-1.5">
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-1.5">
                 <button
                   type="button"
                   aria-expanded={selected}
                   onClick={() => setSelectedId(selected ? null : plugin.id)}
-                  className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-md py-1 text-left outline-none focus-visible:ring-2 focus-visible:ring-focus-ring-400"
+                  className="-mx-2 flex min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-lg px-2 py-1 text-left outline-none transition-colors duration-(--eta-duration-fast) hover:bg-contrast/[0.04] focus-visible:ring-2 focus-visible:ring-focus-ring-400"
                 >
                   <ChevronRight
                     size={13}
                     aria-hidden="true"
                     className={cn(
-                      "shrink-0 text-subtle transition-transform motion-reduce:transition-none",
+                      "shrink-0 text-subtle transition-transform duration-(--eta-duration-fast) motion-reduce:transition-none",
                       selected && "rotate-90",
                     )}
                   />
@@ -105,16 +105,18 @@ export function PluginsPanel({
           );
         })}
         <div className="py-1.5">
-          <Button variant="ghost-muted" size="row-sm" onClick={() => setCreating(true)}>
-            <Plus size={14} />
-            {t("compute:plugins.new")}
-          </Button>
+          <div className="-mx-2">
+            <Button variant="ghost-muted" size="row-sm" onClick={() => setCreating(true)}>
+              <Plus size={14} />
+              {t("compute:plugins.new")}
+            </Button>
+          </div>
         </div>
       </Card>
 
       {runs.length > 0 && (
         <section>
-          <h3 className="mb-2 px-1 text-xs font-medium text-subtle">
+          <h3 className="mb-1.5 px-1 text-[11px] font-medium text-muted">
             {t("compute:plugins.recentRuns")}
           </h3>
           <Card>

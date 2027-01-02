@@ -138,7 +138,7 @@ export function RuntimesPanel({
                     {details.length > 0 && ` — ${details.join(" · ")}`}
                   </p>
                 </div>
-                {rowBusy && <Spinner size="sm" />}
+                {rowBusy && <Spinner size="xs" />}
                 {stopped && capabilities.supportsStart ? (
                   <Button
                     variant="ghost-muted"
@@ -302,7 +302,7 @@ function LaunchBar({
 
   return (
     <form
-      className="flex items-center gap-1.5 rounded-xl bg-contrast/[0.035] p-1.5 pl-3 transition-[background-color,box-shadow] duration-(--eta-duration-fast) focus-within:bg-surface focus-within:ring-2 focus-within:ring-focus-ring-400/50"
+      className="flex items-center gap-1.5 rounded-xl bg-contrast/[0.035] p-1.5 transition-[background-color,box-shadow] duration-(--eta-duration-fast) focus-within:bg-surface focus-within:ring-2 focus-within:ring-focus-ring-400/50"
       onSubmit={(event) => {
         event.preventDefault();
         void launch();
@@ -310,7 +310,7 @@ function LaunchBar({
     >
       <div className="min-w-0 flex-1">
         <Input
-          variant="embedded-compact"
+          variant="menu"
           aria-label={t("compute:launch.name")}
           placeholder={t("compute:launch.name")}
           value={name}

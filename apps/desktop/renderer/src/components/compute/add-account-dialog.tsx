@@ -190,19 +190,25 @@ function ColabFields({
           onValueChange={(authStrategy) => onChange({ ...value, authStrategy })}
         />
       </div>
-      <Button
-        variant="ghost-muted"
-        size="toolbar"
-        aria-expanded={advanced}
-        className="self-start"
-        onClick={() => setAdvanced((open) => !open)}
-      >
-        <ChevronRight
-          size={13}
-          className={advanced ? "rotate-90 transition-transform" : "transition-transform"}
-        />
-        {t("compute:add.advanced")}
-      </Button>
+      <div className="flex">
+        <Button
+          variant="ghost-muted"
+          size="toolbar"
+          aria-expanded={advanced}
+          onClick={() => setAdvanced((open) => !open)}
+        >
+          <ChevronRight
+            size={13}
+            aria-hidden="true"
+            className={
+              advanced
+                ? "rotate-90 transition-transform duration-(--eta-duration-fast) motion-reduce:transition-none"
+                : "transition-transform duration-(--eta-duration-fast) motion-reduce:transition-none"
+            }
+          />
+          {t("compute:add.advanced")}
+        </Button>
+      </div>
       {advanced && (
         <div className="flex flex-col gap-2">
           <Input
@@ -256,19 +262,25 @@ function ApiTokenFields({
         disabled={busy}
         required
       />
-      <Button
-        variant="ghost-muted"
-        size="toolbar"
-        aria-expanded={advanced}
-        className="self-start"
-        onClick={() => setAdvanced((open) => !open)}
-      >
-        <ChevronRight
-          size={13}
-          className={advanced ? "rotate-90 transition-transform" : "transition-transform"}
-        />
-        {t("compute:add.advanced")}
-      </Button>
+      <div className="flex">
+        <Button
+          variant="ghost-muted"
+          size="toolbar"
+          aria-expanded={advanced}
+          onClick={() => setAdvanced((open) => !open)}
+        >
+          <ChevronRight
+            size={13}
+            aria-hidden="true"
+            className={
+              advanced
+                ? "rotate-90 transition-transform duration-(--eta-duration-fast) motion-reduce:transition-none"
+                : "transition-transform duration-(--eta-duration-fast) motion-reduce:transition-none"
+            }
+          />
+          {t("compute:add.advanced")}
+        </Button>
+      </div>
       {advanced && (
         <div className="flex flex-col gap-2">
           <Input
