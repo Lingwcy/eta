@@ -14,7 +14,9 @@ export function ThreadLoading({ loading, onRetry }: { loading: boolean; onRetry:
           : "flex flex-1 flex-col items-center justify-center gap-2.5 py-12 text-muted transition-opacity duration-(--eta-duration-panel) starting:opacity-0 motion-reduce:duration-(--eta-duration-fast)"
       }
     >
-      <MessageSquare size={22} strokeWidth={1.4} aria-hidden="true" />
+      <div className="flex size-10 items-center justify-center rounded-xl bg-contrast/[0.04] text-subtle">
+        <MessageSquare size={18} strokeWidth={1.6} aria-hidden="true" />
+      </div>
       <p role="status" className="text-xs text-subtle">
         {loading
           ? t("chat:threadLoading.loadingChatHistory")
@@ -27,7 +29,7 @@ export function ThreadLoading({ loading, onRetry }: { loading: boolean; onRetry:
           <Skeleton size="xs" className="w-2/3" />
         </div>
       ) : (
-        <Button variant="secondary" size="sm" onClick={onRetry}>
+        <Button variant="secondary" size="compact" onClick={onRetry}>
           {t("chat:threadLoading.reload")}
         </Button>
       )}

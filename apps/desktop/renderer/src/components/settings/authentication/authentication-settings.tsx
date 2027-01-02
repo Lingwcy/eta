@@ -160,14 +160,14 @@ export function AuthenticationSettings(props: AuthenticationSettingsProps) {
           </div>
           <Button
             variant="secondary"
-            size="sm"
+            size="compact"
             disabled={controlsBusy}
             onClick={() => {
               setCustomError(null);
               setCustomDialog({ mode: "create" });
             }}
           >
-            <Plus size={14} aria-hidden="true" />
+            <Plus size={13.5} aria-hidden="true" />
             {t("settings:customProvider.addButton")}
           </Button>
         </div>
@@ -206,7 +206,7 @@ export function AuthenticationSettings(props: AuthenticationSettingsProps) {
       )}
 
       {isApiKey && customProviders.length > 0 && visible.length > 0 && (
-        <h3 className="mb-2.5 text-sm font-medium text-heading">
+        <h3 className="mb-2 px-1 text-xs font-medium text-subtle">
           {t("settings:customProvider.builtinSectionTitle")}
         </h3>
       )}

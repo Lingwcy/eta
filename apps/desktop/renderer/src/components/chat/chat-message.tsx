@@ -218,7 +218,7 @@ export function ChatMessage({
                           ...parseLineMeta(context.meta),
                         })
                       }
-                      className="inline-flex h-7 max-w-52 cursor-pointer items-center gap-1.5 rounded-lg bg-surface-subtle px-2 text-xs text-heading transition-colors duration-(--eta-duration-fast) hover:bg-surface-hover/80 motion-reduce:transition-none"
+                      className="inline-flex h-7 max-w-52 cursor-pointer items-center gap-1.5 rounded-lg bg-contrast/[0.045] px-2 text-xs text-heading outline-none transition-colors duration-(--eta-duration-fast) hover:bg-contrast/[0.08] focus-visible:ring-2 focus-visible:ring-focus-ring-400/70 motion-reduce:transition-none"
                     >
                       {chipContent}
                     </button>
@@ -228,7 +228,7 @@ export function ChatMessage({
                   <span
                     key={`${context.kind}:${context.path ?? context.label}:${index}`}
                     title={tooltip}
-                    className="inline-flex h-7 max-w-52 items-center gap-1.5 rounded-lg bg-surface-subtle px-2 text-xs text-heading"
+                    className="inline-flex h-7 max-w-52 items-center gap-1.5 rounded-lg bg-contrast/[0.045] px-2 text-xs text-heading"
                   >
                     {chipContent}
                   </span>
