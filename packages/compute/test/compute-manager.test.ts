@@ -340,4 +340,104 @@ describe("ComputeManager", () => {
     await pending2;
     expect(listenerCalls).toBe(0);
   });
+
+  it("isolates throwing subscribers and skips auto-forwarded tunnels after dispose", async () => {
+    const execGate = Promise.withResolvers<void>();
+    let spawnedTunnels = 0;
+    const manager = new ComputeManager({
+      dataRoot,
+      defaultConfigPath: join(dataRoot, "absent.json"),
+      disableGuardTimer: true,
+      tunnelSpawner: () => {
+        spawnedTunnels += 1;
+        return {
+          onStdout: () => {},
+          onStderr: () => {},
+          onError: () => {},
+          onExit: () => {},
+          kill: () => {},
+        };
+      },
+      adapters: [
+        {
+          provider: "runpod",
+          capabilities: COMPUTE_PROVIDER_CAPABILITIES.runpod,
+          binaryPath: "",
+          probe: async () => ({ available: true, version: "test" }),
+          getUsage: async () => ({
+            balance: 10,
+            burnRatePerHour: null,
+            estimatedHoursRemaining: null,
+            baselineBalance: 10,
+            spentSinceBaseline: null,
+            currencyLabel: "USD",
+            checkedAt: Date.now(),
+          }),
+          listSessions: async () => [
+            {
+              id: "acc:s1",
+              accountId: "acc",
+              provider: "runpod",
+              name: "s1",
+              status: "running",
+              accelerator: { kind: "gpu", label: "A100", highMem: false },
+            },
+          ],
+          createSession: async () => {
+            throw new Error("unused");
+          },
+          stopSession: async () => {},
+          restartKernel: async () => {},
+          getSessionUrl: async () => "",
+          execCode: async () => {
+            await execGate.promise;
+            return { exitCode: 0, stdout: "ok", stderr: "", durationMs: 5 };
+          },
+          uploadFile: async () => {},
+          downloadFile: async () => {},
+          inspectHardware: async () => ({ inspectedAt: Date.now() }),
+          buildSshTunnelArgs: () => ["-N"],
+        },
+      ],
+    });
+
+    let healthyCalls = 0;
+    manager.subscribe(() => {
+      throw new Error("subscriber boom");
+    });
+    manager.subscribe(() => {
+      healthyCalls += 1;
+    });
+
+    const added = await manager.addAccount({
+      provider: "runpod",
+      label: "RunPod Test",
+      apiKey: "test-key",
+    });
+    expect(healthyCalls).toBeGreaterThan(0);
+
+    const accountId = added.activeAccountId!;
+    const pluginRun = manager.runPlugin({
+      accountId,
+      sessionName: "s1",
+      pluginId: "jupyter-lab",
+      params: { port: 8888 },
+      autoForwardPort: true,
+    });
+    await new Promise((resolve) => setTimeout(resolve, 25));
+
+    // Dispose while plugin execution is in flight; auto-forward must NOT spawn an orphaned tunnel.
+    manager.dispose();
+    execGate.resolve();
+    const runResult = await pluginRun;
+    expect(runResult.status).toBe("succeeded");
+    expect(runResult.tunnelId).toBeUndefined();
+    expect(spawnedTunnels).toBe(0);
+
+    // Direct startTunnel after dispose also fails without spawning.
+    await expect(
+      manager.startTunnel({ accountId, sessionName: "s1", localPort: 8888, remotePort: 8888 }),
+    ).rejects.toMatchObject({ code: "TunnelFailed" });
+    expect(spawnedTunnels).toBe(0);
+  });
 });
