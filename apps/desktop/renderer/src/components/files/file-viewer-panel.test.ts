@@ -334,3 +334,163 @@ test("FileViewerPanel falls back to the first detected external editor when VS C
     mode: { kind: "editor", editorId: "cursor" },
   });
 });
+
+test("FileViewerPanel supports in-file find via toolbar button and keyboard shortcuts with case toggle and highlights", async () => {
+  const scrollIntoView = vi.fn();
+  Element.prototype.scrollIntoView = scrollIntoView;
+
+  const registry = new Map<string, { priority: number; ranges: Range[] }>();
+  class FakeHighlight {
+    priority = 0;
+    readonly ranges: Range[];
+    constructor(...ranges: Range[]) {
+      this.ranges = ranges;
+    }
+  }
+  vi.stubGlobal("Highlight", FakeHighlight);
+  vi.stubGlobal("CSS", { highlights: registry });
+
+  const readWorkspaceFile = vi.fn().mockResolvedValue({
+    status: "ready",
+    absolutePath: "/repo/src/find.ts",
+    displayPath: "src/find.ts",
+    rootName: "eta",
+    name: "find.ts",
+    language: "typescript",
+    content: "const Alpha = 1;\nconst alpha = Alpha + 2;\nexport const beta = alpha;",
+    truncated: false,
+    totalLines: 3,
+    size: 68,
+  } satisfies WorkspaceFilePreviewResult);
+  vi.stubGlobal("eta", { readWorkspaceFile, openFileTarget: vi.fn() });
+
+  const container = document.createElement("div");
+  document.body.append(container);
+  root = createRoot(container);
+
+  function Harness({ visible = true }: { visible?: boolean }) {
+    const viewer = useFileViewer({
+      workspaceId: "ws-1",
+      connectionKey: "local:tab1",
+      onOpen: () => {},
+    });
+    return createElement(
+      ToastProvider,
+      null,
+      createElement(
+        "button",
+        {
+          type: "button",
+          "data-open": "find",
+          onClick: () => viewer.open({ path: "src/find.ts" }),
+        },
+        "Open",
+      ),
+      viewer.active &&
+        createElement(InspectorTabs, {
+          value: "files",
+          onChange: () => {},
+          files: createElement(FileViewerPanel, {
+            tabs: viewer.tabs,
+            active: viewer.active,
+            refreshRevision: viewer.refreshRevision,
+            onSelect: viewer.select,
+            onClose: viewer.close,
+            onRefresh: viewer.refresh,
+            editors: [],
+            cloud: false,
+            visible,
+          }),
+        }),
+    );
+  }
+
+  await act(async () => root!.render(createElement(Harness, { visible: true })));
+  await act(async () => {
+    container.querySelector<HTMLButtonElement>('[data-open="find"]')?.click();
+  });
+
+  // Open via toolbar Search button.
+  const findButton = container.querySelector<HTMLButtonElement>(
+    'button[aria-label="Find in file"]',
+  )!;
+  expect(findButton.disabled).toBe(false);
+  await act(async () => findButton.click());
+
+  const input = container.querySelector<HTMLInputElement>(
+    '[data-file-find-bar] input[aria-label="Find in file"]',
+  )!;
+  expect(input).not.toBeNull();
+
+  // Type query using React-compatible input setter.
+  const setInputValue = (value: string) => {
+    Reflect.set(HTMLInputElement.prototype, "value", value, input);
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  };
+
+  await act(async () => setInputValue("alpha"));
+  expect(container.querySelector('[data-file-find-bar] [aria-live="polite"]')?.textContent).toBe(
+    "1 / 4",
+  );
+  expect(registry.get("eta-file-find")?.ranges).toHaveLength(4);
+  expect(registry.get("eta-file-find-active")?.ranges[0]?.toString()).toBe("Alpha");
+  expect(container.querySelector('[data-line="1"]')?.getAttribute("data-find-active-line")).toBe(
+    "true",
+  );
+
+  // Step forward with Next button to match 2 on line 2.
+  const nextButton = container.querySelector<HTMLButtonElement>(
+    '[data-file-find-bar] button[aria-label="Next match"]',
+  )!;
+  await act(async () => nextButton.click());
+  expect(container.querySelector('[data-file-find-bar] [aria-live="polite"]')?.textContent).toBe(
+    "2 / 4",
+  );
+  expect(container.querySelector('[data-line="2"]')?.getAttribute("data-find-active-line")).toBe(
+    "true",
+  );
+
+  // Toggle Match case -> only lowercase "alpha" (2 matches).
+  const matchCaseButton = container.querySelector<HTMLButtonElement>(
+    '[data-file-find-bar] button[aria-label="Match case"]',
+  )!;
+  await act(async () => matchCaseButton.click());
+  expect(matchCaseButton.getAttribute("aria-pressed")).toBe("true");
+  expect(container.querySelector('[data-file-find-bar] [aria-live="polite"]')?.textContent).toBe(
+    "1 / 2",
+  );
+  expect(registry.get("eta-file-find")?.ranges).toHaveLength(2);
+
+  // Hiding the inspector panel clears file highlights without losing the query.
+  await act(async () => root!.render(createElement(Harness, { visible: false })));
+  expect(registry.size).toBe(0);
+
+  // Becoming visible again restores highlights.
+  await act(async () => root!.render(createElement(Harness, { visible: true })));
+  expect(registry.get("eta-file-find")?.ranges).toHaveLength(2);
+
+  // Escape closes the find bar and clears highlights.
+  const activeInput = container.querySelector<HTMLInputElement>(
+    '[data-file-find-bar] input[aria-label="Find in file"]',
+  )!;
+  await act(async () => {
+    activeInput.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+  });
+  expect(container.querySelector("[data-file-find-bar]")).toBeNull();
+  expect(registry.size).toBe(0);
+
+  // Ctrl+F / Cmd+F while focused inside the file viewport reopens Find.
+  const isMac = /Mac|iPhone|iPad|iPod/i.test(navigator.userAgent);
+  const viewport = container.querySelector<HTMLElement>('[data-file-viewer-panel] [tabindex="0"]')!;
+  await act(async () => {
+    viewport.dispatchEvent(
+      new KeyboardEvent("keydown", {
+        key: "f",
+        metaKey: isMac,
+        ctrlKey: !isMac,
+        bubbles: true,
+      }),
+    );
+  });
+  expect(container.querySelector("[data-file-find-bar]")).not.toBeNull();
+});
