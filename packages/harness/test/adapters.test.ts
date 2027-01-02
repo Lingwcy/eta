@@ -747,6 +747,37 @@ for (const e of events) process.stdout.write(JSON.stringify(e) + "\\n");
       ),
     ).toBe("gpt-5.4");
   });
+
+  it("sanitizes negative/array Codex turn usage and rejects non-object auth.json payloads", async () => {
+    const dir = await makeTempDir();
+    await writeFile(join(dir, "auth.json"), JSON.stringify({ tokens: ["invalid"] }), "utf8");
+    const adapter = createCodexAdapter({
+      codexHome: dir,
+      spawnStream: async (_bin, _args, opts) => {
+        opts.onLine(
+          JSON.stringify({
+            type: "item.completed",
+            item: { id: "m1", type: "agent_message", text: "ok" },
+          }),
+        );
+        opts.onLine(
+          JSON.stringify({
+            type: "turn.completed",
+            usage: { input_tokens: -10, output_tokens: 7, cached_input_tokens: -2 },
+          }),
+        );
+        return { exitCode: 0, stderr: "" };
+      },
+    });
+
+    expect(await adapter.supportsQuota?.("codex")).toBe(false);
+    const result = await adapter.runTurn(
+      "codex",
+      { modelId: "gpt-5.4", prompt: "hi", cwd: dir, sandboxMode: "read-only" },
+      () => {},
+    );
+    expect(result.usage).toEqual({ input: 0, output: 7, cacheRead: 0, cacheWrite: 0 });
+  });
 });
 
 describe("Pi adapter", () => {
@@ -966,5 +997,44 @@ for (const e of events) process.stdout.write(JSON.stringify(e) + "\\n");
         output: "# Hello",
       },
     ]);
+  });
+
+  it("skips table separator rows in parsePiModelsList and sanitizes negative/array Pi usage", async () => {
+    const models = parsePiModelsList(
+      [
+        "provider  model  context  max-out  thinking  images",
+        "--------  -----  -------  -------  --------  ------",
+        "anthropic claude-sonnet-4-5 200K 64K yes yes",
+      ].join("\n"),
+    );
+    expect(models.map((m) => m.id)).toEqual(["anthropic/claude-sonnet-4-5"]);
+
+    const dir = await makeTempDir();
+    const adapter = createPiAdapter({
+      spawnStream: async (_bin, _args, opts) => {
+        opts.onLine(
+          JSON.stringify({
+            type: "turn_end",
+            message: {
+              role: "assistant",
+              usage: { input: -5, output: 9, cacheRead: -1, cacheWrite: 0 },
+              content: [{ type: "text", text: "hi" }],
+            },
+          }),
+        );
+        return { exitCode: 0, stderr: "" };
+      },
+    });
+    const result = await adapter.runTurn(
+      "pi",
+      {
+        modelId: "anthropic/claude-sonnet-4-5",
+        prompt: "hi",
+        cwd: dir,
+        sandboxMode: "danger-full-access",
+      },
+      () => {},
+    );
+    expect(result.usage).toEqual({ input: 0, output: 9, cacheRead: 0, cacheWrite: 0 });
   });
 });

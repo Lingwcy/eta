@@ -284,11 +284,13 @@ async function readCodexOAuthCredentials(
 ): Promise<{ accessToken: string; accountId: string } | undefined> {
   try {
     const raw = await readFile(join(codexHome, "auth.json"), "utf8");
-    const parsed = JSON.parse(raw) as Record<string, unknown>;
+    const parsed = JSON.parse(raw) as unknown;
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return undefined;
+    const root = parsed as Record<string, unknown>;
     const tokens =
-      parsed.tokens && typeof parsed.tokens === "object"
-        ? (parsed.tokens as Record<string, unknown>)
-        : parsed;
+      root.tokens && typeof root.tokens === "object" && !Array.isArray(root.tokens)
+        ? (root.tokens as Record<string, unknown>)
+        : root;
     const accessToken =
       typeof tokens.access_token === "string" && tokens.access_token.trim()
         ? tokens.access_token.trim()
@@ -419,14 +421,19 @@ export function createCodexAdapter(options: CodexAdapterOptions = {}): HarnessAd
         emit({ type: kind, delta });
       };
 
+      const safeTokenCount = (value: unknown): number =>
+        typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : 0;
+
       const handleEvent = (line: string) => {
         if (!line.startsWith("{")) return;
-        let record: Record<string, unknown>;
+        let parsed: unknown;
         try {
-          record = JSON.parse(line) as Record<string, unknown>;
+          parsed = JSON.parse(line);
         } catch {
           return;
         }
+        if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return;
+        const record = parsed as Record<string, unknown>;
         const type = typeof record.type === "string" ? record.type : "";
         if (type === "thread.started" && typeof record.thread_id === "string") {
           nativeSessionId = record.thread_id;
@@ -436,7 +443,8 @@ export function createCodexAdapter(options: CodexAdapterOptions = {}): HarnessAd
         if (
           (type === "item.started" || type === "item.updated" || type === "item.completed") &&
           record.item &&
-          typeof record.item === "object"
+          typeof record.item === "object" &&
+          !Array.isArray(record.item)
         ) {
           const item = record.item as Record<string, unknown>;
           const itemId = typeof item.id === "string" && item.id ? item.id : `item:${++toolSeq}`;
@@ -543,12 +551,17 @@ export function createCodexAdapter(options: CodexAdapterOptions = {}): HarnessAd
           }
           return;
         }
-        if (type === "turn.completed" && record.usage && typeof record.usage === "object") {
+        if (
+          type === "turn.completed" &&
+          record.usage &&
+          typeof record.usage === "object" &&
+          !Array.isArray(record.usage)
+        ) {
           const u = record.usage as Record<string, unknown>;
           usage = {
-            input: typeof u.input_tokens === "number" ? u.input_tokens : 0,
-            output: typeof u.output_tokens === "number" ? u.output_tokens : 0,
-            cacheRead: typeof u.cached_input_tokens === "number" ? u.cached_input_tokens : 0,
+            input: safeTokenCount(u.input_tokens),
+            output: safeTokenCount(u.output_tokens),
+            cacheRead: safeTokenCount(u.cached_input_tokens),
             cacheWrite: 0,
           };
           emit({ type: "usage", usage });

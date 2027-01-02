@@ -44,6 +44,7 @@ export function parsePiModelsList(stdout: string): HarnessModelSpec[] {
     const provider = cols[0]!;
     const model = cols[1]!;
     if (provider.toLowerCase() === "provider" && model.toLowerCase() === "model") continue;
+    if (/^[-\u2500=]+$/u.test(provider) || /^[-\u2500=]+$/u.test(model)) continue;
     const id = `${provider}/${model}`;
     if (seen.has(id)) continue;
     seen.add(id);
@@ -110,13 +111,17 @@ export function buildPiArgs(
   return args;
 }
 
+function safePiTokenCount(value: unknown): number {
+  return typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : 0;
+}
+
 function parsePiUsage(raw: unknown): HarnessUsage | undefined {
-  if (!raw || typeof raw !== "object") return undefined;
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return undefined;
   const u = raw as Record<string, unknown>;
-  const input = typeof u.input === "number" ? u.input : 0;
-  const output = typeof u.output === "number" ? u.output : 0;
-  const cacheRead = typeof u.cacheRead === "number" ? u.cacheRead : 0;
-  const cacheWrite = typeof u.cacheWrite === "number" ? u.cacheWrite : 0;
+  const input = safePiTokenCount(u.input);
+  const output = safePiTokenCount(u.output);
+  const cacheRead = safePiTokenCount(u.cacheRead);
+  const cacheWrite = safePiTokenCount(u.cacheWrite);
   if (input === 0 && output === 0 && cacheRead === 0 && cacheWrite === 0) return undefined;
   return { input, output, cacheRead, cacheWrite };
 }
@@ -190,12 +195,14 @@ export function createPiAdapter(options: PiAdapterOptions = {}): HarnessAdapter 
 
       const handleEvent = (line: string) => {
         if (!line.startsWith("{")) return;
-        let record: Record<string, unknown>;
+        let parsed: unknown;
         try {
-          record = JSON.parse(line) as Record<string, unknown>;
+          parsed = JSON.parse(line);
         } catch {
           return;
         }
+        if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return;
+        const record = parsed as Record<string, unknown>;
         const type = typeof record.type === "string" ? record.type : "";
 
         if (
@@ -271,7 +278,8 @@ export function createPiAdapter(options: PiAdapterOptions = {}): HarnessAdapter 
         if (
           (type === "message_end" || type === "turn_end") &&
           record.message &&
-          typeof record.message === "object"
+          typeof record.message === "object" &&
+          !Array.isArray(record.message)
         ) {
           const msg = record.message as Record<string, unknown>;
           if (msg.role !== "assistant") return;
