@@ -311,37 +311,38 @@ function validateEnabledModelIds(
 export function validatePersistedCustomProvider(
   config: CustomProviderConfig,
   extraReserved?: ReadonlySet<string>,
+  errorCode: CoreError["code"] = "StorageCorrupt",
 ): CustomProviderConfig {
   const name = config.name.trim();
-  if (!name) throw new CoreError({ code: "StorageCorrupt", message: "自定义服务名称为空" });
+  if (!name) throw new CoreError({ code: errorCode, message: "自定义服务名称为空" });
   const reserved = getReservedCustomProviderIds();
   if (
     !isValidCustomProviderId(config.id) ||
     reserved.has(config.id) ||
     Boolean(extraReserved?.has(config.id))
   ) {
-    throw new CoreError({ code: "StorageCorrupt", message: "自定义服务 ID 无效或与内置服务冲突" });
+    throw new CoreError({ code: errorCode, message: "自定义服务 ID 无效或与内置服务冲突" });
   }
   const baseUrl = normalizeCustomProviderBaseUrl(config.baseUrl, config.wireApi);
   if (!baseUrl) {
-    throw new CoreError({ code: "StorageCorrupt", message: "自定义服务地址格式无效" });
+    throw new CoreError({ code: errorCode, message: "自定义服务地址格式无效" });
   }
   let modelCatalogUrl: string | undefined;
   if (config.modelCatalogUrl !== undefined) {
     modelCatalogUrl = normalizeCustomProviderCatalogUrl(config.modelCatalogUrl);
     if (!modelCatalogUrl) {
-      throw new CoreError({ code: "StorageCorrupt", message: "自定义模型目录地址格式无效" });
+      throw new CoreError({ code: errorCode, message: "自定义模型目录地址格式无效" });
     }
   }
   if (config.apiKey !== undefined && !isValidCustomProviderApiKey(config.apiKey)) {
-    throw new CoreError({ code: "StorageCorrupt", message: "自定义服务 API Key 格式无效" });
+    throw new CoreError({ code: errorCode, message: "自定义服务 API Key 格式无效" });
   }
   const headers = validateAndResolveHeaders(config.headers, undefined);
   const manualModels = validateManualModels(config.manualModels);
   const enabledModelIds = validateEnabledModelIds(config.enabledModelIds);
   if (!config.apiKey && !isOwnNetworkUrl(baseUrl) && !hasExplicitAuthHeader(headers)) {
     throw new CoreError({
-      code: "StorageCorrupt",
+      code: errorCode,
       message: "公网自定义服务缺少有效的 API Key 或认证请求头",
     });
   }
@@ -704,7 +705,21 @@ function buildDiscoveryHeaders(config: CustomProviderConfig): Record<string, str
 }
 
 async function readBoundedBytes(response: Response, maxBytes: number): Promise<Uint8Array> {
-  if (!response.body) return new Uint8Array(0);
+  const headerLength = response.headers.get("content-length")?.trim();
+  if (headerLength && /^\d+$/u.test(headerLength)) {
+    const declared = Number(headerLength);
+    if (declared > maxBytes) {
+      void response.body?.cancel().catch(() => {});
+      throw new Error("模型列表响应体积超出限制");
+    }
+  }
+  if (!response.body) {
+    const bytes = new Uint8Array(await response.arrayBuffer());
+    if (bytes.byteLength > maxBytes) {
+      throw new Error("模型列表响应体积超出限制");
+    }
+    return bytes;
+  }
   const reader = response.body.getReader();
   const chunks: Uint8Array[] = [];
   let total = 0;
@@ -714,6 +729,7 @@ async function readBoundedBytes(response: Response, maxBytes: number): Promise<U
       if (done) break;
       total += value.byteLength;
       if (total > maxBytes) {
+        chunks.length = 0;
         throw new Error("模型列表响应体积超出限制");
       }
       chunks.push(value);
@@ -730,6 +746,22 @@ async function readBoundedBytes(response: Response, maxBytes: number): Promise<U
     offset += chunk.byteLength;
   }
   return combined;
+}
+
+function sliceUtf16Safe(value: string, maxUnits: number): string {
+  if (value.length <= maxUnits) return value;
+  let end = maxUnits;
+  if (
+    end > 0 &&
+    end < value.length &&
+    value.charCodeAt(end - 1) >= 0xd800 &&
+    value.charCodeAt(end - 1) <= 0xdbff &&
+    value.charCodeAt(end) >= 0xdc00 &&
+    value.charCodeAt(end) <= 0xdfff
+  ) {
+    end -= 1;
+  }
+  return value.slice(0, end);
 }
 
 export function parseRemoteErrorMessage(
@@ -764,7 +796,7 @@ export function parseRemoteErrorMessage(
     }
   }
   const scrubbed = scrubCustomProviderSecrets(detail, secrets);
-  const clipped = scrubbed.length > 200 ? `${scrubbed.slice(0, 200)}…` : scrubbed;
+  const clipped = scrubbed.length > 200 ? `${sliceUtf16Safe(scrubbed, 200)}…` : scrubbed;
   return clipped ? `HTTP ${status}: ${clipped}` : `HTTP ${status}`;
 }
 
@@ -1344,6 +1376,9 @@ export async function probeCustomProvider(
       )
       .result();
     if (reply.stopReason === "error" || reply.stopReason === "aborted") {
+      if (signal.aborted) {
+        signal.throwIfAborted();
+      }
       const probeError = scrubCustomProviderSecrets(
         reply.errorMessage || "模型连通性测试失败",
         secrets,
@@ -1369,6 +1404,7 @@ export async function probeCustomProvider(
       probeOk: true,
     };
   } catch (error) {
+    if (signal.aborted) throw error;
     const probeError = scrubCustomProviderSecrets(
       error instanceof Error ? error.message : String(error),
       secrets,
