@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, readdir, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createModels, type Context } from "@earendil-works/pi-ai";
@@ -98,6 +98,14 @@ describe("ExternalHarnessSessionStore", () => {
 
     const entries = await readdir(join(dir, "harnesses"));
     expect(entries.filter((name) => name.endsWith(".tmp"))).toEqual([]);
+  });
+
+  it("ignores non-plain array bindings when loading sessions.json", async () => {
+    const dir = await makeTempDir();
+    const store = new ExternalHarnessSessionStore(dir);
+    await mkdir(join(dir, "harnesses"), { recursive: true });
+    await writeFile(store.filePath, JSON.stringify({ version: 1, bindings: ["bogus"] }), "utf8");
+    expect(await store.get("0", "codex")).toBeUndefined();
   });
 });
 
@@ -704,5 +712,118 @@ describe("ExternalHarnessRegistry", () => {
     expect(prompt.isWellFormed()).toBe(true);
     expect(prompt).toContain("...\n" + "b".repeat(11_999));
     expect(prompt).toContain("Continue");
+  });
+
+  it("preserves discovered harnesses on aborted discover, guards invalid timeouts/usage/surrogates, and avoids resurrecting deleted thread sessions", async () => {
+    const dir = await makeTempDir();
+    let releaseTurn!: () => void;
+    const turnGate = new Promise<void>((resolve) => {
+      releaseTurn = resolve;
+    });
+    let turnStarted!: () => void;
+    const startedPromise = new Promise<void>((resolve) => {
+      turnStarted = resolve;
+    });
+
+    const adapter: HarnessAdapter = {
+      id: "codex",
+      name: "Codex",
+      detect: async (signal) => {
+        if (signal?.aborted) throw new Error("aborted");
+        return "/usr/local/bin/codex";
+      },
+      listModels: async () => [
+        {
+          id: "gpt-5-codex",
+          name: "GPT-5 Codex",
+          contextWindow: 200_000,
+          maxTokens: 32_768,
+          input: ["text"],
+          reasoning: false,
+          thinkingLevels: [],
+        },
+      ],
+      runTurn: async (_bin, req, emit) => {
+        if (req.prompt === "in-flight") {
+          turnStarted();
+          await turnGate;
+          emit({ type: "session", sessionId: "zombie-session" });
+          return { finalText: "late", nativeSessionId: "zombie-session" };
+        }
+        // Output with a surrogate pair straddling the 32_768 truncation boundary.
+        const emojiOutput = `${"x".repeat(32_767)}🚀tail`;
+        emit({
+          type: "tool_call",
+          tool: {
+            callId: "t1",
+            rawName: "bash",
+            name: "bash",
+            status: "settled",
+            args: {},
+            output: emojiOutput,
+          },
+        });
+        emit({
+          type: "usage",
+          usage: {
+            input: Number.NaN,
+            output: -5,
+            cacheRead: Number.POSITIVE_INFINITY,
+            cacheWrite: 12,
+          },
+        });
+        return { finalText: "ok" };
+      },
+    };
+
+    const registry = new ExternalHarnessRegistry({
+      dataRoot: dir,
+      adapters: [adapter],
+      discoverTimeoutMs: Number.NaN,
+    });
+    expect((await registry.discover()).map((item) => item.id)).toEqual(["codex"]);
+
+    // An aborted discover must not clear previously discovered harnesses.
+    const aborted = new AbortController();
+    aborted.abort();
+    expect((await registry.discover(aborted.signal)).map((item) => item.id)).toEqual(["codex"]);
+
+    const models = createModels();
+    for (const provider of registry.createProviders()) models.setProvider(provider);
+    const model = (await models.getAvailable("codex"))[0]!;
+
+    const unregister = registry.registerThread("t-sanitize", {
+      cwd: dir,
+      getSandboxMode: async () => "read-only",
+    });
+
+    // Non-finite/negative usage does not poison totalTokens and tool output stays valid UTF-16.
+    const reply = await models.completeSimple(
+      model,
+      { messages: [{ role: "user", content: "check", timestamp: 1 }] },
+      { headers: { "x-opencode-session": "t-sanitize" } },
+    );
+    expect(reply.usage.totalTokens).toBe(12);
+    const toolBlock = reply.content.find((block) => block.type === "toolCall");
+    const meta =
+      toolBlock?.type === "toolCall"
+        ? (toolBlock.arguments[HARNESS_TOOL_META_KEY] as { output?: string })
+        : undefined;
+    expect(meta?.output?.isWellFormed()).toBe(true);
+
+    // Deleting a thread while a turn is in flight must prevent the late turn from resurrecting its binding.
+    const inFlight = models.completeSimple(
+      model,
+      { messages: [{ role: "user", content: "in-flight", timestamp: 2 }] },
+      { headers: { "x-opencode-session": "t-sanitize" } },
+    );
+    await startedPromise;
+    await registry.deleteThread("t-sanitize");
+    releaseTurn();
+    await inFlight;
+
+    const reopenedStore = new ExternalHarnessSessionStore(dir);
+    expect(await reopenedStore.get("t-sanitize", "codex")).toBeUndefined();
+    unregister();
   });
 });

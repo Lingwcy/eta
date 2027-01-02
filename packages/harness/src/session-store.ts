@@ -49,9 +49,11 @@ export class ExternalHarnessSessionStore {
       if (
         parsed &&
         typeof parsed === "object" &&
+        !Array.isArray(parsed) &&
         (parsed as PersistedHarnessSessions).version === 1 &&
         (parsed as PersistedHarnessSessions).bindings &&
-        typeof (parsed as PersistedHarnessSessions).bindings === "object"
+        typeof (parsed as PersistedHarnessSessions).bindings === "object" &&
+        !Array.isArray((parsed as PersistedHarnessSessions).bindings)
       ) {
         const next = emptyDict();
         const entries = (parsed as PersistedHarnessSessions).bindings;
