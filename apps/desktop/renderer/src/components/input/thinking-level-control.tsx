@@ -43,11 +43,14 @@ export function ThinkingLevelControl({
           value1: options[current]?.label,
         })}
         title={t("chat:thinkingLevelControl.adjustThinkingLevel")}
-        className="inline-flex h-6 shrink-0 cursor-pointer items-center gap-0.5 rounded-full bg-contrast/[0.06] px-2 text-[11px] font-medium text-secondary outline-none transition-colors hover:bg-contrast/[0.09] focus-visible:ring-2 focus-visible:ring-focus-ring-400 disabled:cursor-default"
+        className={cn(
+          "inline-flex h-[22px] shrink-0 cursor-pointer items-center gap-0.5 rounded-full bg-contrast/[0.06] px-1.5 text-[11px] font-medium text-secondary outline-none transition-colors duration-(--eta-duration-fast) hover:bg-contrast/[0.1] hover:text-heading focus-visible:ring-2 focus-visible:ring-focus-ring-400 disabled:cursor-default",
+          open && "bg-contrast/[0.11] text-heading",
+        )}
       >
         {options[current]?.label}
         <ChevronRight
-          size={12.5}
+          size={12}
           aria-hidden="true"
           className={cn(
             "transition-transform duration-(--eta-duration-fast) motion-reduce:transition-none",
@@ -64,12 +67,12 @@ export function ThinkingLevelControl({
         aria-label={t("chat:thinkingLevelControl.adjustThinkingLevel")}
         initialFocus={thumb}
       >
-        <div className="w-[228px] p-1">
-          <div className="mb-2 flex items-baseline justify-between gap-2 text-xs">
+        <div className="w-[216px] p-1">
+          <div className="mb-1.5 flex items-baseline justify-between gap-2 text-xs">
             <span className="text-subtle">{t("chat:thinkingLevelControl.thinkingLevel2")}</span>
             <span className="font-medium text-heading">{options[preview]?.label}</span>
           </div>
-          <div className="mb-1.5 flex justify-between text-[11px] text-subtle">
+          <div className="mb-1.5 flex justify-between text-[11px] text-muted">
             <span>{t("chat:thinkingLevelControl.faster")}</span>
             <span>{t("chat:thinkingLevelControl.deeper")}</span>
           </div>
@@ -87,15 +90,15 @@ export function ThinkingLevelControl({
               if (option && option.value !== level) onChange(option.value);
             }}
           >
-            <Slider.Control className="relative flex h-7 w-full touch-none items-center rounded-lg select-none">
-              <Slider.Track className="relative h-full w-full overflow-hidden rounded-lg bg-contrast/[0.06]">
-                <Slider.Indicator className="h-full bg-contrast/[0.12]" />
+            <Slider.Control className="relative flex h-6 w-full touch-none items-center rounded-[7px] select-none">
+              <Slider.Track className="relative h-full w-full overflow-hidden rounded-[7px] bg-contrast/[0.06]">
+                <Slider.Indicator className="h-full bg-contrast/[0.12] transition-[width] duration-(--eta-duration-fast) ease-(--eta-ease-out) motion-reduce:transition-none" />
                 <div
                   aria-hidden="true"
-                  className="pointer-events-none absolute inset-y-0 right-3 left-3 flex items-center justify-between"
+                  className="pointer-events-none absolute inset-y-0 right-2.5 left-2.5 flex items-center justify-between"
                 >
                   {options.map((option) => (
-                    <span key={option.value} className="h-2.5 w-0.5 rounded-full bg-contrast/20" />
+                    <span key={option.value} className="h-2 w-0.5 rounded-full bg-contrast/18" />
                   ))}
                 </div>
               </Slider.Track>
@@ -103,7 +106,7 @@ export function ThinkingLevelControl({
                 inputRef={thumb}
                 getAriaLabel={() => t("chat:thinkingLevelControl.thinkingLevel2")}
                 getAriaValueText={(_formatted, index) => options[index]?.label ?? ""}
-                className="h-6 w-5 cursor-grab rounded-[6px] bg-white shadow-xs ring-1 ring-black/10 outline-none transition-transform active:scale-[0.96] active:cursor-grabbing focus-visible:ring-2 focus-visible:ring-focus-ring-500 motion-reduce:transition-none"
+                className="h-5 w-4 cursor-grab rounded-[5px] bg-surface shadow-xs ring-1 ring-contrast/[0.14] outline-none transition-[transform,background-color] duration-(--eta-duration-fast) active:scale-[0.95] active:cursor-grabbing focus-visible:ring-2 focus-visible:ring-focus-ring-500 dark:bg-contrast/85 dark:ring-white/15 motion-reduce:transition-none"
               />
             </Slider.Control>
           </Slider.Root>

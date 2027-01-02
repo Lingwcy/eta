@@ -163,7 +163,7 @@ export function SubagentConversation({
           "inspector:subagentConversation.theSubagentActionCouldNotBeCompleted",
         )}
       />
-      <div className="flex h-10 shrink-0 items-center justify-between gap-2 border-b border-contrast/[0.06] px-2.5">
+      <div className="flex h-9 shrink-0 items-center justify-between gap-2 px-2.5">
         <Button variant="ghost-muted" size="compact" onClick={onBack}>
           <ArrowLeft size={13.5} aria-hidden="true" />
           {t("inspector:subagentConversation.mainChat")}

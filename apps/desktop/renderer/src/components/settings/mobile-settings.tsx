@@ -28,14 +28,28 @@ function MobilePanel() {
   const [open, setOpen] = useState(false);
   // Retire the ticket immediately, but keep the QR in the layout until the dialog exits.
   const ticket = open ? invitation : undefined;
-  const [busy, setBusy] = useState(false);
+  const [pendingAction, setPendingAction] = useState<
+    | { readonly kind: "pair" }
+    | { readonly kind: "toggle" }
+    | { readonly kind: "revoke"; readonly id: string }
+    | null
+  >(null);
+  const busy = pendingAction !== null;
   const [failed, setFailed] = useState(false);
   const [offline, setOffline] = useState(false);
   const [expired, setExpired] = useState(false);
   const revision = useRef(0);
   const act = async (command: MobileCommand) => {
     const request = ++revision.current;
-    setBusy(true);
+    setPendingAction(
+      command.action === "pair"
+        ? { kind: "pair" }
+        : command.action === "revoke"
+          ? { kind: "revoke", id: command.id }
+          : command.action === "enable" || command.action === "disable"
+            ? { kind: "toggle" }
+            : null,
+    );
     setFailed(false);
     try {
       const next = await window.eta.mobile(command);
@@ -52,7 +66,7 @@ function MobilePanel() {
     } catch {
       if (revision.current === request) setFailed(true);
     } finally {
-      if (revision.current === request) setBusy(false);
+      if (revision.current === request) setPendingAction(null);
     }
   };
   useEffect(
@@ -157,7 +171,11 @@ function MobilePanel() {
             disabled={busy || !status?.listening.length}
             onClick={pair}
           >
-            {busy ? <Spinner size="xs" /> : <QrCode size={13.5} />}
+            {pendingAction?.kind === "pair" ? (
+              <Spinner size="xs" />
+            ) : (
+              <QrCode size={13.5} aria-hidden="true" />
+            )}
             {t("settings:mobile.pair")}
           </Button>
         </div>
@@ -191,6 +209,9 @@ function MobilePanel() {
                 disabled={busy}
                 onClick={() => void act({ action: "revoke", id: device.id })}
               >
+                {pendingAction?.kind === "revoke" && pendingAction.id === device.id && (
+                  <Spinner size="xs" />
+                )}
                 {t("settings:mobile.remove")}
               </Button>
             </div>
@@ -214,25 +235,33 @@ function MobilePanel() {
             disabled={busy}
             onClose={() => setOpen(false)}
           />
-          <div className="flex flex-col items-center gap-4 pt-3 pb-4 text-center">
-            <p className="text-[13px]/5 text-heading">{t("settings:mobile.scan")}</p>
+          <div className="flex flex-col items-center gap-3 pt-2.5 pb-3 text-center">
+            <p className="text-xs/5 text-subtle">{t("settings:mobile.scan")}</p>
             {expired ? (
-              <p role="status" className="text-sm text-subtle">
-                {t("settings:mobile.expired")}
-              </p>
+              <div
+                role="status"
+                className="flex size-[216px] flex-col items-center justify-center gap-2 rounded-2xl bg-contrast/[0.035] px-4 text-xs text-subtle"
+              >
+                <QrCode size={22} className="text-muted" aria-hidden="true" />
+                <span>{t("settings:mobile.expired")}</span>
+              </div>
             ) : (
               invitation && (
-                <div className="rounded-2xl bg-white p-2.5 ring-1 ring-contrast/[0.06]">
-                  <QRCodeSVG value={invitation.code} size={220} marginSize={4} level="M" />
+                <div className="rounded-2xl bg-white p-2.5 shadow-xs dark:shadow-none">
+                  <QRCodeSVG value={invitation.code} size={196} marginSize={3} level="M" />
                 </div>
               )
             )}
-            {!expired && <p className="text-xs/5 text-subtle">{t("settings:mobile.expiry")}</p>}
+            {!expired && <p className="text-[11px]/4 text-muted">{t("settings:mobile.expiry")}</p>}
             {error && <div className="w-full text-left">{error}</div>}
           </div>
-          <div className="flex justify-center border-t border-contrast/[0.06] pt-3">
+          <div className="flex justify-center pt-1">
             <Button variant="ghost-muted" size="compact" disabled={busy} onClick={pair}>
-              <RefreshCw size={13} className={cn(busy && "motion-safe:animate-spin")} />
+              <RefreshCw
+                size={13}
+                aria-hidden="true"
+                className={cn(pendingAction?.kind === "pair" && "motion-safe:animate-spin")}
+              />
               {t("settings:mobile.regenerate")}
             </Button>
           </div>

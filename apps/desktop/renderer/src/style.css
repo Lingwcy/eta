@@ -426,6 +426,49 @@ body {
     border-radius: inherit;
     background: currentColor;
   }
+
+  /* Native <progress> styling with separated vendor pseudo-elements for flat tonal bars. */
+  progress.eta-progress {
+    --progress-bar-radius: 9999px;
+    --progress-bar-track: color-mix(in srgb, var(--color-contrast) 9%, transparent);
+    --progress-bar-fill: var(--color-solid);
+    appearance: none;
+    display: block;
+    inline-size: 100%;
+    border: 0 solid;
+    border-radius: var(--progress-bar-radius);
+    background: var(--progress-bar-track);
+    overflow: clip;
+  }
+  progress.eta-progress::-webkit-progress-bar {
+    background: transparent;
+  }
+  progress.eta-progress::-webkit-progress-value {
+    background: var(--progress-bar-fill);
+    border-radius: var(--progress-bar-radius);
+    transition: inline-size var(--eta-duration-normal) var(--eta-ease-out);
+  }
+  progress.eta-progress::-moz-progress-bar {
+    background: var(--progress-bar-fill);
+    border-radius: var(--progress-bar-radius);
+    transition: inline-size var(--eta-duration-normal) var(--eta-ease-out);
+  }
+  @media (prefers-reduced-motion: reduce) {
+    progress.eta-progress::-webkit-progress-value {
+      transition: none;
+    }
+    progress.eta-progress::-moz-progress-bar {
+      transition: none;
+    }
+  }
+  @media (forced-colors: active) {
+    progress.eta-progress {
+      forced-color-adjust: none;
+      --progress-bar-track: Canvas;
+      --progress-bar-fill: Highlight;
+      border: 1px solid CanvasText;
+    }
+  }
 }
 
 @layer base {

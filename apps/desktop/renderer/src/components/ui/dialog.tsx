@@ -59,11 +59,7 @@ export function DialogHeader({
 }
 
 export function DialogFooter({ children }: { children: ReactNode }) {
-  return (
-    <div className="flex shrink-0 items-center justify-end gap-1.5 border-t border-contrast/[0.06] pt-3">
-      {children}
-    </div>
-  );
+  return <div className="flex shrink-0 items-center justify-end gap-1.5 pt-1">{children}</div>;
 }
 
 export function DialogContent({
