@@ -4,7 +4,7 @@ import { Card } from "@/components/ui/card";
 export function SettingsSection({ title, children }: { title: string; children: ReactNode }) {
   return (
     <section className="mt-6 first:mt-0">
-      <h3 className="mb-1.5 px-1 text-xs font-medium text-subtle">{title}</h3>
+      <h3 className="mb-1.5 px-1 text-[11px] font-medium text-muted">{title}</h3>
       <Card>{children}</Card>
     </section>
   );

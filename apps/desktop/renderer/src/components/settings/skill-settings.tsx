@@ -7,6 +7,7 @@ import type { SkillCatalog } from "@eta/core/skills/types";
 import type { DesktopSettings } from "../../../../src/shared/settings.ts";
 import { Button } from "@/components/ui/button";
 import { Select } from "@/components/ui/select";
+import { Spinner } from "@/components/ui/spinner";
 import { Switch } from "@/components/ui/switch";
 import { ToastNotice } from "@/components/ui/toast";
 import { SettingsRow, SettingsSection } from "./settings-section";
@@ -97,22 +98,23 @@ export function SkillSettings({
           title={t("settings:skillSettings.scope")}
           description={t("settings:skillSettings.userSkillsComeFromAgentsSkillsProject")}
         >
-          <Select
-            className="max-w-64"
-            value={cwd}
-            options={[
-              { value: "", label: t("settings:skillSettings.userAndCustomDirectories") },
-              ...library.workspaces.map((workspace) => ({
-                value: workspace.cwd,
-                label: workspace.cwd,
-              })),
-            ]}
-            label={t("settings:skillSettings.skillProjectScope")}
-            size="compact"
-            variant="menu"
-            popupSizing="content"
-            onValueChange={setCwd}
-          />
+          <div className="max-w-64">
+            <Select
+              value={cwd}
+              options={[
+                { value: "", label: t("settings:skillSettings.userAndCustomDirectories") },
+                ...library.workspaces.map((workspace) => ({
+                  value: workspace.cwd,
+                  label: workspace.cwd,
+                })),
+              ]}
+              label={t("settings:skillSettings.skillProjectScope")}
+              size="compact"
+              variant="menu"
+              popupSizing="content"
+              onValueChange={setCwd}
+            />
+          </div>
         </SettingsRow>
         <SettingsRow
           title={t("settings:skillSettings.refreshSkillDirectories")}
@@ -124,6 +126,7 @@ export function SkillSettings({
             disabled={loading}
             onClick={() => setRevision((value) => value + 1)}
           >
+            {loading && <Spinner size="xs" />}
             {loading ? t("settings:skillSettings.refreshing") : t("settings:skillSettings.refresh")}
           </Button>
         </SettingsRow>
@@ -149,6 +152,7 @@ export function SkillSettings({
                 aria-label={t("settings:skillSettings.openSkillDirectory", { path: path })}
                 onClick={() => void openDirectory(path)}
               >
+                {openingDirectory === path && <Spinner size="xs" />}
                 {openingDirectory === path
                   ? t("settings:skillSettings.opening")
                   : t("settings:skillSettings.openDirectory")}
@@ -231,11 +235,6 @@ export function SkillSettings({
               </div>
             }
           >
-            {skill.shadowedBy && (
-              <span className="rounded-full bg-contrast/[0.06] px-2 py-0.5 text-[11px] font-medium text-subtle">
-                {t("settings:skillSettings.overridden")}
-              </span>
-            )}
             <Switch
               checked={skill.enabled}
               disabled={

@@ -21,6 +21,7 @@ import { describeError, localizedMessage, type Message } from "@/i18n/messages";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
+import { Spinner } from "@/components/ui/spinner";
 import { Switch } from "@/components/ui/switch";
 import { ToastNotice } from "@/components/ui/toast";
 import type { InputModel } from "@/components/input/types";
@@ -114,39 +115,41 @@ function WebSearchProviderRow({
     : undefined;
 
   return (
-    <div className="flex flex-wrap items-center gap-x-4 gap-y-2.5 py-2.5 min-[901px]:flex-nowrap">
-      <div className="grid size-8 shrink-0 place-items-center rounded-lg bg-contrast/[0.045]">
-        <WebSearchProviderIcon provider={provider.id} size={18} />
-      </div>
-      <div className="min-w-0 flex-1">
-        <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-          <h4 className="min-w-0 text-[13px] font-medium break-words text-heading">
-            {provider.name}
-          </h4>
-          {badge && (
-            <span
-              className={
-                badge.tone === "success"
-                  ? "inline-flex items-center gap-1 rounded-full bg-success-tint-50 px-1.5 py-px text-[10px] font-medium text-success-text-700"
-                  : "inline-flex items-center gap-1 rounded-full bg-contrast/[0.06] px-1.5 py-px text-[10px] font-medium text-subtle"
-              }
-            >
-              {badge.tone === "success" && <Check size={10} aria-hidden="true" />}
-              {badge.label}
-            </span>
-          )}
+    <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2.5 py-2.5 min-[901px]:flex-nowrap">
+      <div className="flex min-w-0 flex-1 items-center gap-3">
+        <div className="grid size-8 shrink-0 place-items-center rounded-lg bg-contrast/[0.045]">
+          <WebSearchProviderIcon provider={provider.id} size={18} />
         </div>
-        <p className="mt-0.5 text-xs/4 break-words text-subtle">
-          <span>{description}</span>
-          {testSummary && (
-            <>
-              <span> · </span>
-              <span className={testResult?.ok ? "text-success-text-700" : "text-danger-text-600"}>
-                {testSummary}
+        <div className="min-w-0 flex-1">
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+            <h4 className="min-w-0 text-[13px] font-medium break-words text-heading">
+              {provider.name}
+            </h4>
+            {badge && (
+              <span
+                className={
+                  badge.tone === "success"
+                    ? "inline-flex items-center gap-1 rounded-full bg-success-tint-50 px-1.5 py-px text-[10px] font-medium text-success-text-700"
+                    : "inline-flex items-center gap-1 rounded-full bg-contrast/[0.06] px-1.5 py-px text-[10px] font-medium text-subtle"
+                }
+              >
+                {badge.tone === "success" && <Check size={10} aria-hidden="true" />}
+                {badge.label}
               </span>
-            </>
-          )}
-        </p>
+            )}
+          </div>
+          <p className="mt-0.5 text-xs/4 break-words text-subtle">
+            <span>{description}</span>
+            {testSummary && (
+              <>
+                <span> · </span>
+                <span className={testResult?.ok ? "text-success-text-700" : "text-danger-text-600"}>
+                  {testSummary}
+                </span>
+              </>
+            )}
+          </p>
+        </div>
       </div>
       <div className="flex shrink-0 flex-wrap items-center justify-end gap-1.5">{children}</div>
     </div>
@@ -429,6 +432,7 @@ export function ToolSettings({
                       disabled={busy || isTesting || !provider.available}
                       onClick={() => void handleTest(provider.id)}
                     >
+                      {isTesting && <Spinner size="xs" />}
                       {isTesting
                         ? t("settings:webSearchSettings.testing")
                         : t("settings:webSearchSettings.test")}
@@ -530,6 +534,7 @@ export function ToolSettings({
                             disabled={busy || isTesting || !provider.available}
                             onClick={() => void handleTest(provider.id)}
                           >
+                            {isTesting && <Spinner size="xs" />}
                             {isTesting
                               ? t("settings:webSearchSettings.testing")
                               : t("settings:webSearchSettings.test")}
@@ -579,6 +584,7 @@ export function ToolSettings({
                             disabled={savingKey || !draftKey}
                             onClick={() => void handleSaveKey(keyedId)}
                           >
+                            {savingKey && <Spinner size="xs" />}
                             {t("settings:webSearchSettings.save")}
                           </Button>
                           <Button
@@ -624,6 +630,7 @@ export function ToolSettings({
                             disabled={busy || isTesting || !provider.available}
                             onClick={() => void handleTest(provider.id)}
                           >
+                            {isTesting && <Spinner size="xs" />}
                             {isTesting
                               ? t("settings:webSearchSettings.testing")
                               : t("settings:webSearchSettings.test")}

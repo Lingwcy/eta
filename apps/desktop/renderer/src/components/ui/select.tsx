@@ -56,7 +56,7 @@ export function Select<T extends string>({
           <BaseSelect.Value placeholder={placeholder} className="truncate" />
         </span>
         <BaseSelect.Icon className="shrink-0 text-muted transition-transform duration-(--eta-duration-normal) ease-(--eta-ease-out) group-data-[popup-open]/select:rotate-180 motion-reduce:transition-none">
-          <ChevronDown size={14} />
+          <ChevronDown size={13.5} />
         </BaseSelect.Icon>
       </BaseSelect.Trigger>
       <BaseSelect.Portal>
@@ -69,7 +69,7 @@ export function Select<T extends string>({
         >
           <BaseSelect.Popup
             className={cn(
-              "origin-(--transform-origin) overflow-y-auto rounded-[10px] bg-raised/95 p-1 text-xs font-normal text-heading ring-1 ring-contrast/[0.08] shadow-popup outline-none backdrop-blur-xl select-none transition-[opacity,scale,translate] duration-(--eta-duration-normal) ease-(--eta-ease-out) motion-safe:data-starting-style:translate-y-1 motion-safe:data-starting-style:scale-[0.96] data-starting-style:opacity-0 data-ending-style:duration-(--eta-duration-exit) data-ending-style:ease-(--eta-ease-in) motion-safe:data-ending-style:scale-[0.97] data-ending-style:opacity-0 motion-reduce:duration-(--eta-duration-fast)",
+              "origin-(--transform-origin) overflow-y-auto rounded-[10px] bg-raised/94 p-1 text-xs font-normal text-heading ring-1 ring-contrast/[0.08] shadow-popup outline-none backdrop-blur-xl select-none transition-[opacity,scale,translate] duration-(--eta-duration-normal) ease-(--eta-ease-out) motion-safe:data-starting-style:translate-y-1 motion-safe:data-starting-style:scale-[0.96] data-starting-style:opacity-0 data-ending-style:duration-(--eta-duration-exit) data-ending-style:ease-(--eta-ease-in) motion-safe:data-ending-style:scale-[0.97] data-ending-style:opacity-0 motion-reduce:duration-(--eta-duration-fast)",
               popupSizing === "content"
                 ? "max-h-[min(240px,var(--available-height))] w-max min-w-40 max-w-[calc(100vw-32px)]"
                 : "max-h-[min(360px,var(--available-height))] min-w-(--anchor-width)",
@@ -77,7 +77,7 @@ export function Select<T extends string>({
           >
             <BaseSelect.Group>
               {panelTitle && (
-                <BaseSelect.GroupLabel className="mx-1.5 mb-1 border-b border-contrast/[0.07] px-0.5 py-1 text-[11px] font-medium text-subtle">
+                <BaseSelect.GroupLabel className="px-2 py-1 text-[11px] font-medium text-subtle select-none">
                   {panelTitle}
                 </BaseSelect.GroupLabel>
               )}

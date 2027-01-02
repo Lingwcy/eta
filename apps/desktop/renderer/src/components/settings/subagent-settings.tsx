@@ -46,7 +46,7 @@ function SettingsNumber({
   return (
     <div className="w-20">
       <Input
-        variant="compact"
+        variant="tonal-compact"
         type="number"
         min={minimum}
         max={maximum}
