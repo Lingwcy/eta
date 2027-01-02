@@ -17,7 +17,7 @@ export function macProxyEnvironment(configuration: string): NodeJS.ProcessEnv {
     if (value(kind + "Enable") !== "1") continue;
     const host = value(kind + "Proxy");
     const port = Number(value(kind + "Port"));
-    if (!host || /[/?#@\s]/.test(host) || !Number.isInteger(port) || port < 1 || port > 65535)
+    if (!host || /[/?#@\\\s]/.test(host) || !Number.isInteger(port) || port < 1 || port > 65535)
       continue;
     try {
       const url = new URL(
@@ -43,17 +43,29 @@ export function macProxyEnvironment(configuration: string): NodeJS.ProcessEnv {
   const exceptions = configuration.match(/ExceptionsList\s*:\s*<array>\s*{([^}]*?)}/)?.[1];
   const bypass = exceptions?.split("\n").flatMap((line) => {
     const host = line.match(/^\s*\d+\s*:\s*(\S+)\s*$/)?.[1];
-    return host ? [host.startsWith("*.") ? host.slice(1) : host] : [];
+    if (!host || /[,\p{Cc}]/u.test(host)) return [];
+    const normalized = host.startsWith("*.") ? host.slice(1) : host;
+    return normalized && normalized !== "." ? [normalized] : [];
   });
   if (bypass?.length) result.no_proxy = bypass.join(",");
   return result;
+}
+
+function readProxyEnv(environment: NodeJS.ProcessEnv, key: (typeof proxyKeys)[number]) {
+  if (environment[key] !== undefined) return environment[key];
+  const upper = key.toUpperCase();
+  if (environment[upper] !== undefined) return environment[upper];
+  for (const [candidate, value] of Object.entries(environment)) {
+    if (value !== undefined && candidate.toLowerCase() === key) return value;
+  }
+  return undefined;
 }
 
 /** Safe projection for both the host-to-worker and worker-to-command boundaries. */
 export function inheritedProxyEnvironment(environment: NodeJS.ProcessEnv) {
   const result: Record<string, string> = {};
   for (const key of proxyKeys) {
-    const value = environment[key] ?? environment[key.toUpperCase()];
+    const value = readProxyEnv(environment, key);
     if (value !== undefined) result[key] = result[key.toUpperCase()] = value;
   }
   return result;
