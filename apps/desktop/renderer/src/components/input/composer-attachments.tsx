@@ -131,7 +131,7 @@ export function ComposerAttachments({
           {images.map((item) => (
             <li
               key={item.id}
-              className="relative size-14 overflow-hidden rounded-[10px] bg-surface-soft"
+              className="group/thumb relative size-14 overflow-hidden rounded-xl bg-contrast/[0.04] ring-1 ring-contrast/[0.08]"
               title={renderMessage(item.error) ?? item.path ?? item.label}
             >
               {item.image ? (
@@ -146,7 +146,7 @@ export function ComposerAttachments({
                       className="size-full object-cover"
                     />
                     <span
-                      className="pointer-events-none absolute bottom-1 left-1 inline-flex size-4 items-center justify-center rounded bg-surface/90 text-heading"
+                      className="pointer-events-none absolute bottom-1 left-1 inline-flex size-4 items-center justify-center rounded-md bg-black/55 text-white backdrop-blur-md"
                       aria-hidden="true"
                     >
                       <Film size={10} />
@@ -196,9 +196,9 @@ export function ComposerAttachments({
                 disabled={disabled}
                 onClick={() => onRemove(item.id)}
                 aria-label={t("chat:imageAttachments.remove", { name: item.label })}
-                className="absolute top-1 right-1 z-10 inline-flex size-5 cursor-pointer items-center justify-center rounded-full bg-surface/90 text-subtle transition-colors hover:bg-surface hover:text-heading disabled:cursor-not-allowed disabled:opacity-40 motion-reduce:transition-none"
+                className="absolute top-1 right-1 z-10 inline-flex size-5 cursor-pointer items-center justify-center rounded-full bg-raised/88 text-subtle opacity-80 ring-1 ring-contrast/[0.1] shadow-xs backdrop-blur-md outline-none transition-[opacity,background-color,color] duration-(--eta-duration-fast) hover:bg-raised hover:text-heading group-hover/thumb:opacity-100 group-focus-within/thumb:opacity-100 focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-focus-ring-400 disabled:cursor-not-allowed disabled:opacity-40 motion-reduce:transition-none"
               >
-                <X size={12} aria-hidden="true" />
+                <X size={11} strokeWidth={2.2} aria-hidden="true" />
               </button>
             </li>
           ))}

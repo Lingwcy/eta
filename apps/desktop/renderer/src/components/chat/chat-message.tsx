@@ -148,7 +148,7 @@ export function ChatMessage({
                     playsInline
                     preload="metadata"
                     aria-label={t("chat:chatMessage.attachedVideo", { value1: index + 1 })}
-                    className="max-h-56 max-w-full rounded-[12px] border border-border bg-surface-soft object-contain"
+                    className="max-h-56 max-w-full rounded-xl bg-contrast/[0.04] object-contain ring-1 ring-contrast/[0.08]"
                   />
                 ) : (
                   <button
@@ -158,7 +158,7 @@ export function ChatMessage({
                     aria-label={t("chat:imageLightbox.previewImage", {
                       label: t("chat:chatMessage.attachedImage", { value1: index + 1 }),
                     })}
-                    className="group relative block max-w-full cursor-zoom-in overflow-hidden rounded-[12px] border border-border bg-surface-soft p-0 text-left outline-none transition-shadow duration-(--eta-duration-fast) hover:shadow-popup focus-visible:ring-2 focus-visible:ring-focus-ring-400 focus-visible:ring-offset-2 focus-visible:ring-offset-surface motion-reduce:transition-none"
+                    className="group relative block max-w-full cursor-zoom-in overflow-hidden rounded-xl bg-contrast/[0.04] p-0 text-left ring-1 ring-contrast/[0.08] outline-none transition-shadow duration-(--eta-duration-fast) hover:shadow-popup focus-visible:ring-2 focus-visible:ring-focus-ring-400 focus-visible:ring-offset-2 focus-visible:ring-offset-surface motion-reduce:transition-none"
                   >
                     <img
                       src={`data:${image.mimeType};base64,${image.data}`}
@@ -167,9 +167,9 @@ export function ChatMessage({
                     />
                     <span
                       aria-hidden="true"
-                      className="pointer-events-none absolute top-2 right-2 flex size-6 items-center justify-center rounded-md bg-black/55 text-white opacity-0 backdrop-blur-xs transition-opacity duration-(--eta-duration-fast) group-hover:opacity-100 group-focus-visible:opacity-100 motion-reduce:transition-none"
+                      className="pointer-events-none absolute top-2 right-2 flex size-6 items-center justify-center rounded-full bg-black/55 text-white opacity-0 ring-1 ring-white/15 backdrop-blur-md transition-opacity duration-(--eta-duration-fast) group-hover:opacity-100 group-focus-visible:opacity-100 motion-reduce:transition-none"
                     >
-                      <Maximize2 size={12} />
+                      <Maximize2 size={11.5} />
                     </span>
                   </button>
                 ),
@@ -268,7 +268,7 @@ export function ChatMessage({
 
 export const MarkdownMessage = memo(function MarkdownMessage({ text }: { text: string }) {
   return (
-    <article className="eta-prose">
+    <article className="eta-prose" data-quote-source>
       <MessageMarkdown text={text} />
     </article>
   );
