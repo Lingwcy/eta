@@ -258,8 +258,9 @@ export const ChatSelectionToolbar = memo(function ChatSelectionToolbar({
       aria-label={t("chat:quoteSelection.toolbarLabel")}
       style={{ left: `${position.left}px`, top: `${position.top}px` }}
       className={cn(
-        "absolute z-20 flex items-center rounded-full border border-contrast/[0.08] bg-raised/92 p-0.5 shadow-popup backdrop-blur-xl select-none forced-colors:border-[ButtonText]",
-        "motion-safe:transition-[opacity,translate] motion-safe:duration-(--eta-duration-fast) motion-safe:ease-(--eta-ease-out) motion-safe:starting:opacity-0",
+        "absolute z-20 flex items-center rounded-full bg-raised/92 p-0.5 shadow-popup ring-1 ring-contrast/[0.08] backdrop-blur-xl select-none forced-colors:border forced-colors:border-[ButtonText]",
+        !tooLong && "[@media(hover:hover)]:hover:ring-contrast/[0.14]",
+        "motion-safe:transition-[opacity,translate,box-shadow] motion-safe:duration-(--eta-duration-fast) motion-safe:ease-(--eta-ease-out) motion-safe:starting:opacity-0",
         position.placement === "above"
           ? "motion-safe:starting:translate-y-1"
           : "motion-safe:starting:-translate-y-1",
@@ -278,16 +279,19 @@ export const ChatSelectionToolbar = memo(function ChatSelectionToolbar({
         }}
         onClick={handleQuote}
         className={cn(
-          "inline-flex min-h-7 min-w-7 items-center justify-center gap-1.5 rounded-full px-2.5 text-xs font-medium outline-none focus-visible:ring-2 focus-visible:ring-focus-ring-400 focus-visible:ring-offset-2 focus-visible:ring-offset-surface forced-colors:text-[ButtonText]",
+          "group inline-flex min-h-7 min-w-7 items-center justify-center gap-1.5 rounded-full px-2.5 text-xs font-medium outline-none focus-visible:ring-2 focus-visible:ring-focus-ring-400 focus-visible:ring-offset-2 focus-visible:ring-offset-surface forced-colors:text-[ButtonText]",
           tooLong
             ? "cursor-not-allowed text-muted opacity-75"
-            : "eta-press-motion cursor-pointer text-heading hover:bg-contrast/[0.07] motion-safe:active:scale-[0.97]",
+            : "eta-press-motion cursor-pointer text-heading [@media(hover:hover)]:hover:bg-contrast/[0.07] motion-safe:active:scale-[0.97]",
         )}
       >
         <TextQuote
           size={13}
           aria-hidden="true"
-          className={cn("shrink-0", !tooLong && "text-subtle")}
+          className={cn(
+            "shrink-0",
+            !tooLong && "text-subtle [@media(hover:hover)]:group-hover:text-heading",
+          )}
         />
         <span>{label}</span>
       </button>

@@ -82,6 +82,11 @@ export function truncateHead(content: string, options: TruncationOptions = {}): 
 	);
 }
 
+function normalizeLimit(value: number | undefined, fallback: number): number {
+	if (typeof value !== "number" || !Number.isFinite(value)) return fallback;
+	return Math.max(0, Math.floor(value));
+}
+
 /**
  * `truncateHead` of a text known by a prefix and its totals (`lines` counted like `truncateHead`, ignoring a trailing
  * newline). The prefix must be the whole text, or longer than `maxBytes + 1` UTF-8 bytes, or hold at least `maxLines`
@@ -92,8 +97,8 @@ export function truncateHeadOf(
 	totals: { readonly lines: number; readonly bytes: number },
 	options: TruncationOptions = {},
 ): TruncationResult {
-	const maxLines = options.maxLines ?? DEFAULT_MAX_LINES;
-	const maxBytes = options.maxBytes ?? DEFAULT_MAX_BYTES;
+	const maxLines = normalizeLimit(options.maxLines, DEFAULT_MAX_LINES);
+	const maxBytes = normalizeLimit(options.maxBytes, DEFAULT_MAX_BYTES);
 
 	const totalBytes = totals.bytes;
 	const lines = splitLinesForCounting(prefix);
@@ -116,8 +121,24 @@ export function truncateHeadOf(
 		};
 	}
 
+	if (lines.length === 0) {
+		return {
+			content: "",
+			truncated: true,
+			truncatedBy: totalLines > maxLines ? "lines" : "bytes",
+			totalLines,
+			totalBytes,
+			outputLines: 0,
+			outputBytes: 0,
+			lastLinePartial: false,
+			firstLineExceedsLimit: totalBytes > maxBytes,
+			maxLines,
+			maxBytes,
+		};
+	}
+
 	// Check if first line alone exceeds byte limit
-	const firstLineBytes = utf8ByteLength(lines[0]);
+	const firstLineBytes = utf8ByteLength(lines[0]!);
 	if (firstLineBytes > maxBytes) {
 		return {
 			content: "",
