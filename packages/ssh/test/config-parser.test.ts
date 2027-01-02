@@ -202,4 +202,40 @@ Host constructor __proto__ toString
     expect(Date.now() - started).toBeLessThan(200);
     expect(hosts.find((h) => h.alias === alias)?.user).toBeUndefined();
   });
+
+  it("honors first-match-wins for ProxyJump none against later Host * stanzas and excludes self-negated Host patterns", async () => {
+    const content = [
+      "Host direct-box",
+      "  HostName 10.0.0.5",
+      "  ProxyJump none",
+      "",
+      "Host jump-box",
+      "  HostName 10.0.0.6",
+      "",
+      "Host skipped-box !skipped-*",
+      "  HostName 10.0.0.7",
+      "",
+      "Host *",
+      "  ProxyJump bastion.corp",
+    ].join("\n");
+
+    const fromContent = parseSshConfigContent(content, { homeDir: "/home/tester" });
+    expect(fromContent.map((h) => h.alias)).toEqual(["direct-box", "jump-box"]);
+    expect(fromContent[0]).toMatchObject({ alias: "direct-box", hostName: "10.0.0.5" });
+    expect(fromContent[0]?.proxyJump).toBeUndefined();
+    expect(fromContent[1]).toMatchObject({
+      alias: "jump-box",
+      hostName: "10.0.0.6",
+      proxyJump: "bastion.corp",
+    });
+
+    const home = await makeTempDir();
+    const sshDir = join(home, ".ssh");
+    await mkdir(sshDir, { recursive: true });
+    await writeFile(join(sshDir, "config"), content);
+    const fromFile = await parseSshConfigFile(join(sshDir, "config"), { homeDir: home });
+    expect(fromFile.map((h) => h.alias)).toEqual(["direct-box", "jump-box"]);
+    expect(fromFile[0]?.proxyJump).toBeUndefined();
+    expect(fromFile[1]?.proxyJump).toBe("bastion.corp");
+  });
 });
