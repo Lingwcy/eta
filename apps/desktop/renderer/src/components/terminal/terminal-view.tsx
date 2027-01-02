@@ -5,7 +5,7 @@ import { Unicode11Addon } from "@xterm/addon-unicode11";
 import { WebLinksAddon } from "@xterm/addon-web-links";
 import { WebglAddon } from "@xterm/addon-webgl";
 import { Terminal, type IDisposable } from "@xterm/xterm";
-import { ChevronDown, ChevronUp, X } from "lucide-react";
+import { ChevronDown, ChevronUp, Search, X } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useResolvedTheme } from "@/appearance";
@@ -843,8 +843,9 @@ export function TerminalView({
       {searchOpen && (
         <div
           role="search"
-          className="absolute top-2.5 right-3 z-20 flex items-center gap-1 rounded-[10px] border border-contrast/12 bg-raised/95 px-2.5 py-1 shadow-popup backdrop-blur-xl"
+          className="absolute top-2.5 right-3 z-20 flex items-center gap-1 rounded-xl bg-raised/92 px-2.5 py-1 ring-1 ring-contrast/[0.08] shadow-popup backdrop-blur-xl"
         >
+          <Search size={13} aria-hidden="true" className="shrink-0 text-subtle" />
           <input
             ref={searchInputRef}
             type="text"
@@ -869,7 +870,13 @@ export function TerminalView({
             className="h-6 w-44 bg-transparent px-1 text-xs text-heading outline-none placeholder:text-muted"
           />
           {searchQuery.length > 0 && (
-            <span className="min-w-10 px-1 text-right text-[11px] tabular-nums text-subtle">
+            <span
+              className={`min-w-10 px-1 text-right text-[11px] tabular-nums ${
+                searchResult.count > 0 && searchResult.index >= 0
+                  ? "text-subtle"
+                  : "text-danger-text-600"
+              }`}
+            >
               {searchResult.count > 0 && searchResult.index >= 0
                 ? t("terminal:search.matchCount", {
                     current: searchResult.index + 1,
@@ -878,6 +885,7 @@ export function TerminalView({
                 : t("terminal:search.noResults")}
             </span>
           )}
+          <span aria-hidden="true" className="mx-0.5 h-3.5 w-px shrink-0 bg-contrast/10" />
           <Button
             variant="ghost-muted"
             size="icon-tiny"

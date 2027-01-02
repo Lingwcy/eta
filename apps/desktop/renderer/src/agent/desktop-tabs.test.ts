@@ -298,3 +298,57 @@ test("an agent's browser tab is listed once without leaving the current tab", ()
   expect(tabs.getSnapshot().tabs.filter((tab) => tab.id === "page")).toHaveLength(1);
   expect(tabs.activeTab.id).toBe(active);
 });
+
+test("closeOthers keeps only the chosen tab, preserves reopen history, and no-ops on a single tab", () => {
+  const tabs = setup();
+  const first = tabs.openThread("thread-1", "workspace");
+  const second = tabs.newBrowser("https://example.com");
+  const third = tabs.openThread("thread-2", "workspace");
+  tabs.select(third);
+
+  tabs.closeOthers(second);
+  expect(tabs.getSnapshot().tabs.map((tab) => tab.id)).toEqual([second]);
+  expect(tabs.activeTab.id).toBe(second);
+  expect(tabs.getSnapshot().history).toEqual([second]);
+  expect(tabs.getSnapshot().closed.map((tab) => tab.id)).toEqual([first, third]);
+
+  // No-op when only one tab remains or when target ID is unknown.
+  const settled = tabs.getSnapshot();
+  tabs.closeOthers(second);
+  tabs.closeOthers("missing");
+  expect(tabs.getSnapshot()).toBe(settled);
+
+  // Reopen restores closed tabs in reverse order.
+  tabs.reopen();
+  expect(tabs.activeTab.id).toBe(third);
+  tabs.reopen();
+  expect(tabs.activeTab.id).toBe(first);
+});
+
+test("closeToRight removes trailing tabs, updates active tab when needed, and supports reopen", () => {
+  const tabs = setup();
+  const first = tabs.openThread("thread-1", "workspace");
+  const second = tabs.newBrowser("https://a.example");
+  const third = tabs.newBrowser("https://b.example");
+  const fourth = tabs.openThread("thread-2", "workspace");
+
+  // Active tab is to the left of the closed slice: stays active.
+  tabs.select(first);
+  tabs.closeToRight(second);
+  expect(tabs.getSnapshot().tabs.map((tab) => tab.id)).toEqual([first, second]);
+  expect(tabs.activeTab.id).toBe(first);
+  expect(tabs.getSnapshot().closed.map((tab) => tab.id)).toEqual([third, fourth]);
+
+  // No-op on the rightmost tab.
+  const settled = tabs.getSnapshot();
+  tabs.closeToRight(second);
+  expect(tabs.getSnapshot()).toBe(settled);
+
+  // Reopen restores fourth, then closing to right of first moves focus from fourth back to first.
+  tabs.reopen();
+  expect(tabs.activeTab.id).toBe(fourth);
+  tabs.closeToRight(first);
+  expect(tabs.getSnapshot().tabs.map((tab) => tab.id)).toEqual([first]);
+  expect(tabs.activeTab.id).toBe(first);
+  expect(tabs.getSnapshot().history.at(-1)).toBe(first);
+});
