@@ -1,5 +1,6 @@
 import { threadTitle } from "@/i18n/thread-title";
 import { useTranslation } from "react-i18next";
+import { Pin } from "lucide-react";
 import { t } from "@/i18n";
 import type { DesktopLibrary } from "../../../../src/bridge.ts";
 import type { ThreadVisit } from "@/agent/thread-recents";
@@ -80,14 +81,14 @@ export function RecentThreads({
         title={thread.title}
         onClick={() => onSelect(thread.id)}
       >
-        <span className="flex min-w-0 flex-1 flex-col gap-1">
+        <span className="flex min-w-0 flex-1 flex-col gap-0.5">
           <span className="flex min-w-0 items-center gap-1.5">
             <span
-              className={`min-w-0 flex-1 truncate ${selected === thread.id ? "font-medium" : ""}`}
+              className={`min-w-0 flex-1 truncate ${selected === thread.id ? "font-medium text-heading" : ""}`}
             >
               {threadTitle(thread)}
             </span>
-            <span className="max-w-20 truncate text-xs text-secondary">
+            <span className="max-w-20 truncate text-[11px] text-subtle">
               {thread.ssh
                 ? `SSH · ${thread.ssh.label ?? thread.ssh.target}`
                 : (projects.get(threadProjectId(thread, library!) ?? "") ??
@@ -102,7 +103,7 @@ export function RecentThreads({
             />
           </span>
           {(previews?.get(thread.id) || visit) && (
-            <span className="line-clamp-2 text-xs leading-4 text-secondary">
+            <span className="line-clamp-2 text-[11.5px]/4 text-subtle">
               {previews?.get(thread.id) || scheduleTime(visit!.visitedAt)}
             </span>
           )}
@@ -114,10 +115,11 @@ export function RecentThreads({
     <div>
       {pinnedRows.length > 0 && (
         <section>
-          <p className="px-2 pt-2 pb-1 text-xs text-secondary">
-            {t("navigation:recentThreads.pinned")}
+          <p className="flex items-center gap-1 px-2 pt-2.5 pb-1 text-[11px] font-medium text-subtle">
+            <Pin size={11} className="shrink-0" aria-hidden="true" />
+            <span>{t("navigation:recentThreads.pinned")}</span>
           </p>
-          <div className="flex flex-col gap-1">
+          <div className="flex flex-col gap-0.5">
             {pinnedRows.map(({ thread, visit }) => renderRow(thread, visit))}
           </div>
         </section>
@@ -131,8 +133,8 @@ export function RecentThreads({
         if (!group.length) return null;
         return (
           <section key={index}>
-            <p className="px-2 pt-2 pb-1 text-xs text-secondary">{day}</p>
-            <div className="flex flex-col gap-1">
+            <p className="px-2 pt-2.5 pb-1 text-[11px] font-medium text-subtle">{day}</p>
+            <div className="flex flex-col gap-0.5">
               {group.map(({ visit, thread }) => renderRow(thread, visit))}
             </div>
           </section>
