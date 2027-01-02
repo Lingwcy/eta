@@ -8,8 +8,51 @@ import { parseComposerPrompt } from "../../../../src/shared/composer-context.ts"
 
 export const MAX_EXPORT_TOOL_OUTPUT_CHARS = 32_768;
 
+const MAX_DATE_EPOCH_MS = 8_640_000_000_000_000;
+const WINDOWS_RESERVED_NAME_RE = /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i;
+
+function singleLine(value: string): string {
+  return value.replace(/[\r\n\u2028\u2029]+/g, " ").trim();
+}
+
 function escapeSummaryText(value: string): string {
-  return value.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
+  return singleLine(value).replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
+}
+
+function sliceUtf16Safe(value: string, maxUnits: number): string {
+  if (value.length <= maxUnits) return value;
+  let end = maxUnits;
+  if (
+    end > 0 &&
+    end < value.length &&
+    value.charCodeAt(end - 1) >= 0xd800 &&
+    value.charCodeAt(end - 1) <= 0xdbff &&
+    value.charCodeAt(end) >= 0xdc00 &&
+    value.charCodeAt(end) <= 0xdfff
+  ) {
+    end -= 1;
+  }
+  return value.slice(0, end);
+}
+
+function inlineCode(value: string): string {
+  const normalized = singleLine(value);
+  let maxTicks = 0;
+  let run = 0;
+  for (let i = 0; i < normalized.length; i++) {
+    if (normalized[i] === "`") {
+      run += 1;
+      if (run > maxTicks) maxTicks = run;
+    } else {
+      run = 0;
+    }
+  }
+  const fence = "`".repeat(maxTicks + 1);
+  const needsPad =
+    normalized.startsWith("`") ||
+    normalized.endsWith("`") ||
+    (normalized.startsWith(" ") && normalized.endsWith(" ") && normalized.trim().length > 0);
+  return needsPad ? `${fence} ${normalized} ${fence}` : `${fence}${normalized}${fence}`;
 }
 
 function fencedBlock(content: string, language = ""): string {
@@ -30,7 +73,7 @@ function fencedBlock(content: string, language = ""): string {
 
 function truncateToolOutput(text: string): string {
   if (text.length <= MAX_EXPORT_TOOL_OUTPUT_CHARS) return text;
-  return `${text.slice(0, MAX_EXPORT_TOOL_OUTPUT_CHARS)}\n… (truncated)`;
+  return `${sliceUtf16Safe(text, MAX_EXPORT_TOOL_OUTPUT_CHARS)}\n… (truncated)`;
 }
 
 function formatToolBlock(tool: SnapshotTool): string {
@@ -78,8 +121,9 @@ function formatUserParts(
 
   if (parsed.contexts.length > 0) {
     const labels = parsed.contexts.map((item) => {
-      const target = item.path ?? item.label;
-      return item.meta ? `\`${target}\` (${item.meta})` : `\`${target}\``;
+      const target = inlineCode(item.path ?? item.label);
+      const meta = item.meta ? singleLine(item.meta) : "";
+      return meta ? `${target} (${meta})` : target;
     });
     sections.push(`> Attached: ${labels.join(", ")}`);
   }
@@ -87,11 +131,12 @@ function formatUserParts(
   if (typeof message.content !== "string") {
     const media = message.content.filter((part) => part.type === "image");
     if (media.length > 0) {
-      const notes = media.map((part) =>
-        isVideoMimeType(part.mimeType)
-          ? `_[Attached video: ${part.mimeType}]_`
-          : `_[Attached image: ${part.mimeType}]_`,
-      );
+      const notes = media.map((part) => {
+        const mime = singleLine(part.mimeType);
+        return isVideoMimeType(part.mimeType)
+          ? `_[Attached video: ${mime}]_`
+          : `_[Attached image: ${mime}]_`;
+      });
       sections.push(notes.join(" "));
     }
   }
@@ -126,15 +171,22 @@ function formatAssistantParts(
 /** Builds a safe default `.md` filename for an exported conversation. */
 export function buildThreadMarkdownFilename(title: string, threadId: string): string {
   const withoutControls = Array.from(title.trim())
-    .map((ch) => (ch.charCodeAt(0) < 32 ? "-" : ch))
+    .map((ch) => (ch.charCodeAt(0) < 32 || ch.charCodeAt(0) === 127 ? "-" : ch))
     .join("");
   const withoutExt = withoutControls.replace(/^.*[/\\]/, "").replace(/\.md$/i, "");
-  const base = withoutExt
-    .replace(/[<>:"/\\|?*\s]+/g, "-")
-    .replace(/-+/g, "-")
-    .replace(/^-+|-+$/g, "")
-    .slice(0, 80);
-  if (base) return `${base}.md`;
+  let base = sliceUtf16Safe(
+    withoutExt
+      .replace(/[<>:"/\\|?*\s]+/g, "-")
+      .replace(/-+/g, "-")
+      .replace(/^[-.]+|[-.]+$/g, ""),
+    80,
+  ).replace(/[-.]+$/, "");
+  if (base) {
+    if (WINDOWS_RESERVED_NAME_RE.test(base)) {
+      base = `chat-${base}`;
+    }
+    return `${base}.md`;
+  }
   const shortId = threadId.replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 12) || "chat";
   return `chat-${shortId}.md`;
 }
@@ -153,17 +205,23 @@ export function formatThreadAsMarkdown({
   readonly projectName?: string;
   readonly workspacePath?: string;
 }): string {
-  const heading = (title ?? thread.title).trim() || "Untitled chat";
+  const heading = singleLine(title ?? thread.title) || "Untitled chat";
   const headerLines = [`# ${heading}`];
 
   const meta: string[] = [];
-  if (projectName?.trim()) meta.push(`**Project:** ${projectName.trim()}`);
-  if (workspacePath?.trim()) meta.push(`**Workspace:** \`${workspacePath.trim()}\``);
+  const normalizedProject = projectName ? singleLine(projectName) : "";
+  if (normalizedProject) meta.push(`**Project:** ${normalizedProject}`);
+  const normalizedWorkspace = workspacePath ? singleLine(workspacePath) : "";
+  if (normalizedWorkspace) meta.push(`**Workspace:** ${inlineCode(normalizedWorkspace)}`);
   const model = snapshot.configuration.model;
   if (model?.provider && model?.modelId) {
-    meta.push(`**Model:** \`${model.provider}/${model.modelId}\``);
+    meta.push(`**Model:** ${inlineCode(`${model.provider}/${model.modelId}`)}`);
   }
-  if (Number.isFinite(thread.createdAt) && thread.createdAt > 0) {
+  if (
+    Number.isFinite(thread.createdAt) &&
+    thread.createdAt > 0 &&
+    thread.createdAt <= MAX_DATE_EPOCH_MS
+  ) {
     meta.push(`**Created:** ${new Date(thread.createdAt).toISOString()}`);
   }
   if (meta.length > 0) {
