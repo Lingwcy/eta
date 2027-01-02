@@ -61,6 +61,7 @@ export function sortThreadsWithPins<Thread extends { readonly id: string }>(
 /** Per-machine pinned chats store persisted in localStorage and synced across Eta windows. */
 export class ThreadPins {
   private snapshot: ThreadPinsSnapshot;
+  private storageDirty = false;
   private readonly listeners = new Set<() => void>();
 
   constructor(
@@ -79,9 +80,15 @@ export class ThreadPins {
 
   isPinned = (threadId: string) => this.snapshot.ids.has(threadId);
 
-  private read(): ThreadPin[] {
+  private read(fallback: readonly ThreadPin[] = []): ThreadPin[] {
+    let raw: string | null;
     try {
-      const saved: unknown = JSON.parse(this.storage.getItem(key) ?? "null");
+      raw = this.storage.getItem(key);
+    } catch {
+      return [...fallback];
+    }
+    try {
+      const saved: unknown = JSON.parse(raw ?? "null");
       if (!isRecord(saved) || saved.version !== 1 || !Array.isArray(saved.pins)) return [];
       const pins: ThreadPin[] = [];
       for (const value of saved.pins as unknown[]) {
@@ -103,14 +110,20 @@ export class ThreadPins {
     }
   }
 
+  private currentPins(): readonly ThreadPin[] {
+    return this.storageDirty ? this.snapshot.list : this.read(this.snapshot.list);
+  }
+
   private commit(pins: readonly ThreadPin[]) {
     const next = buildSnapshot(pins);
     this.snapshot = next;
     for (const listener of this.listeners) listener();
     try {
       this.storage.setItem(key, JSON.stringify({ version: 1, pins: next.list }));
+      this.storageDirty = false;
     } catch {
       /* Pin state remains usable in memory if storage quota or policy blocks writes. */
+      this.storageDirty = true;
     }
   }
 
@@ -118,14 +131,14 @@ export class ThreadPins {
     if (typeof threadId !== "string" || threadId.length === 0) return;
     const now = this.clock();
     if (!Number.isSafeInteger(now) || now < 0 || now > maxTimestamp) return;
-    const current = this.read();
+    const current = this.currentPins();
     const without = current.filter((entry) => entry.threadId !== threadId);
     this.commit([{ threadId, pinnedAt: now }, ...without]);
   };
 
   unpin = (threadId: string) => {
     if (typeof threadId !== "string" || threadId.length === 0) return;
-    const current = this.read();
+    const current = this.currentPins();
     const next = current.filter((entry) => entry.threadId !== threadId);
     if (next.length === current.length && !this.snapshot.ids.has(threadId)) return;
     this.commit(next);
@@ -135,15 +148,17 @@ export class ThreadPins {
     if (typeof threadId !== "string" || threadId.length === 0) return false;
     if (this.snapshot.ids.has(threadId)) {
       this.unpin(threadId);
-      return false;
+      return this.snapshot.ids.has(threadId);
     }
     this.pin(threadId);
-    return true;
+    return this.snapshot.ids.has(threadId);
   };
 
   connect(target: EventTarget) {
     const changed = (event: Event) => {
-      if ((event as StorageEvent).key === key) {
+      const storageKey = (event as StorageEvent).key;
+      if (storageKey === key || storageKey === null) {
+        this.storageDirty = false;
         this.snapshot = buildSnapshot(this.read());
         for (const listener of this.listeners) listener();
       }
