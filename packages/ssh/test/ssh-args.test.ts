@@ -230,4 +230,33 @@ describe("ssh-args", () => {
       SshValidationError,
     );
   });
+
+  it("falls back to safe integer defaults when numeric SSH options are NaN or non-finite", () => {
+    const base = buildSshBaseArgs(
+      { target: "prod" },
+      {
+        batchMode: false,
+        connectTimeoutSeconds: Number.NaN,
+        numberOfPasswordPrompts: Number.POSITIVE_INFINITY,
+        controlPersistSeconds: Number.NaN,
+        platform: "darwin",
+        tempDir: "/tmp",
+      },
+    );
+    expect(base).toContain("ConnectTimeout=10");
+    expect(base).toContain("NumberOfPasswordPrompts=3");
+    expect(base).toContain("ControlPersist=60s");
+
+    const interactive = buildInteractiveSshArgs(
+      { target: "prod" },
+      {
+        connectTimeoutSeconds: Number.POSITIVE_INFINITY,
+        controlPersistSeconds: Number.NaN,
+        platform: "darwin",
+        tempDir: "/tmp",
+      },
+    );
+    expect(interactive).toContain("ConnectTimeout=15");
+    expect(interactive).toContain("ControlPersist=1800s");
+  });
 });

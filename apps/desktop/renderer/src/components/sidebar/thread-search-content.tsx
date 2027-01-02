@@ -8,6 +8,7 @@ import {
   Copy,
   Download,
   FolderClosed,
+  MessageSquare,
   Pin,
   PinOff,
   Search,
@@ -215,6 +216,7 @@ export function ThreadSearchContent(props: SearchDialogProps & { onClose: () => 
         itemToStringValue={(item) => item.label}
       >
         <CommandInput
+          variant="search"
           aria-label={t("navigation:threadSearchContent.searchChats")}
           placeholder={t("navigation:threadSearchContent.searchChats")}
         />
@@ -232,7 +234,7 @@ export function ThreadSearchContent(props: SearchDialogProps & { onClose: () => 
                   value={chat}
                   onClick={() => choose(() => props.onSelect(chat.id))}
                 >
-                  <span className="size-3.5 shrink-0" aria-hidden="true" />
+                  <MessageSquare size={14} className="shrink-0 text-muted" aria-hidden="true" />
                   <span className="min-w-0 flex-1 truncate">{chat.label}</span>
                   <ThreadItemStatus
                     running={props.runningThreadIds.has(chat.id)}
@@ -241,7 +243,7 @@ export function ThreadSearchContent(props: SearchDialogProps & { onClose: () => 
                     worktree={chat.worktree}
                     pinned={props.pinnedThreadIds?.has(chat.id) ?? false}
                   />
-                  <span className="max-w-28 truncate text-xs text-subtle">{chat.project}</span>
+                  <span className="max-w-28 truncate text-[11px] text-subtle">{chat.project}</span>
                   {index < 9 && <Kbd variant="badge">⌃{index + 1}</Kbd>}
                 </CommandItem>
               </ThreadContextMenu>

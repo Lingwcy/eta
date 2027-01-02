@@ -43,12 +43,31 @@ describe("nodeCommandRunner and resolveColabBinary", () => {
   it("caps stdout accumulation to prevent unbounded memory growth", async () => {
     const result = await nodeCommandRunner(
       process.execPath,
-      ["-e", `process.stdout.write("A".repeat(${MAX_COMMAND_STDOUT_BYTES + 256 * 1024}))`],
+      ["-e", `process.stdout.write("A".repeat(${MAX_COMMAND_STDOUT_BYTES - 1}) + "😀tail")`],
       { timeoutMs: 10_000 },
     );
 
     expect(result.exitCode).toBe(0);
     expect(result.stdout.length).toBeLessThanOrEqual(MAX_COMMAND_STDOUT_BYTES);
+    expect(result.stdout.isWellFormed()).toBe(true);
+  });
+
+  it("normalizes non-finite and overflow timeoutMs without immediately firing a 1ms timeout", async () => {
+    const result = await nodeCommandRunner(
+      process.execPath,
+      ["-e", "setTimeout(() => process.stdout.write('ok'), 40)"],
+      { timeoutMs: Number.NaN },
+    );
+    expect(result.exitCode).toBe(0);
+    expect(result.stdout).toBe("ok");
+
+    const overflow = await nodeCommandRunner(
+      process.execPath,
+      ["-e", "setTimeout(() => process.stdout.write('ok'), 40)"],
+      { timeoutMs: 1e12 },
+    );
+    expect(overflow.exitCode).toBe(0);
+    expect(overflow.stdout).toBe("ok");
   });
 
   it("ignores directories when resolving the colab binary", async () => {

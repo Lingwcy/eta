@@ -111,6 +111,15 @@ export interface WindowsCmdLaunch {
   readonly windowsVerbatimArguments: true;
 }
 
+function readEnvCaseInsensitive(env: NodeJS.ProcessEnv, name: string): string | undefined {
+  if (env[name] !== undefined) return env[name];
+  const lower = name.toLowerCase();
+  for (const [key, value] of Object.entries(env)) {
+    if (key.toLowerCase() === lower && value !== undefined) return value;
+  }
+  return undefined;
+}
+
 const CMD_FORBIDDEN_CHARS = /[\0\r\n"]/;
 const CMD_META_CHARS = /([()%!^"<>&|])/g;
 const CMD_COMMAND_META_CHARS = /([()%!^"<>&| \t])/g;
@@ -136,7 +145,7 @@ export function buildWindowsCmdLaunch(
   const escapedArgs = args.map((arg) => `^"${arg.replace(CMD_META_CHARS, "^$1")}^"`);
   const commandLine =
     escapedArgs.length > 0 ? `"${escapedCommand} ${escapedArgs.join(" ")}"` : `"${escapedCommand}"`;
-  const comspec = env.ComSpec || env.COMSPEC || "cmd.exe";
+  const comspec = readEnvCaseInsensitive(env, "ComSpec") || "cmd.exe";
   return {
     command: comspec,
     args: ["/d", "/s", "/c", commandLine],
@@ -201,10 +210,16 @@ function cliCandidates(editor: EditorDefinition, options: Required<EditorDetecti
   if (options.platform === "darwin") {
     for (const cliPath of editor.macCliPaths) candidates.push(expandHome(cliPath, options.home));
   }
-  const pathValue = options.env.PATH ?? "";
+  const pathValue =
+    options.platform === "win32"
+      ? (readEnvCaseInsensitive(options.env, "PATH") ?? "")
+      : (options.env.PATH ?? "");
   const separator = options.platform === "win32" ? ";" : ":";
   const pathModule = options.platform === "win32" ? win32 : posix;
-  const pathDirs = pathValue.split(separator).filter(Boolean);
+  const pathDirs = pathValue
+    .split(separator)
+    .map((dir) => (options.platform === "win32" ? dir.trim().replace(/^"+|"+$/g, "") : dir))
+    .filter(Boolean);
   for (const command of editor.pathCommands) {
     for (const dir of pathDirs) {
       if (options.platform === "win32") {
