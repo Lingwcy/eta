@@ -135,6 +135,7 @@ export class AcpPeer {
           this.fail(`exited (${signal ?? code})`);
           resolve();
         }, 1000);
+        drain.unref?.();
         this.child.once("close", () => {
           clearTimeout(drain);
           this.fail(`exited (${signal ?? code})`);
@@ -196,11 +197,20 @@ export class AcpPeer {
     for (const item of this.pending.values()) item.reject(error);
     const { stdin, stdout, stderr } = this.child;
     stdin?.end();
-    const terminate = setTimeout(() => this.child.kill("SIGTERM"), CLOSE_TERM_MS);
+    const safeKill = (signal: NodeJS.Signals) => {
+      try {
+        this.child.kill(signal);
+      } catch {
+        // The child may have already exited.
+      }
+    };
+    const terminate = setTimeout(() => safeKill("SIGTERM"), CLOSE_TERM_MS);
+    terminate.unref?.();
     const kill = setTimeout(() => {
-      this.child.kill("SIGKILL");
+      safeKill("SIGKILL");
       for (const stream of [stdin, stdout, stderr]) stream?.destroy();
     }, CLOSE_KILL_MS);
+    kill.unref?.();
     await this.exited;
     clearTimeout(terminate);
     clearTimeout(kill);
@@ -279,7 +289,11 @@ export class AcpPeer {
         this.incoming.get(target)?.abort();
       return;
     }
-    this.options.onNotification(method, params);
+    try {
+      this.options.onNotification(method, params);
+    } catch {
+      // Isolate bad notifications so subsequent frames in the same stdout chunk stay intact.
+    }
   }
 
   private serve(id: string | number, method: string, params: Fields): void {
@@ -289,8 +303,8 @@ export class AcpPeer {
     }
     const controller = new AbortController();
     this.incoming.set(id, controller);
-    void this.options
-      .onRequest(method, params, controller.signal)
+    void Promise.resolve()
+      .then(() => this.options.onRequest(method, params, controller.signal))
       .then(
         (result) => this.reply(id, { result }),
         (error: unknown) =>

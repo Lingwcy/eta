@@ -314,6 +314,43 @@ describe("AcpPeer", () => {
     await expect(connection.request("a", {})).rejects.toThrow(/Fake .*no license/);
     expect(connection.closed).toBe(true);
   });
+
+  it("isolates synchronous onRequest and onNotification throws without dropping sibling frames or leaking incoming slots", async () => {
+    const cwd = await mkdtemp(join(tmpdir(), "eta-peer-throw-"));
+    const script = reader(`
+      if (m.method === "trigger") {
+        // Emit a throwing notification, a throwing incoming request, and the answer in one stdout write.
+        process.stdout.write(
+          JSON.stringify({ jsonrpc: "2.0", method: "boom/notify", params: {} }) + "\\n" +
+          JSON.stringify({ jsonrpc: "2.0", id: "req-1", method: "boom/req", params: {} }) + "\\n" +
+          JSON.stringify({ jsonrpc: "2.0", id: m.id, result: { ok: true } }) + "\\n"
+        );
+      } else if (m.id === "req-1") {
+        globalThis.reqError = m.error;
+      } else if (m.method === "check") {
+        send({ id: m.id, result: { reqError: globalThis.reqError ?? null } });
+      }
+    `);
+    const connection = new AcpPeer({
+      name: "Fake",
+      binary: process.execPath,
+      args: ["-e", script],
+      cwd,
+      onNotification: () => {
+        throw new Error("sync notification boom");
+      },
+      onRequest: () => {
+        throw new Error("sync request boom");
+      },
+    });
+    cleanup.push(() => rm(cwd, { recursive: true, force: true }));
+    cleanup.push(() => connection.close());
+
+    await expect(connection.request("trigger", {})).resolves.toEqual({ ok: true });
+    await expect
+      .poll(() => connection.request("check", {}))
+      .toEqual({ reqError: { code: -32603, message: "The client could not handle this request" } });
+  });
 });
 
 describe("agent dialects", () => {
