@@ -25,11 +25,13 @@ function isExecutable(filePath: string): boolean {
   }
 }
 
-/** Positive when `a` is newer. Ignores a leading `v` and any prerelease tag. */
+/** Positive when `a` is newer. Ignores a leading `v` and any prerelease/build tag. */
 export function compareVersions(a: string, b: string): number {
   const parse = (value: string) =>
     value
-      .replace(/^v/, "")
+      .trim()
+      .replace(/^v/i, "")
+      .replace(/[-+].*$/, "")
       .split(".")
       .map((part) => Number.parseInt(part, 10) || 0);
   const pa = parse(a);
@@ -42,7 +44,12 @@ export function compareVersions(a: string, b: string): number {
 }
 
 function compareSemverDesc(a: string, b: string): number {
-  return compareVersions(b, a) || b.localeCompare(a);
+  const cmp = compareVersions(b, a);
+  if (cmp !== 0) return cmp;
+  const aPre = a.includes("-");
+  const bPre = b.includes("-");
+  if (aPre !== bPre) return aPre ? 1 : -1;
+  return b.localeCompare(a);
 }
 
 function collectVersionedBins(parentDir: string, suffix: readonly string[]): string[] {
@@ -94,6 +101,15 @@ export function findLocalBinary(
 const MAX_COMMAND_STDOUT_CHARS = 2 * 1024 * 1024;
 const MAX_COMMAND_STDERR_CHARS = 256 * 1024;
 const MAX_STREAM_STDERR_CHARS = 64 * 1024;
+const DEFAULT_COMMAND_TIMEOUT_MS = 15_000;
+const MAX_TIMER_MS = 2_147_483_647;
+
+function normalizeTimeoutMs(timeoutMs: number | undefined): number {
+  if (typeof timeoutMs !== "number" || !Number.isFinite(timeoutMs) || timeoutMs <= 0) {
+    return DEFAULT_COMMAND_TIMEOUT_MS;
+  }
+  return Math.min(MAX_TIMER_MS, Math.max(1, Math.floor(timeoutMs)));
+}
 
 function appendBounded(current: string, chunk: string, maxChars: number): string {
   if (current.length >= maxChars) return current;
@@ -135,7 +151,7 @@ export function runCommand(
       return;
     }
 
-    const timeoutMs = options.timeoutMs ?? 15_000;
+    const timeoutMs = normalizeTimeoutMs(options.timeoutMs);
     const child = spawn(binary, [...args], {
       cwd: options.cwd,
       env: buildChildEnv(options.env),
@@ -163,10 +179,10 @@ export function runCommand(
       if (settled) return;
       settled = true;
       cleanup();
-      if (child.exitCode === null && !child.killed) {
+      if (child.exitCode === null && child.signalCode === null && !child.killed) {
         tryKill(child, "SIGTERM");
         forceKillTimer = setTimeout(() => {
-          if (child.exitCode === null) {
+          if (child.exitCode === null && child.signalCode === null) {
             tryKill(child, "SIGKILL");
           }
         }, 2000);
@@ -182,6 +198,7 @@ export function runCommand(
     );
     timer.unref?.();
 
+    child.on("exit", clearForceKill);
     child.on("error", (error) => {
       clearForceKill();
       if (settled) return;
@@ -248,6 +265,7 @@ export function spawnStreamingCommand(
 
     let stderr = "";
     let settled = false;
+    let terminating = false;
     let killTimer: ReturnType<typeof setTimeout> | undefined;
 
     const clearKillTimer = () => {
@@ -257,16 +275,16 @@ export function spawnStreamingCommand(
       }
     };
 
-    const cleanup = () => {
-      clearKillTimer();
+    const detachSignal = () => {
       options.signal?.removeEventListener("abort", onAbort);
     };
 
     const terminateChild = () => {
-      if (child.exitCode !== null || child.killed) return;
+      if (terminating || child.exitCode !== null || child.signalCode !== null) return;
+      terminating = true;
       tryKill(child, "SIGTERM");
       killTimer = setTimeout(() => {
-        if (child.exitCode === null) {
+        if (child.exitCode === null && child.signalCode === null) {
           tryKill(child, "SIGKILL");
         }
       }, 2500);
@@ -276,13 +294,13 @@ export function spawnStreamingCommand(
     const failCallbackError = (error: unknown) => {
       if (settled) return;
       settled = true;
-      cleanup();
+      detachSignal();
       terminateChild();
       reject(error instanceof Error ? error : new Error(String(error)));
     };
 
     const onAbort = () => {
-      if (settled || child.exitCode !== null) return;
+      if (settled || child.exitCode !== null || child.signalCode !== null) return;
       terminateChild();
     };
 
@@ -308,11 +326,12 @@ export function spawnStreamingCommand(
       stderr = appendBounded(stderr, chunk, MAX_STREAM_STDERR_CHARS);
     });
 
+    child.on("exit", clearKillTimer);
     child.on("error", (error) => {
       clearKillTimer();
       if (settled) return;
       settled = true;
-      cleanup();
+      detachSignal();
       reject(error);
     });
 
@@ -320,7 +339,7 @@ export function spawnStreamingCommand(
       clearKillTimer();
       if (settled) return;
       settled = true;
-      cleanup();
+      detachSignal();
       try {
         splitter.flush();
       } catch (error) {
