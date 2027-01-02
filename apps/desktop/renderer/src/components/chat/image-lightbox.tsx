@@ -47,7 +47,7 @@ export function ImageLightbox({
   const [copied, setCopied] = useState(false);
   const copyTimerRef = useRef<number | undefined>(undefined);
   const copyTokenRef = useRef(0);
-  const stageRef = useRef<HTMLDivElement>(null);
+  const [stageElement, setStageElement] = useState<HTMLDivElement | null>(null);
 
   const clearCopyTimer = useCallback(() => {
     if (copyTimerRef.current !== undefined) {
@@ -126,18 +126,16 @@ export function ImageLightbox({
   }, [open, images.length, stepImage, adjustZoom, resetZoom]);
 
   useEffect(() => {
-    if (!open) return;
-    const stage = stageRef.current;
-    if (!stage) return;
+    if (!open || !stageElement) return;
     const onWheel = (event: WheelEvent) => {
       if (!event.ctrlKey && !event.metaKey) return;
       event.preventDefault();
       if (event.deltaY < 0) adjustZoom(1);
       else if (event.deltaY > 0) adjustZoom(-1);
     };
-    stage.addEventListener("wheel", onWheel, { passive: false });
-    return () => stage.removeEventListener("wheel", onWheel);
-  }, [open, safeIndex, adjustZoom]);
+    stageElement.addEventListener("wheel", onWheel, { passive: false });
+    return () => stageElement.removeEventListener("wheel", onWheel);
+  }, [open, stageElement, adjustZoom]);
 
   const handleCopy = useCallback(async () => {
     if (!current) return;
@@ -284,7 +282,7 @@ export function ImageLightbox({
             </div>
           </div>
           <div
-            ref={stageRef}
+            ref={setStageElement}
             data-image-lightbox-stage
             className="flex max-h-[calc(90dvh-68px)] max-w-[calc(92vw-24px)] items-center justify-center overflow-auto overscroll-contain rounded-[10px] bg-contrast/[0.03] ring-1 ring-contrast/[0.06]"
           >

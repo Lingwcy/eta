@@ -49,6 +49,15 @@ export interface DesktopTabState {
   historyIndex: number;
 }
 
+function compactHistory(entries: readonly string[], activeId: string): string[] {
+  const history: string[] = [];
+  for (const entry of entries) {
+    if (history.at(-1) !== entry) history.push(entry);
+  }
+  if (history.at(-1) !== activeId) history.push(activeId);
+  return history;
+}
+
 /** View history only: closing a tab never sends a command to the agent runtime. */
 export class DesktopTabs {
   private readonly listeners = new Set<() => void>();
@@ -59,8 +68,11 @@ export class DesktopTabs {
     private readonly makeId: () => string = () => crypto.randomUUID(),
     restored?: Pick<DesktopTabState, "tabs" | "activeId">,
   ) {
-    const tabs = restored?.tabs ?? [this.conversation(null)];
-    const activeId = restored?.activeId ?? tabs[0]!.id;
+    const tabs = restored?.tabs.length ? [...restored.tabs] : [this.conversation(null)];
+    const activeId =
+      restored?.activeId && tabs.some((tab) => tab.id === restored.activeId)
+        ? restored.activeId
+        : tabs[0]!.id;
     this.state = { tabs, activeId, closed: [], history: [activeId], historyIndex: 0 };
   }
 
@@ -254,8 +266,41 @@ export class DesktopTabs {
     if (!tabs.length) tabs.push(this.conversation(null));
     const activeId =
       id === this.state.activeId ? tabs[Math.min(index, tabs.length - 1)]!.id : this.state.activeId;
-    const history = this.state.history.filter((entry) => entry !== id);
-    if (history.at(-1) !== activeId) history.push(activeId);
+    const history = compactHistory(
+      this.state.history.filter((entry) => entry !== id),
+      activeId,
+    );
+    this.publish({ tabs, closed, activeId, history, historyIndex: history.length - 1 });
+  }
+
+  /** Closes every open tab except `id`, preserving all closed tabs in the reopen stack. */
+  closeOthers(id: string) {
+    const target = this.state.tabs.find((tab) => tab.id === id);
+    if (!target || this.state.tabs.length <= 1) return;
+    const removed = this.state.tabs.filter((tab) => tab.id !== id);
+    const closed = [...this.state.closed, ...removed].slice(-20);
+    this.publish({
+      tabs: [target],
+      closed,
+      activeId: target.id,
+      history: [target.id],
+      historyIndex: 0,
+    });
+  }
+
+  /** Closes all tabs positioned to the right of `id`, preserving them in the reopen stack. */
+  closeToRight(id: string) {
+    const index = this.state.tabs.findIndex((tab) => tab.id === id);
+    if (index < 0 || index >= this.state.tabs.length - 1) return;
+    const removed = this.state.tabs.slice(index + 1);
+    const removedIds = new Set(removed.map((tab) => tab.id));
+    const tabs = this.state.tabs.slice(0, index + 1);
+    const closed = [...this.state.closed, ...removed].slice(-20);
+    const activeId = removedIds.has(this.state.activeId) ? tabs[index]!.id : this.state.activeId;
+    const history = compactHistory(
+      this.state.history.filter((entry) => !removedIds.has(entry)),
+      activeId,
+    );
     this.publish({ tabs, closed, activeId, history, historyIndex: history.length - 1 });
   }
 

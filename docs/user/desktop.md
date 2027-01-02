@@ -70,7 +70,7 @@ Back up the entire session directory, not just the main JSONL transcript. Subage
 
 ## Desktop notifications
 
-Eta sends a system notification when a background chat finishes responding, encounters an error, or waits for your approval or answer. Clicking a notification brings Eta forward and opens that chat. Chats you are already viewing in the focused window do not notify, and focusing a chat clears its open notification.
+Eta sends a system notification when a background chat finishes responding, encounters an error, or waits for your approval or answer. Clicking a notification brings Eta forward and opens that chat. Background chats that finish or fail also keep an unread indicator in the sidebar and tab bar until you view them, and you can right-click any saved chat to mark it read or unread. Chats you are already viewing in the focused window do not notify, and focusing a chat clears its open notification.
 
 Turn desktop notifications or notification sounds on or off in **Settings → Conversations**.
 

@@ -35,7 +35,13 @@ export function App() {
       onOpenThread={(id, workspaceId) => shell.navigation.tabs.openThread(id, workspaceId)}
       pinnedThreadIds={shell.pinnedThreadIds}
       onTogglePin={shell.togglePinThread}
-      onDeleteThread={shell.unpinThread}
+      unreadThreads={shell.unreadThreads}
+      runningThreadIds={shell.navigation.runningThreadIds}
+      onToggleUnread={shell.toggleUnreadThread}
+      onDeleteThread={(id) => {
+        shell.unpinThread(id);
+        shell.markThreadRead(id);
+      }}
       onExportThread={shell.exportThread}
     >
       <ToastNotice message={shell.desktop.error ?? shell.actionError} />

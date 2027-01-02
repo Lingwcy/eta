@@ -5,6 +5,8 @@ import { threadProjectId } from "@eta/core/shared/thread-project";
 import type { CatalogState } from "@eta/core/shared/catalog";
 import type { StorageReport, StorageTarget } from "../../shared/storage.ts";
 
+const MAX_SCAN_DEPTH = 32;
+
 /** Count session files without reading transcripts or following directory links. */
 export async function scanStorage(root: string, catalog: CatalogState): Promise<StorageReport> {
   const dataRoot = resolve(root);
@@ -18,7 +20,7 @@ export async function scanStorage(root: string, catalog: CatalogState): Promise<
     sessions: [],
     issues: [],
   };
-  const measure = async (path: string): Promise<number | null> => {
+  const measure = async (path: string, depth = 0): Promise<number | null> => {
     try {
       const info = await lstat(path);
       if (info.isSymbolicLink()) {
@@ -26,8 +28,13 @@ export async function scanStorage(root: string, catalog: CatalogState): Promise<
         return null;
       }
       if (info.isDirectory()) {
+        if (depth >= MAX_SCAN_DEPTH) {
+          report.issues.push(`${relative(root, path)}：目录层级过深，已跳过统计`);
+          return null;
+        }
         let bytes = 0;
-        for (const name of await readdir(path)) bytes += (await measure(join(path, name))) ?? 0;
+        for (const name of await readdir(path))
+          bytes += (await measure(join(path, name), depth + 1)) ?? 0;
         return bytes;
       }
       return info.isFile() ? info.size : 0;
@@ -55,10 +62,19 @@ export async function scanStorage(root: string, catalog: CatalogState): Promise<
     if (error.code !== "ENOENT") throw error;
     return [];
   });
+  const canonicalSessions = await realpath(report.paths.sessions).catch(
+    () => report.paths.sessions,
+  );
   for (const name of names) {
     const path = join(report.paths.sessions, name);
+    const canonicalPath = join(canonicalSessions, name);
     const bytes = await measure(path);
-    const thread = sessionRoots.get(path);
+    const matchedKey = sessionRoots.has(path)
+      ? path
+      : sessionRoots.has(canonicalPath)
+        ? canonicalPath
+        : undefined;
+    const thread = matchedKey ? sessionRoots.get(matchedKey) : undefined;
     report.sessionBytes += bytes ?? 0;
     report.sessions.push({
       id: name,
@@ -67,7 +83,7 @@ export async function scanStorage(root: string, catalog: CatalogState): Promise<
       project: projectName(thread),
       bytes,
     });
-    sessionRoots.delete(path);
+    if (matchedKey) sessionRoots.delete(matchedKey);
   }
   for (const [path, thread] of sessionRoots) {
     report.sessions.push({
@@ -122,11 +138,14 @@ export async function storageTargetPath(root: string, target: StorageTarget) {
     throw new LocalizedError("errors:index.theStorageItemIsOutsideTheApplicationData");
   if (target.kind === "sessions") return actualSessionsRoot;
   const path = join(sessionsPath, target.id);
+  const info = await lstat(path);
   const actualPath = await realpath(path);
   if (
     !isWithinDirectory(actualRoot, actualPath, true) ||
     !isWithinDirectory(actualSessionsRoot, actualPath, true)
   )
     throw new LocalizedError("errors:index.theStorageItemIsOutsideTheApplicationData");
+  if (info.isSymbolicLink() || actualPath !== join(actualSessionsRoot, target.id))
+    throw new LocalizedError("errors:index.invalidStorageItem");
   return actualPath;
 }

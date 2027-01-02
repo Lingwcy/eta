@@ -3,7 +3,7 @@ import { useTranslation } from "react-i18next";
 import { t } from "@/i18n";
 import { ThreadContextMenu } from "../threads/thread-actions";
 import { useMemo, useState } from "react";
-import { MessageSquare } from "lucide-react";
+import { Check, MessageSquare } from "lucide-react";
 import { sortThreadsWithPins } from "@/agent/thread-pins";
 import { DialogContent, DialogTitle } from "@/components/ui/dialog";
 import {
@@ -135,6 +135,7 @@ export function ThreadSearchContent(props: SearchDialogProps & { onClose: () => 
                       scheduled={props.scheduledThreadIds?.has(chat.id) ?? false}
                       worktree={chat.worktree}
                       pinned={props.pinnedThreadIds?.has(chat.id) ?? false}
+                      unread={props.unreadThreads?.get(chat.id)}
                     />
                     <span className="max-w-28 truncate text-[11px] text-subtle">
                       {chat.project}
@@ -144,7 +145,7 @@ export function ThreadSearchContent(props: SearchDialogProps & { onClose: () => 
                 </ThreadContextMenu>
               ))}
               {!chats.length && (
-                <p className="px-4 py-3 text-[13px] text-subtle">
+                <p className="px-3 py-3 text-xs text-subtle">
                   {query.trim()
                     ? t("navigation:threadSearchContent.noMatchingChatsFound")
                     : t("navigation:threadSearchContent.noChatHistory")}
@@ -163,15 +164,16 @@ export function ThreadSearchContent(props: SearchDialogProps & { onClose: () => 
                   disabled={action.disabled}
                   onClick={() => choose(action.run)}
                 >
-                  <action.icon aria-hidden="true" />
+                  <action.icon className="shrink-0 text-muted" aria-hidden="true" />
                   <span className="min-w-0 flex-1 truncate">{action.label}</span>
                   {action.current && (
-                    <span className="shrink-0 text-xs text-subtle">
+                    <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-contrast/[0.065] px-1.5 py-px text-[10.5px]/3.5 font-medium text-strong">
+                      <Check size={10} strokeWidth={2.4} aria-hidden="true" />
                       {t("navigation:tabListMenu.current")}
                     </span>
                   )}
                   {action.detail && (
-                    <span className="max-w-28 shrink-0 truncate text-xs text-subtle">
+                    <span className="max-w-28 shrink-0 truncate text-[11px] text-subtle">
                       {action.detail}
                     </span>
                   )}

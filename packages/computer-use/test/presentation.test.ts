@@ -238,3 +238,18 @@ test("chained steps skip their intermediate previews and never overlap a started
     await f.service.release(f.owner);
   }
 });
+
+test("synchronous preview capture throw reports unavailable instead of crashing the timer", async () => {
+  const f = fixture();
+  f.adapter.capture = () => {
+    throw new Error("native capture exploded synchronously");
+  };
+  try {
+    await f.service.observe(f.owner, { app: "test" }, f.signal);
+    await vi.waitFor(() =>
+      expect(f.events.some((event) => event.type === "unavailable")).toBe(true),
+    );
+  } finally {
+    await f.service.release(f.owner);
+  }
+});
