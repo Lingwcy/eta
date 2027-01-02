@@ -122,23 +122,26 @@ export function createAcpAdapter(
   const probes = new AbortController();
 
   function learn(models: HarnessModelSpec[]): void {
-    if (!models.length || JSON.stringify(models) === JSON.stringify(known)) return;
+    if (disposed || !models.length || JSON.stringify(models) === JSON.stringify(known)) return;
     known = models;
     void options.modelCache?.write(spec.id, models).catch(() => {});
   }
 
   function learnCommands(next: readonly HarnessCommand[]): void {
-    if (JSON.stringify(next) === JSON.stringify(commands)) return;
+    if (disposed || JSON.stringify(next) === JSON.stringify(commands)) return;
     commands = next;
     void options.commandCache?.write(spec.id, next).catch(() => {});
   }
 
-  async function checkVersion(binary: string): Promise<void> {
+  async function checkVersion(binary: string, signal?: AbortSignal): Promise<void> {
     if (!spec.minVersion || supported.has(binary)) return;
+    signal?.throwIfAborted();
     const { stdout, stderr } = await execCmd(binary, spec.versionArgs ?? ["--version"], {
       timeoutMs: 15_000,
       env: spec.env,
+      signal,
     });
+    signal?.throwIfAborted();
     const found = /\d+\.\d+\.\d+/.exec(`${stdout}\n${stderr}`)?.[0];
     // An unreadable version is not proof of an old one.
     if (found && compareVersions(found, spec.minVersion) < 0)
@@ -226,7 +229,7 @@ export function createAcpAdapter(
     };
     try {
       if (!session) {
-        await checkVersion(binary);
+        await checkVersion(binary, effectiveSignal);
         session = await launch();
         await opened(session.open(saved), effectiveSignal).catch(startFresh);
       } else checkAttachments(name, session, images);
@@ -291,15 +294,33 @@ export function createAcpAdapter(
     }
   }
 
+  async function waitAbortable(ms: number, signal: AbortSignal): Promise<void> {
+    if (signal.aborted) return;
+    await new Promise<void>((resolve) => {
+      const onAbort = () => {
+        clearTimeout(timer);
+        resolve();
+      };
+      const timer = setTimeout(() => {
+        signal.removeEventListener("abort", onAbort);
+        resolve();
+      }, ms);
+      timer.unref?.();
+      signal.addEventListener("abort", onAbort, { once: true });
+    });
+  }
+
   async function readModels(binary: string): Promise<HarnessModelSpec[]> {
     probes.signal.throwIfAborted();
-    await checkVersion(binary);
+    await checkVersion(binary, probes.signal);
     probes.signal.throwIfAborted();
     if (spec.listing) {
       const result = await execCmd(binary, spec.listing.args, {
         timeoutMs: 30_000,
         env: spec.env,
+        signal: probes.signal,
       });
+      probes.signal.throwIfAborted();
       return result.exitCode === 0 ? spec.listing.parse(result.stdout) : [];
     }
     const cwd = await mkdtemp(join(tmpdir(), "eta-models-"));
@@ -321,17 +342,27 @@ export function createAcpAdapter(
 
   /** Opens a throwaway conversation, because agents list their commands only inside one. */
   async function probeCommands(binary: string): Promise<void> {
-    await checkVersion(binary);
+    probes.signal.throwIfAborted();
+    await checkVersion(binary, probes.signal);
+    probes.signal.throwIfAborted();
     const cwd = await mkdtemp(join(tmpdir(), "eta-commands-"));
     try {
       const session = await start(binary, spec.args({ full: false }), cwd, probes.signal);
       const stop = () => void session.close();
       probes.signal.addEventListener("abort", stop, { once: true });
       try {
-        await session.open();
+        await opened(session.open(), probes.signal);
         // The list follows the answer. An agent without commands sends none.
-        for (let waited = 0; !session.reportedCommands && waited < COMMANDS_MS; waited += 50)
-          await new Promise((resolve) => setTimeout(resolve, 50));
+        for (
+          let waited = 0;
+          !session.reportedCommands &&
+          !session.closed &&
+          !probes.signal.aborted &&
+          waited < COMMANDS_MS;
+          waited += 50
+        ) {
+          await waitAbortable(50, probes.signal);
+        }
       } finally {
         probes.signal.removeEventListener("abort", stop);
         await session.discard();
