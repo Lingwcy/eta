@@ -194,4 +194,51 @@ describe("compute HTTP and direct SSH tunnel hardening", () => {
       await rm(dir, { recursive: true, force: true });
     }
   });
+
+  it("normalizes non-finite/overflow timeoutMs and avoids splitting UTF-16 surrogates in error snippets", async () => {
+    const server = createServer((req, res) => {
+      if (req.url === "/slow-ok") {
+        setTimeout(() => {
+          res.writeHead(200, { "Content-Type": "application/json" });
+          res.end('{"ok":true}');
+        }, 40);
+        return;
+      }
+      res.writeHead(500, { "Content-Type": "text/plain" });
+      res.end(`${"e".repeat(399)}😀overflow`);
+    });
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", () => resolve()));
+    try {
+      const { port } = server.address() as AddressInfo;
+      // Non-finite or > 2^31-1 timeoutMs must not collapse to a 1ms timeout.
+      const resNaN = await nodeHttpTransport({
+        method: "GET",
+        url: `http://127.0.0.1:${port}/slow-ok`,
+        timeoutMs: Number.NaN,
+      });
+      expect(resNaN.status).toBe(200);
+
+      const resOverflow = await nodeHttpTransport({
+        method: "GET",
+        url: `http://127.0.0.1:${port}/slow-ok`,
+        timeoutMs: 1e12,
+      });
+      expect(resOverflow.status).toBe(200);
+
+      let errMsg = "";
+      try {
+        await requestJson(
+          nodeHttpTransport,
+          { method: "GET", url: `http://127.0.0.1:${port}/emoji-err` },
+          "Test API",
+        );
+      } catch (error) {
+        errMsg = error instanceof Error ? error.message : String(error);
+      }
+      expect(errMsg).toContain("HTTP 500");
+      expect(errMsg.isWellFormed()).toBe(true);
+    } finally {
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
+  });
 });
