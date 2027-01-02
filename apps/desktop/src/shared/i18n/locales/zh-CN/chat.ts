@@ -389,6 +389,8 @@ export default {
   "threadActions.addScheduledTask": "添加定时任务",
   "threadActions.pin": "置顶",
   "threadActions.unpin": "取消置顶",
+  "threadActions.markAsRead": "标记为已读",
+  "threadActions.markAsUnread": "标记为未读",
   "threadActions.rename": "重命名",
   "threadActions.projects": "项目",
   "threadActions.removeFromProject": "从项目中移除",

@@ -670,3 +670,31 @@ test("busy receipt writes do not self-wake, but the timer still retries", async 
     await runtime.runPromise(dispatcher.stop);
   }
 }, 10_000);
+
+test("handles occurrence removal during validate() without corrupting store or throwing, and isolates stopHostWatch errors", async () => {
+  const { runtime, store, dispatcher, host } = await fixture();
+
+  // Case 1: pending occurrence disappears while host.validate() returns a blocked reason.
+  host.validate = async () => {
+    await runtime.runPromise(
+      store.update((state) => {
+        const draft = scheduleDraft(state);
+        for (const id of Object.keys(draft.occurrences)) delete draft.occurrences[id];
+        return draft;
+      }),
+    );
+    return "workspaceUnavailable";
+  };
+  await expect(runtime.runPromise(dispatcher.tick(host, 100))).resolves.toBeUndefined();
+  expect(Object.keys((await runtime.runPromise(store.read)).occurrences)).toEqual([]);
+
+  // Case 2: throwing host.subscribe teardown must not prevent stop() from interrupting loop and allowing restart.
+  const { runtime: runtime2, dispatcher: dispatcher2, host: host2 } = await fixture();
+  host2.subscribe = () => () => {
+    throw new Error("watcher unsubscribe failed");
+  };
+  await runtime2.runPromise(dispatcher2.start(host2));
+  await expect(runtime2.runPromise(dispatcher2.stop)).resolves.toBeUndefined();
+  await expect(runtime2.runPromise(dispatcher2.start(host2))).resolves.toBeUndefined();
+  await expect(runtime2.runPromise(dispatcher2.stop)).resolves.toBeUndefined();
+});
