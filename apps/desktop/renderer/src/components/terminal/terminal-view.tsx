@@ -870,6 +870,21 @@ export function TerminalView({
             className="h-6 w-44 bg-transparent px-1 text-xs text-heading outline-none placeholder:text-muted"
           />
           {searchQuery.length > 0 && (
+            <button
+              type="button"
+              aria-label={t("common:searchInput.clear")}
+              title={t("common:searchInput.clear")}
+              onClick={() => {
+                setSearchQuery("");
+                runSearch("next", "", true);
+                searchInputRef.current?.focus();
+              }}
+              className="flex size-4 shrink-0 cursor-pointer items-center justify-center rounded-full bg-contrast/[0.08] text-subtle outline-none transition-[background-color,color] duration-(--eta-duration-fast) hover:bg-contrast/[0.14] hover:text-heading focus-visible:ring-2 focus-visible:ring-focus-ring-400"
+            >
+              <X size={10} strokeWidth={2.2} aria-hidden="true" />
+            </button>
+          )}
+          {searchQuery.length > 0 && (
             <span
               className={`shrink-0 text-[11px] tabular-nums ${
                 searchResult.count > 0 && searchResult.index >= 0

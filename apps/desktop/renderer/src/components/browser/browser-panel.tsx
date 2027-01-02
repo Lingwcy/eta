@@ -14,6 +14,7 @@ import {
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { RunningIndicator } from "@/components/ui/running-indicator";
+import { Spinner } from "@/components/ui/spinner";
 import { ToastNotice } from "@/components/ui/toast";
 import type { BrowserTab, DesktopTabs } from "@/agent/desktop-tabs";
 import { useBrowserPage } from "@/browser/use-browser-page";
@@ -58,25 +59,27 @@ export function BrowserPanel({
     useBrowserPage(tab, visible, client, state);
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-surface">
-      <div className="flex h-10 shrink-0 items-center gap-1.5 border-b border-contrast/[0.06] px-2.5">
+      <div className="flex h-10 shrink-0 items-center gap-1.5 px-2.5">
         <div className="flex shrink-0 items-center gap-0.5">
           <Button
             variant="ghost-muted"
             size="icon-xs"
             aria-label={t("browser:browserPanel.goBack")}
+            title={t("browser:browserPanel.goBack")}
             disabled={!page?.canGoBack}
             onClick={() => command("back")}
           >
-            <ArrowLeft size={15} />
+            <ArrowLeft size={15} aria-hidden="true" />
           </Button>
           <Button
             variant="ghost-muted"
             size="icon-xs"
             aria-label={t("browser:browserPanel.goForward")}
+            title={t("browser:browserPanel.goForward")}
             disabled={!page?.canGoForward}
             onClick={() => command("forward")}
           >
-            <ArrowRight size={15} />
+            <ArrowRight size={15} aria-hidden="true" />
           </Button>
           <Button
             variant="ghost-muted"
@@ -86,10 +89,19 @@ export function BrowserPanel({
                 ? t("browser:browserPanel.stopLoading")
                 : t("browser:browserPanel.reloadPage")
             }
+            title={
+              page?.loading
+                ? t("browser:browserPanel.stopLoading")
+                : t("browser:browserPanel.reloadPage")
+            }
             disabled={!ready}
             onClick={() => command(page?.loading ? "stop" : "reload")}
           >
-            {page?.loading ? <X size={14} /> : <RotateCw size={14} />}
+            {page?.loading ? (
+              <X size={14} aria-hidden="true" />
+            ) : (
+              <RotateCw size={14} aria-hidden="true" />
+            )}
           </Button>
         </div>
         <form
@@ -97,7 +109,7 @@ export function BrowserPanel({
             event.preventDefault();
             void navigate();
           }}
-          className="mx-auto flex h-7 min-w-0 max-w-[1100px] flex-1 items-center gap-1.5 rounded-full bg-contrast/[0.045] px-2.5 transition-[background-color,box-shadow] duration-(--eta-duration-fast) hover:bg-contrast/[0.07] focus-within:bg-surface focus-within:ring-2 focus-within:ring-focus-ring-400/50"
+          className="group/address mx-auto flex h-7 min-w-0 max-w-[1100px] flex-1 items-center gap-1.5 rounded-full bg-contrast/[0.045] pr-1.5 pl-2.5 transition-[background-color,box-shadow] duration-(--eta-duration-fast) hover:bg-contrast/[0.07] focus-within:bg-surface focus-within:ring-2 focus-within:ring-focus-ring-400/50"
         >
           {tab.url ? (
             <Globe2 size={13} className="shrink-0 text-muted" aria-hidden="true" />
@@ -114,6 +126,20 @@ export function BrowserPanel({
             onFocus={(event) => event.target.select()}
             className="min-w-0 flex-1 bg-transparent text-xs text-strong outline-none placeholder:text-subtle"
           />
+          {address.length > 0 && (
+            <button
+              type="button"
+              aria-label={t("common:searchInput.clear")}
+              title={t("common:searchInput.clear")}
+              onClick={() => {
+                setAddress("");
+                addressInput.current?.focus();
+              }}
+              className="flex size-4 shrink-0 cursor-pointer items-center justify-center rounded-full bg-contrast/[0.08] text-subtle opacity-0 outline-none transition-[opacity,background-color,color] duration-(--eta-duration-fast) hover:bg-contrast/[0.14] hover:text-heading group-hover/address:opacity-100 group-focus-within/address:opacity-100 focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-focus-ring-400 [@media(hover:none)]:opacity-100"
+            >
+              <X size={10} strokeWidth={2.2} aria-hidden="true" />
+            </button>
+          )}
         </form>
         {page?.agent && (
           <div className="flex shrink-0 items-center gap-1.5 rounded-full bg-contrast/[0.045] py-0.5 pr-0.5 pl-2.5">
@@ -149,9 +175,10 @@ export function BrowserPanel({
               />
             )}
             {!ready && (
-              <div className="flex h-full items-center justify-center text-sm text-muted">
-                {t("browser:browserPanel.openingPage")}
-              </div>
+              <output className="flex h-full items-center justify-center gap-2 text-xs text-subtle">
+                <Spinner size="xs" />
+                <span>{t("browser:browserPanel.openingPage")}</span>
+              </output>
             )}
           </>
         ) : (

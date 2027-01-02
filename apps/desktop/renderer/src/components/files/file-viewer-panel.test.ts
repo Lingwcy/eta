@@ -469,12 +469,22 @@ test("FileViewerPanel supports in-file find via toolbar button and keyboard shor
   await act(async () => root!.render(createElement(Harness, { visible: true })));
   expect(registry.get("eta-file-find")?.ranges).toHaveLength(2);
 
-  // Escape closes the find bar and clears highlights.
-  const activeInput = container.querySelector<HTMLInputElement>(
+  // Clear button resets the query, clears highlights, and returns focus to the input.
+  const clearButton = container.querySelector<HTMLButtonElement>(
+    '[data-file-find-bar] button[aria-label="Clear search"]',
+  )!;
+  expect(clearButton).not.toBeNull();
+  await act(async () => clearButton.click());
+  const clearedInput = container.querySelector<HTMLInputElement>(
     '[data-file-find-bar] input[aria-label="Find in file"]',
   )!;
+  expect(clearedInput.value).toBe("");
+  expect(document.activeElement).toBe(clearedInput);
+  expect(registry.size).toBe(0);
+
+  // Escape closes the find bar and clears highlights.
   await act(async () => {
-    activeInput.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    clearedInput.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
   });
   expect(container.querySelector("[data-file-find-bar]")).toBeNull();
   expect(registry.size).toBe(0);
