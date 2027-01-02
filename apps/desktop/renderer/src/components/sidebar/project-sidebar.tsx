@@ -30,7 +30,7 @@ export function ProjectSidebar({
       <div className="flex items-center gap-0.5 pb-1">
         <div className="min-w-0 flex-1">
           <Button variant="ghost" size="row-compact" onClick={onNew} disabled={!canCreate}>
-            <SquarePen size={16} aria-hidden="true" />
+            <SquarePen size={14.5} aria-hidden="true" />
             <span className="min-w-0 truncate">{t("navigation:projectSidebar.newChat")}</span>
             <span className="ml-auto hidden shrink-0 whitespace-nowrap min-[901px]:block">
               <Kbd>⌘ N</Kbd>
@@ -46,13 +46,13 @@ export function ProjectSidebar({
             title={t("navigation:projectSidebar.recentChats")}
             onClick={onRecent}
           >
-            <Bell size={16} aria-hidden="true" />
+            <Bell size={14.5} aria-hidden="true" />
           </Button>
         )}
         {search}
       </div>
       {(recent || archived) && (
-        <div className="px-2 pt-2 pb-1.5 text-xs font-medium text-subtle">
+        <div className="px-2 pt-2 pb-1 text-[11px] font-medium text-muted">
           {recent
             ? t("navigation:projectSidebar.recentChats")
             : t("navigation:projectSidebar.archived")}

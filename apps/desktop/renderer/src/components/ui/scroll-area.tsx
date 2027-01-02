@@ -28,7 +28,7 @@ export function ScrollAreaViewport({ className, overscroll = "contain", ...props
   return (
     <BaseScrollArea.Viewport
       className={cn(
-        "h-full w-full rounded-[inherit] outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-border-strong",
+        "h-full w-full rounded-[inherit] outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-focus-ring-400/60",
         overscroll === "contain" ? "overscroll-contain" : "overscroll-auto",
         className,
       )}

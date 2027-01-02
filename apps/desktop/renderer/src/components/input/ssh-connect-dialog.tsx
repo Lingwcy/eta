@@ -10,6 +10,7 @@ import type {
 } from "@eta/core/shared/ssh";
 import { t } from "@/i18n";
 import { Dialog, DialogContent, DialogFooter, DialogHeader } from "@/components/ui/dialog";
+import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -235,13 +236,9 @@ export function SshConnectDialog({
               </Button>
             </form>
 
-            {(error || snapshot?.error) && (
-              <p role="alert" className="-mt-1 text-xs text-danger-text-600">
-                {error ?? snapshot?.error}
-              </p>
-            )}
+            {(error || snapshot?.error) && <Alert>{error ?? snapshot?.error}</Alert>}
 
-            <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-contrast/[0.04] px-2.5 py-1.5 text-xs">
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-contrast/[0.035] px-3 py-1.5 text-xs">
               <div className="flex min-w-0 items-center gap-1.5">
                 <span className="shrink-0 text-subtle">{t("chat:sshDialog.sshConfigLabel")}</span>
                 <span
@@ -271,7 +268,7 @@ export function SshConnectDialog({
               ) : hosts.length === 0 ? (
                 <p className="px-1 py-2 text-xs text-muted">{t("chat:sshDialog.noHosts")}</p>
               ) : (
-                <ScrollAreaRoot className="rounded-lg bg-contrast/[0.03]">
+                <ScrollAreaRoot className="rounded-xl bg-contrast/[0.03]">
                   <ScrollAreaViewport className="h-auto max-h-[210px]" overscroll="auto">
                     <ScrollAreaContent gutter="overlay">
                       <div className="flex flex-col gap-0.5 p-1">
