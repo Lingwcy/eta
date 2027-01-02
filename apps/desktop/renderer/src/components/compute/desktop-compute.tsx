@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { CircleAlert, CreditCard, Plus, RefreshCw, Trash2 } from "lucide-react";
+import { CircleAlert, Cpu, CreditCard, Plus, RefreshCw, Trash2 } from "lucide-react";
 import { getOwn, type ComputeSnapshot, type ComputeSwitchImpact } from "@eta/compute/types";
 import { t } from "@/i18n";
 import { localizedMessage, type Message } from "@/i18n/messages";
@@ -8,7 +8,7 @@ import { DesktopLayout } from "@/components/desktop-layout";
 import { NavigationRail } from "@/components/sidebar/navigation-rail";
 import { Button } from "@/components/ui/button";
 import { MenuItem, MenuSeparator } from "@/components/ui/menu";
-import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
+import { Dialog, DialogContent, DialogFooter, DialogHeader } from "@/components/ui/dialog";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { SegmentedControl } from "@/components/ui/segmented-control";
 import { Spinner } from "@/components/ui/spinner";
@@ -220,7 +220,7 @@ export function DesktopCompute({
               <>
                 <header className="flex items-center justify-between gap-4">
                   <h2
-                    className="min-w-0 truncate text-[22px] font-semibold tracking-tight text-heading"
+                    className="min-w-0 truncate text-[20px] font-semibold tracking-tight text-heading"
                     title={account.configPath}
                   >
                     {account.label}
@@ -280,15 +280,15 @@ export function DesktopCompute({
 
                 {problem && (
                   <p
-                    className="mt-3 flex items-start gap-1.5 text-xs text-danger-text-600"
+                    className="mt-3 flex items-start gap-2 rounded-xl bg-danger-tint-50/75 px-3 py-2 text-xs text-danger-text-600"
                     title={problem}
                   >
-                    <CircleAlert size={13} className="mt-px shrink-0" aria-hidden="true" />
+                    <CircleAlert size={13.5} className="mt-0.5 shrink-0" aria-hidden="true" />
                     <span className="line-clamp-2 min-w-0 break-words">{problem}</span>
                   </p>
                 )}
 
-                <div className="mt-7">
+                <div className="mt-5">
                   <SegmentedControl
                     aria-label={t("compute:section.label")}
                     value={visibleSection}
@@ -390,9 +390,12 @@ export function DesktopCompute({
               </>
             ) : snapshot ? (
               <div className="flex flex-col items-center gap-3 py-24 text-center">
-                <p className="text-sm text-subtle">{t("compute:empty.title")}</p>
-                <Button size="sm" onClick={() => setAdding(true)}>
-                  <Plus size={14} />
+                <div className="flex size-10 items-center justify-center rounded-xl bg-contrast/[0.04] text-subtle">
+                  <Cpu size={19} strokeWidth={1.6} aria-hidden="true" />
+                </div>
+                <p className="text-xs text-subtle">{t("compute:empty.title")}</p>
+                <Button size="compact" onClick={() => setAdding(true)}>
+                  <Plus size={13.5} />
                   {t("compute:sidebar.addAccount")}
                 </Button>
               </div>
@@ -421,16 +424,17 @@ export function DesktopCompute({
         {pendingSwitch && (
           <DialogContent variant="compact-form">
             <div className="flex flex-col gap-3">
-              <DialogTitle className="text-sm font-medium text-foreground">
-                {t("compute:switch.title", { label: pendingSwitch.targetLabel })}
-              </DialogTitle>
-              <p className="text-xs text-subtle">
+              <DialogHeader
+                title={t("compute:switch.title", { label: pendingSwitch.targetLabel })}
+                closeLabel={t("compute:action.cancel")}
+              />
+              <p className="text-xs/5 text-subtle">
                 {t("compute:switch.body", {
                   sessions: pendingSwitch.impact.activeSessionCount,
                   tunnels: pendingSwitch.impact.activeTunnelCount,
                 })}
               </p>
-              <div className="mt-1 flex justify-end gap-2">
+              <DialogFooter>
                 <Button variant="ghost-muted" size="compact" onClick={() => setPendingSwitch(null)}>
                   {t("compute:action.cancel")}
                 </Button>
@@ -444,7 +448,7 @@ export function DesktopCompute({
                 >
                   {t("compute:switch.confirm")}
                 </Button>
-              </div>
+              </DialogFooter>
             </div>
           </DialogContent>
         )}

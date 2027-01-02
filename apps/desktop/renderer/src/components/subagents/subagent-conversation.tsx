@@ -22,9 +22,9 @@ import { ApprovalNotice } from "@/components/chat/approval-notice";
 const statusDots: Record<SubagentSummary["status"], string> = {
   running: "bg-brand",
   queued: "bg-contrast/30",
-  paused: "bg-warning-500",
-  completed: "bg-success-500",
-  failed: "bg-danger-500",
+  paused: "bg-warning-text-500",
+  completed: "bg-success-text-500",
+  failed: "bg-danger-fill-500",
   stopped: "bg-contrast/25",
 };
 
