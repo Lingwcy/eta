@@ -125,6 +125,19 @@ test("Windows editor discovery prefers .exe/.cmd/.bat over extensionless POSIX s
     spawnDetached,
   });
   expect(spawnDetached).toHaveBeenCalledWith("C:\\Tools\\zed\\zed.exe", ["C:\\repo\\main.ts:7:3"]);
+
+  // Case-insensitive `Path` key and quoted PATH segments are resolved cleanly on Windows.
+  const caseAndQuoted = await detectInstalledEditors({
+    platform: "win32",
+    env: {
+      Path: '"C:\\Users\\dev\\AppData\\Local\\Programs\\Microsoft VS Code\\bin"; "C:\\Tools\\zed"',
+    },
+    exists: async (target) => existing.has(target),
+  });
+  expect(caseAndQuoted).toEqual([
+    { id: "vscode", name: "Visual Studio Code" },
+    { id: "zed", name: "Zed" },
+  ]);
 });
 
 test("default filesystem existence check ignores directories matching editor command names in PATH", async () => {

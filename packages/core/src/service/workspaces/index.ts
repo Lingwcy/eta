@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
-import { mkdir, mkdtemp, realpath, stat } from "node:fs/promises";
+import { mkdir, mkdtemp, realpath, rm, stat } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import { Context, DateTime, Effect, Layer } from "effect";
 import { CatalogService } from "../catalog/index.ts";
@@ -44,14 +44,15 @@ export class WorkspaceService extends Context.Service<
           ),
         get,
         temporary: Effect.fn("WorkspaceService.temporary")(function* (requestId?: string) {
-          const id = requestId
-            ? createHash("sha256").update(requestId).digest("hex")
+          const normalizedRequestId = requestId && requestId.length > 0 ? requestId : undefined;
+          const id = normalizedRequestId
+            ? createHash("sha256").update(normalizedRequestId).digest("hex")
             : randomUUID();
           const existing = (yield* catalog.read).workspaces.find(
             (value) =>
-              requestId !== undefined &&
+              normalizedRequestId !== undefined &&
               value.kind === "temporary" &&
-              value.requestId === requestId,
+              value.requestId === normalizedRequestId,
           );
           if (existing) return existing;
           const cwd = yield* adapter("无法创建临时工作区", async () => {
@@ -74,18 +75,29 @@ export class WorkspaceService extends Context.Service<
             kind: "temporary",
             cwd,
             createdAt: DateTime.toEpochMillis(yield* DateTime.now),
-            ...(requestId ? { requestId } : {}),
+            ...(normalizedRequestId ? { requestId: normalizedRequestId } : {}),
           };
-          yield* catalog.update((state) => {
-            const existing = state.workspaces.find(
-              (value) => value.kind === "temporary" && value.cwd === cwd,
-            );
-            if (existing) {
-              result = existing;
-              return state;
-            }
-            return { ...state, workspaces: [...state.workspaces, result] };
-          });
+          const cleanupDirectory = Effect.promise(() =>
+            rm(cwd, { recursive: true, force: true }).catch(() => undefined),
+          );
+          yield* catalog
+            .update((state) => {
+              const existing = state.workspaces.find(
+                (value) =>
+                  value.kind === "temporary" &&
+                  ((normalizedRequestId !== undefined && value.requestId === normalizedRequestId) ||
+                    value.cwd === cwd),
+              );
+              if (existing) {
+                result = existing;
+                return state;
+              }
+              return { ...state, workspaces: [...state.workspaces, result] };
+            })
+            .pipe(Effect.tapError(() => cleanupDirectory));
+          if (result.cwd !== cwd) {
+            yield* cleanupDirectory;
+          }
           return result;
         }),
         validate: Effect.fn("WorkspaceService.validate")(function* (id: string) {

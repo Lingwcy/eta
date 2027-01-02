@@ -1,8 +1,39 @@
-import { writeFile as fsWriteFile } from "node:fs/promises";
+import { randomUUID } from "node:crypto";
+import { rename, rm, writeFile as fsWriteFile } from "node:fs/promises";
+import { dirname, join } from "node:path";
 import { CoreError } from "@eta/core/service/errors";
 
 export const MAX_MARKDOWN_FILENAME_LENGTH = 255;
 export const MAX_MARKDOWN_CONTENT_BYTES = 20 * 1024 * 1024;
+
+const WINDOWS_RESERVED_NAME_RE = /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i;
+
+function sliceUtf16Safe(value: string, maxUnits: number): string {
+  if (value.length <= maxUnits) return value;
+  let end = maxUnits;
+  if (
+    end > 0 &&
+    end < value.length &&
+    value.charCodeAt(end - 1) >= 0xd800 &&
+    value.charCodeAt(end - 1) <= 0xdbff &&
+    value.charCodeAt(end) >= 0xdc00 &&
+    value.charCodeAt(end) <= 0xdfff
+  ) {
+    end -= 1;
+  }
+  return value.slice(0, end);
+}
+
+async function writeFileAtomically(filePath: string, content: string): Promise<void> {
+  const tempPath = join(dirname(filePath), `.eta-export-${process.pid}-${randomUUID()}.tmp`);
+  try {
+    await fsWriteFile(tempPath, content, { encoding: "utf8", flag: "wx" });
+    await rename(tempPath, filePath);
+  } catch (error) {
+    await rm(tempPath, { force: true }).catch(() => {});
+    throw error;
+  }
+}
 
 export interface SaveMarkdownFileInput {
   readonly defaultName: string;
@@ -17,15 +48,21 @@ export interface SaveMarkdownFileResult {
 /** Strips path segments, control bytes, and invalid filename chars, ensuring a `.md` extension. */
 export function sanitizeMarkdownFilename(raw: string): string {
   const withoutControls = Array.from(raw.trim())
-    .map((ch) => (ch.charCodeAt(0) < 32 ? "-" : ch))
+    .map((ch) => (ch.charCodeAt(0) < 32 || ch.charCodeAt(0) === 127 ? "-" : ch))
     .join("");
   const withoutExt = withoutControls.replace(/^.*[/\\]/, "").replace(/\.md$/i, "");
-  const base = withoutExt
-    .replace(/[<>:"/\\|?*\s]+/g, "-")
-    .replace(/-+/g, "-")
-    .replace(/^-+|-+$/g, "")
-    .slice(0, 120);
-  return base ? `${base}.md` : "chat.md";
+  let base = sliceUtf16Safe(
+    withoutExt
+      .replace(/[<>:"/\\|?*\s]+/g, "-")
+      .replace(/-+/g, "-")
+      .replace(/^[-.]+|[-.]+$/g, ""),
+    120,
+  ).replace(/[-.]+$/, "");
+  if (!base) return "chat.md";
+  if (WINDOWS_RESERVED_NAME_RE.test(base)) {
+    base = `chat-${base}`;
+  }
+  return `${base}.md`;
 }
 
 export function validateSaveMarkdownInput(raw: unknown): SaveMarkdownFileInput {
@@ -49,7 +86,7 @@ export async function saveMarkdownFileWithDialog({
   input,
   title,
   showSaveDialog,
-  writeFile = (filePath, content) => fsWriteFile(filePath, content, "utf8"),
+  writeFile = writeFileAtomically,
 }: {
   readonly input: SaveMarkdownFileInput;
   readonly title: string;
