@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { getSharedHighlighter, type ThemedToken } from "@pierre/diffs";
 import {
@@ -10,6 +10,7 @@ import {
   FileDiff,
   Folder,
   RotateCw,
+  Search,
   X,
 } from "lucide-react";
 import { useResolvedTheme } from "@/appearance";
@@ -25,6 +26,18 @@ import type {
   OpenFileTargetMode,
   WorkspaceFilePreviewResult,
 } from "../../../../src/shared/workspace-files.ts";
+import {
+  applyFileFindHighlights,
+  clearFileFindHighlights,
+  EMPTY_FILE_FIND_RESULT,
+  findFileMatches,
+  readFileSelectionQuery,
+  reconcileFileFindIndex,
+  shouldHandleFileFindShortcut,
+  stepFileFindIndex,
+  type FileFindMatch,
+} from "./file-find";
+import { FileFindBar } from "./file-find-bar";
 import { FileTypeIcon } from "./file-type-icon";
 
 interface HighlightState {
@@ -51,6 +64,7 @@ export function FileViewerPanel({
   onOpenDiff,
   editors,
   cloud,
+  visible = true,
 }: {
   tabs: readonly OpenFileTab[];
   active: OpenFileTab;
@@ -62,6 +76,7 @@ export function FileViewerPanel({
   onOpenDiff?: (path: string) => void;
   editors: readonly FileEditorOption[];
   cloud: boolean;
+  visible?: boolean;
 }) {
   useTranslation();
   const theme = useResolvedTheme() === "dark" ? "pierre-dark" : "pierre-light";
@@ -80,8 +95,25 @@ export function FileViewerPanel({
   const [highlight, setHighlight] = useState<HighlightState>();
   const [copiedPath, setCopiedPath] = useState<string>();
   const [copyStatus, setCopyStatus] = useState("");
+  const [findOpen, setFindOpen] = useState(false);
+  const [findQuery, setFindQuery] = useState("");
+  const [matchCase, setMatchCase] = useState(false);
+  const [findFocusRequestId, setFindFocusRequestId] = useState(0);
+  const [scrollMatchRequestId, setScrollMatchRequestId] = useState(0);
+  const [findSelection, setFindSelection] = useState<{
+    readonly identity: string;
+    readonly query: string;
+    readonly matchCase: boolean;
+    readonly index: number;
+    readonly preferredMatch?: FileFindMatch;
+  }>({ identity: "", query: "", matchCase: false, index: -1 });
   const copyTimerRef = useRef<number | undefined>(undefined);
+  const panelRef = useRef<HTMLDivElement>(null);
+  const toolbarRef = useRef<HTMLDivElement>(null);
+  const viewportRef = useRef<HTMLDivElement>(null);
   const targetLineRef = useRef<HTMLDivElement>(null);
+  const activeMatchLineRef = useRef<HTMLDivElement>(null);
+  const highlightOwnerRef = useRef(Symbol("file-find"));
 
   useEffect(
     () => () => {
@@ -173,6 +205,133 @@ export function FileViewerPanel({
       ? highlight.tokens
       : undefined;
 
+  const findActive = visible && findOpen && Boolean(readyPreview);
+  const findResult = useMemo(
+    () =>
+      findActive && findQuery.length > 0
+        ? findFileMatches(lines, findQuery, { matchCase })
+        : EMPTY_FILE_FIND_RESULT,
+    [findActive, findQuery, lines, matchCase],
+  );
+
+  const activeMatchIndex = useMemo(() => {
+    if (!findActive || findResult.matches.length === 0) return -1;
+    if (
+      findSelection.identity === resourceIdentity &&
+      findSelection.query === findQuery &&
+      findSelection.matchCase === matchCase
+    ) {
+      return reconcileFileFindIndex(
+        findSelection.preferredMatch,
+        findResult.matches,
+        findSelection.index,
+      );
+    }
+    return 0;
+  }, [findActive, findQuery, findResult.matches, findSelection, matchCase, resourceIdentity]);
+
+  const activeMatch = activeMatchIndex >= 0 ? findResult.matches[activeMatchIndex] : undefined;
+  const activeMatchLineNumber = activeMatch?.lineNumber;
+
+  const openFind = useCallback(() => {
+    if (!readyPreview) return;
+    const selected = readFileSelectionQuery(viewportRef.current, window.getSelection());
+    if (selected) {
+      setFindQuery(selected);
+      setScrollMatchRequestId((id) => id + 1);
+    }
+    setFindOpen(true);
+    setFindFocusRequestId((id) => id + 1);
+  }, [readyPreview]);
+
+  const closeFind = useCallback(() => {
+    setFindOpen(false);
+    viewportRef.current?.focus({ preventScroll: true });
+  }, []);
+
+  const handleToggleFind = useCallback(() => {
+    if (findOpen) closeFind();
+    else openFind();
+  }, [closeFind, findOpen, openFind]);
+
+  const handleFindQueryChange = useCallback((nextQuery: string) => {
+    setFindQuery(nextQuery);
+    setScrollMatchRequestId((id) => id + 1);
+  }, []);
+
+  const handleToggleMatchCase = useCallback(() => {
+    setMatchCase((current) => !current);
+    setScrollMatchRequestId((id) => id + 1);
+  }, []);
+
+  const handleStepMatch = useCallback(
+    (delta: 1 | -1) => {
+      if (findResult.matches.length === 0) return;
+      const nextIndex = stepFileFindIndex(activeMatchIndex, findResult.matches.length, delta);
+      if (nextIndex < 0) return;
+      setFindSelection({
+        identity: resourceIdentity,
+        query: findQuery,
+        matchCase,
+        index: nextIndex,
+        preferredMatch: findResult.matches[nextIndex],
+      });
+      setScrollMatchRequestId((id) => id + 1);
+    },
+    [activeMatchIndex, findQuery, findResult.matches, matchCase, resourceIdentity],
+  );
+
+  useEffect(() => {
+    if (!visible) return;
+    const mac =
+      typeof navigator !== "undefined" && /Mac|iPhone|iPad|iPod/i.test(navigator.userAgent);
+    const onKeyDown = (event: KeyboardEvent) => {
+      const action = shouldHandleFileFindShortcut(event, {
+        mac,
+        findOpen: findOpen && Boolean(readyPreview),
+        roots: [panelRef.current, toolbarRef.current],
+      });
+      if (!action) return;
+      if (action === "open") {
+        if (!readyPreview) return;
+        event.preventDefault();
+        openFind();
+      } else if (action === "next" || action === "previous") {
+        event.preventDefault();
+        handleStepMatch(action === "next" ? 1 : -1);
+      } else if (action === "close") {
+        event.preventDefault();
+        closeFind();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [closeFind, findOpen, handleStepMatch, openFind, readyPreview, visible]);
+
+  useEffect(() => {
+    const owner = highlightOwnerRef.current;
+    if (!findActive || findResult.matches.length === 0) {
+      clearFileFindHighlights(owner);
+      return;
+    }
+    applyFileFindHighlights({
+      root: viewportRef.current,
+      matches: findResult.matches,
+      activeIndex: activeMatchIndex,
+      owner,
+    });
+  }, [activeMatchIndex, findActive, findResult.matches, resourceIdentity, tokens]);
+
+  useEffect(() => {
+    const owner = highlightOwnerRef.current;
+    return () => clearFileFindHighlights(owner);
+  }, []);
+
+  useEffect(() => {
+    if (!findActive || activeMatchLineNumber === undefined) return;
+    activeMatchLineRef.current?.scrollIntoView?.({ block: "center" });
+  }, [activeMatchLineNumber, findActive, scrollMatchRequestId]);
+
   const breadcrumbSegments = useMemo(() => {
     if (readyPreview) return splitPathSegments(readyPreview.displayPath, readyPreview.rootName);
     if (preview) return splitPathSegments(preview.displayPath);
@@ -202,78 +361,102 @@ export function FileViewerPanel({
   };
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
+    <div
+      ref={panelRef}
+      data-file-viewer-panel
+      className="flex min-h-0 flex-1 flex-col overflow-hidden"
+    >
       <ToastNotice message={actionError} />
       <InspectorToolbar>
         <div
-          role="tablist"
-          aria-label={t("inspector:inspectorTabs.files")}
-          className="flex min-w-0 flex-1 items-center gap-0.5 overflow-x-auto"
+          ref={toolbarRef}
+          data-file-viewer-panel
+          className="flex min-w-0 flex-1 items-center gap-0.5"
         >
-          {tabs.map((tab) => {
-            const selected = tab.key === active.key;
-            return (
-              <div
-                key={tab.key}
-                className={cn(
-                  "group flex h-6 max-w-44 shrink-0 items-center rounded-md text-xs transition-colors",
-                  selected
-                    ? "bg-contrast/[0.07] font-medium text-heading"
-                    : "text-subtle hover:bg-contrast/[0.045] hover:text-heading",
-                )}
-              >
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={selected}
-                  title={tab.path}
-                  onClick={() => onSelect(tab.key)}
-                  className="flex h-full min-w-0 items-center gap-1.5 rounded-l-md px-2 outline-none focus-visible:ring-2 focus-visible:ring-focus-ring-400"
-                >
-                  <FileTypeIcon name={tab.name} size={13} />
-                  <span className="truncate">{tab.name}</span>
-                </button>
-                <button
-                  type="button"
-                  aria-label={t("inspector:fileViewer.closeTab", { name: tab.name })}
-                  onClick={() => onClose(tab.key)}
+          <div
+            role="tablist"
+            aria-label={t("inspector:inspectorTabs.files")}
+            className="flex min-w-0 flex-1 items-center gap-0.5 overflow-x-auto"
+          >
+            {tabs.map((tab) => {
+              const selected = tab.key === active.key;
+              return (
+                <div
+                  key={tab.key}
                   className={cn(
-                    "mr-0.5 flex size-4 shrink-0 items-center justify-center rounded-sm text-muted outline-none transition-colors hover:bg-surface-hover hover:text-heading focus-visible:ring-2 focus-visible:ring-focus-ring-400",
-                    selected ? "opacity-80" : "opacity-0 group-hover:opacity-80 focus:opacity-100",
+                    "group flex h-6 max-w-44 shrink-0 items-center rounded-md text-xs transition-colors",
+                    selected
+                      ? "bg-contrast/[0.07] font-medium text-heading"
+                      : "text-subtle hover:bg-contrast/[0.045] hover:text-heading",
                   )}
                 >
-                  <X size={11} aria-hidden="true" />
-                </button>
-              </div>
-            );
-          })}
-        </div>
-        {canViewDiff && readyPreview && (
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={selected}
+                    title={tab.path}
+                    onClick={() => onSelect(tab.key)}
+                    className="flex h-full min-w-0 items-center gap-1.5 rounded-l-md px-2 outline-none focus-visible:ring-2 focus-visible:ring-focus-ring-400"
+                  >
+                    <FileTypeIcon name={tab.name} size={13} />
+                    <span className="truncate">{tab.name}</span>
+                  </button>
+                  <button
+                    type="button"
+                    aria-label={t("inspector:fileViewer.closeTab", { name: tab.name })}
+                    onClick={() => onClose(tab.key)}
+                    className={cn(
+                      "mr-0.5 flex size-4 shrink-0 items-center justify-center rounded-sm text-muted outline-none transition-colors hover:bg-surface-hover hover:text-heading focus-visible:ring-2 focus-visible:ring-focus-ring-400",
+                      selected
+                        ? "opacity-80"
+                        : "opacity-0 group-hover:opacity-80 focus:opacity-100",
+                    )}
+                  >
+                    <X size={11} aria-hidden="true" />
+                  </button>
+                </div>
+              );
+            })}
+          </div>
           <Button
             variant="ghost-muted"
             size="icon-tiny"
-            aria-label={t("inspector:fileViewer.viewDiff")}
-            title={t("inspector:fileViewer.viewDiff")}
-            onClick={() => onOpenDiff?.(readyPreview.displayPath)}
+            selected={findOpen && Boolean(readyPreview)}
+            aria-pressed={findOpen && Boolean(readyPreview)}
+            aria-label={t("inspector:fileViewer.find")}
+            title={t("inspector:fileViewer.find")}
+            disabled={!readyPreview}
+            onClick={handleToggleFind}
           >
-            <FileDiff size={14} aria-hidden="true" />
+            <Search size={13} aria-hidden="true" />
           </Button>
-        )}
-        <Button
-          variant="ghost-muted"
-          size="icon-tiny"
-          aria-label={t("inspector:fileViewer.refresh")}
-          title={t("inspector:fileViewer.refresh")}
-          onClick={() => onRefresh(active.key)}
-        >
-          <RotateCw
-            size={13}
-            className={
-              loadingIdentity === resourceIdentity ? "motion-safe:animate-spin" : undefined
-            }
-            aria-hidden="true"
-          />
-        </Button>
+          {canViewDiff && readyPreview && (
+            <Button
+              variant="ghost-muted"
+              size="icon-tiny"
+              aria-label={t("inspector:fileViewer.viewDiff")}
+              title={t("inspector:fileViewer.viewDiff")}
+              onClick={() => onOpenDiff?.(readyPreview.displayPath)}
+            >
+              <FileDiff size={14} aria-hidden="true" />
+            </Button>
+          )}
+          <Button
+            variant="ghost-muted"
+            size="icon-tiny"
+            aria-label={t("inspector:fileViewer.refresh")}
+            title={t("inspector:fileViewer.refresh")}
+            onClick={() => onRefresh(active.key)}
+          >
+            <RotateCw
+              size={13}
+              className={
+                loadingIdentity === resourceIdentity ? "motion-safe:animate-spin" : undefined
+              }
+              aria-hidden="true"
+            />
+          </Button>
+        </div>
       </InspectorToolbar>
 
       <div className="flex h-8 shrink-0 items-center gap-2 border-b border-contrast/[0.06] bg-contrast/[0.02] px-3">
@@ -380,13 +563,31 @@ export function FileViewerPanel({
         </div>
       </div>
 
+      <FileFindBar
+        open={findOpen && Boolean(readyPreview)}
+        query={findQuery}
+        matchCase={matchCase}
+        activeIndex={activeMatchIndex}
+        total={findResult.matches.length}
+        truncated={findResult.truncated}
+        focusRequestId={findFocusRequestId}
+        onQueryChange={handleFindQueryChange}
+        onToggleMatchCase={handleToggleMatchCase}
+        onStep={handleStepMatch}
+        onClose={closeFind}
+      />
+
       {readyPreview?.truncated && (
         <div className="shrink-0 border-b border-contrast/[0.05] bg-warning-tint-50/80 px-3 py-1.5 text-[11px] font-medium text-warning-text-600">
           {t("inspector:fileViewer.truncated", { lines: readyPreview.totalLines })}
         </div>
       )}
 
-      <div className="min-h-0 flex-1 overflow-auto bg-surface">
+      <div
+        ref={viewportRef}
+        tabIndex={0}
+        className="min-h-0 flex-1 overflow-auto bg-surface outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-focus-ring-400/60"
+      >
         {isInitialLoading ? (
           <output className="block p-4 text-xs text-subtle">
             {t("inspector:fileViewer.loading")}
@@ -435,23 +636,29 @@ export function FileViewerPanel({
                 targetEnd !== undefined &&
                 lineNumber >= targetStart &&
                 lineNumber <= targetEnd;
+              const isActiveFindLine = findActive && lineNumber === activeMatchLineNumber;
               const lineTokens = tokens?.[index];
               return (
                 <div
                   key={lineNumber}
-                  ref={lineNumber === targetStart ? targetLineRef : undefined}
+                  ref={(node) => {
+                    if (lineNumber === targetStart) targetLineRef.current = node;
+                    if (isActiveFindLine) activeMatchLineRef.current = node;
+                  }}
                   data-line={lineNumber}
                   data-highlighted-line={isHighlighted ? "true" : undefined}
+                  data-find-active-line={isActiveFindLine ? "true" : undefined}
                   className={cn(
                     "flex items-start px-3",
                     isHighlighted &&
                       "bg-info-tint-100/65 shadow-[inset_2px_0_0_0_var(--color-info-border-500)]",
+                    isActiveFindLine && !isHighlighted && "bg-warning-tint-50/70",
                   )}
                 >
                   <span className="mr-4 inline-block w-10 shrink-0 select-none text-right tabular-nums text-muted">
                     {lineNumber}
                   </span>
-                  <span className="whitespace-pre">
+                  <span data-file-line-content className="whitespace-pre">
                     {lineTokens
                       ? lineTokens.map((token, tokenIndex) => (
                           <span
