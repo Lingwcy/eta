@@ -31,6 +31,82 @@ test("buildThreadMarkdownFilename produces safe filenames and falls back to thre
   expect(buildThreadMarkdownFilename("Fix <auth>: login?", "thread-123")).toBe("Fix-auth-login.md");
   expect(buildThreadMarkdownFilename("notes.md", "thread-123")).toBe("notes.md");
   expect(buildThreadMarkdownFilename("   ", "bot:abc_42")).toBe("chat-botabc_42.md");
+  expect(buildThreadMarkdownFilename("..", "thread-123")).toBe("chat-thread-123.md");
+  expect(buildThreadMarkdownFilename(".hidden.", "thread-123")).toBe("hidden.md");
+  expect(buildThreadMarkdownFilename("CON", "thread-123")).toBe("chat-CON.md");
+  expect(buildThreadMarkdownFilename("nul.txt", "thread-123")).toBe("chat-nul.txt.md");
+  const emojiTitle = `${"a".repeat(79)}😀tail`;
+  const emojiFilename = buildThreadMarkdownFilename(emojiTitle, "thread-123");
+  expect(emojiFilename).toBe(`${"a".repeat(79)}.md`);
+  expect(emojiFilename.isWellFormed()).toBe(true);
+});
+
+test("formatThreadAsMarkdown guards out-of-range dates, surrogate truncation, multiline metadata, and backticks in inline code", () => {
+  const emojiLog = `${"x".repeat(MAX_EXPORT_TOOL_OUTPUT_CHARS - 1)}😀after`;
+  const userPrompt = serializeComposerPrompt("Check file", [
+    {
+      kind: "file",
+      label: "backtick.ts",
+      path: "src/`quoted`/app.ts",
+      meta: "L1\nL2",
+      content: "export {};",
+    },
+  ]);
+  const snapshot: AgentSnapshot = {
+    configuration: {
+      model: { provider: "acme", modelId: "model`v1" },
+      thinkingLevel: "off",
+    },
+    transcript: [
+      {
+        id: "u1",
+        type: "message",
+        message: { role: "user", content: userPrompt, timestamp: 1 },
+      },
+      {
+        id: "a1",
+        type: "message",
+        message: fauxAssistantMessage(
+          [fauxToolCall("bash", { command: "echo hi" }, { id: "c1" })],
+          {
+            timestamp: 2,
+          },
+        ),
+      },
+      {
+        id: "r1",
+        type: "message",
+        message: {
+          role: "toolResult",
+          toolCallId: "c1",
+          toolName: "bash",
+          content: [{ type: "text", text: emojiLog }],
+          isError: false,
+          timestamp: 3,
+        },
+      },
+    ],
+    toolIntents: { c1: "Line one\nLine two" },
+    operation: null,
+    lastResult: null,
+    faulted: false,
+  };
+
+  const md = formatThreadAsMarkdown({
+    thread: { id: "t-edge", title: "Title\nInjected", createdAt: 9e15 },
+    snapshot,
+    projectName: "proj\nbreak",
+    workspacePath: "/tmp/`work`/repo",
+  });
+
+  expect(md).toContain("# Title Injected\n");
+  expect(md).toContain("**Project:** proj break");
+  expect(md).toContain("**Workspace:** ``/tmp/`work`/repo``");
+  expect(md).toContain("**Model:** ``acme/model`v1``");
+  expect(md).not.toContain("**Created:**");
+  expect(md).toContain("> Attached: ``src/`quoted`/app.ts`` (L1 L2)");
+  expect(md).toContain("<summary>Tool: <code>bash</code> — Line one Line two</summary>");
+  expect(md.isWellFormed()).toBe(true);
 });
 
 test("formatThreadAsMarkdown formats user contexts, media notes, merged assistant steps, safe fences, and truncation", () => {
