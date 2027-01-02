@@ -140,3 +140,44 @@ test("streaming deltas with a large image fit a bounded heap without re-serializ
     "snapshot delta encoder stayed within heap budget without serializing unchanged images",
   );
 }, 25_000);
+
+test("sameSnapshotValue aligns non-finite numbers with JSON, encoder stays atomic on stringify errors, and decoder rejects malformed frames", () => {
+  expect(sameSnapshotValue(Number.NaN, Number.NaN)).toBe(true);
+  expect(sameSnapshotValue(Number.NaN, null)).toBe(true);
+  expect(sameSnapshotValue(Number.POSITIVE_INFINITY, null)).toBe(true);
+
+  const encoder = new SnapshotDeltaEncoder();
+  const decoder = new SnapshotDeltaDecoder();
+  const base = snapshot(["one", "two"]);
+  const first = encoder.encode(base);
+  expect(decoder.decode(first.event, first.data)).toEqual(base);
+
+  // A serialization failure must not advance encoder revision or overwrite its baseline.
+  const bad = {
+    ...snapshot(["one", "two", "three"]),
+    snapshot: { ...snapshot(["one", "two", "three"]).snapshot, badField: 1n },
+  } as unknown as SnapshotResponse;
+  expect(() => encoder.encode(bad)).toThrow();
+
+  const next = snapshot(["one", "two", "recovered"]);
+  const delta = encoder.encode(next);
+  expect(decoder.decode(delta.event, delta.data)).toEqual(next);
+
+  // Malformed snapshot or delta payloads reject cleanly without throwing TypeError or corrupting state.
+  expect(() => decoder.decode("snapshot", "null")).toThrow("sequence");
+  expect(() => decoder.decode("snapshot", "{}")).toThrow("sequence");
+  expect(() => decoder.decode("snapshot-delta", "null")).toThrow("sequence");
+  expect(() =>
+    decoder.decode(
+      "snapshot-delta",
+      JSON.stringify({
+        version: 1,
+        base: 1,
+        revision: 2,
+        contextTokens: 3,
+        snapshot: null,
+        transcript: { prefix: 0, suffix: 0, insert: [] },
+      }),
+    ),
+  ).toThrow("sequence");
+});
