@@ -4,6 +4,7 @@ import { ChevronLeft, RefreshCw } from "lucide-react";
 import type { QuotaWindow } from "@eta/core/shared/subscription-quota";
 import { Button } from "@/components/ui/button";
 import { ScrollArea } from "@/components/ui/scroll-area";
+import { Spinner } from "@/components/ui/spinner";
 import { useSubscriptionQuota } from "@/agent/use-subscription-quota";
 import {
   groupQuotaWindows,
@@ -121,14 +122,15 @@ export function HarnessUsagePanel({
       <ScrollArea gutter="overlay" className="min-h-0 flex-1">
         <div className="space-y-3 px-1.5 pt-1 pb-2">
           {loading && !windows.length && (
-            <p className="py-8 text-center text-xs text-subtle">
-              {t("settings:subscriptionQuota.loading")}
-            </p>
+            <div className="flex items-center justify-center gap-2 py-8 text-xs text-subtle">
+              <Spinner size="xs" />
+              <span>{t("settings:subscriptionQuota.loading")}</span>
+            </div>
           )}
           {groups.map((section, sectionIndex) => (
             <div key={section.group ?? sectionIndex} className="space-y-1">
               {section.group && (
-                <p className="px-1 text-[11px] font-medium text-subtle">{section.group}</p>
+                <p className="px-1 text-[11px] font-medium text-muted">{section.group}</p>
               )}
               <div className="divide-y divide-contrast/[0.06] rounded-[10px] bg-contrast/[0.035] px-2.5">
                 {section.windows.map((win) => (
