@@ -15,7 +15,9 @@ import {
 } from "lucide-react";
 import { useResolvedTheme } from "@/appearance";
 import { InspectorToolbar } from "@/components/inspector/inspector-tabs";
+import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
+import { Spinner } from "@/components/ui/spinner";
 import { ToastNotice } from "@/components/ui/toast";
 import { describeError, localizedMessage, type Message } from "@/i18n/messages";
 import { t } from "@/i18n";
@@ -114,6 +116,7 @@ export function FileViewerPanel({
   const targetLineRef = useRef<HTMLDivElement>(null);
   const activeMatchLineRef = useRef<HTMLDivElement>(null);
   const highlightOwnerRef = useRef(Symbol("file-find"));
+  const breadcrumbNavRef = useRef<HTMLElement>(null);
 
   useEffect(
     () => () => {
@@ -338,6 +341,12 @@ export function FileViewerPanel({
     return splitPathSegments(active.path);
   }, [readyPreview, preview, active.path]);
 
+  useEffect(() => {
+    const nav = breadcrumbNavRef.current;
+    if (!nav) return;
+    nav.scrollLeft = nav.scrollWidth;
+  }, [breadcrumbSegments]);
+
   const canViewDiff = Boolean(
     readyPreview && onOpenDiff && changedPaths?.has(readyPreview.displayPath),
   );
@@ -376,7 +385,7 @@ export function FileViewerPanel({
           <div
             role="tablist"
             aria-label={t("inspector:inspectorTabs.files")}
-            className="flex min-w-0 flex-1 items-center gap-0.5 overflow-x-auto"
+            className="flex min-w-0 flex-1 items-center gap-0.5 overflow-x-auto pr-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
           >
             {tabs.map((tab) => {
               const selected = tab.key === active.key;
@@ -384,7 +393,7 @@ export function FileViewerPanel({
                 <div
                   key={tab.key}
                   className={cn(
-                    "group flex h-6 max-w-44 shrink-0 items-center rounded-md text-xs transition-colors",
+                    "group flex h-6 max-w-44 shrink-0 items-center rounded-md text-xs transition-colors duration-(--eta-duration-fast)",
                     selected
                       ? "bg-contrast/[0.07] font-medium text-heading"
                       : "text-subtle hover:bg-contrast/[0.045] hover:text-heading",
@@ -396,7 +405,7 @@ export function FileViewerPanel({
                     aria-selected={selected}
                     title={tab.path}
                     onClick={() => onSelect(tab.key)}
-                    className="flex h-full min-w-0 items-center gap-1.5 rounded-l-md px-2 outline-none focus-visible:ring-2 focus-visible:ring-focus-ring-400"
+                    className="flex h-full min-w-0 cursor-pointer items-center gap-1.5 rounded-l-md px-2 outline-none focus-visible:ring-2 focus-visible:ring-focus-ring-400"
                   >
                     <FileTypeIcon name={tab.name} size={13} />
                     <span className="truncate">{tab.name}</span>
@@ -406,10 +415,10 @@ export function FileViewerPanel({
                     aria-label={t("inspector:fileViewer.closeTab", { name: tab.name })}
                     onClick={() => onClose(tab.key)}
                     className={cn(
-                      "mr-0.5 flex size-4 shrink-0 items-center justify-center rounded-sm text-muted outline-none transition-colors hover:bg-surface-hover hover:text-heading focus-visible:ring-2 focus-visible:ring-focus-ring-400",
+                      "mr-0.5 flex size-4 shrink-0 cursor-pointer items-center justify-center rounded-sm text-muted outline-none transition-[opacity,background-color,color] duration-(--eta-duration-fast) hover:bg-contrast/[0.08] hover:text-heading focus-visible:ring-2 focus-visible:ring-focus-ring-400",
                       selected
-                        ? "opacity-80"
-                        : "opacity-0 group-hover:opacity-80 focus:opacity-100",
+                        ? "opacity-80 hover:opacity-100"
+                        : "opacity-0 group-hover:opacity-80 focus:opacity-100 hover:opacity-100",
                     )}
                   >
                     <X size={11} aria-hidden="true" />
@@ -459,8 +468,9 @@ export function FileViewerPanel({
         </div>
       </InspectorToolbar>
 
-      <div className="flex h-8 shrink-0 items-center gap-2 border-b border-contrast/[0.06] bg-contrast/[0.02] px-3">
+      <div className="flex h-8 shrink-0 items-center gap-2 bg-contrast/[0.025] px-3">
         <nav
+          ref={breadcrumbNavRef}
           aria-label={t("inspector:fileViewer.breadcrumb")}
           className="min-w-0 flex-1 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
         >
@@ -514,7 +524,11 @@ export function FileViewerPanel({
                 .catch(() => setCopiedPath(undefined));
             }}
           >
-            {isCopied ? <Check size={13} /> : <Copy size={13} />}
+            {isCopied ? (
+              <Check size={13} className="text-success-text-600" aria-hidden="true" />
+            ) : (
+              <Copy size={13} aria-hidden="true" />
+            )}
           </Button>
           <span className="sr-only" aria-live="polite" aria-atomic="true">
             {copyStatus}
@@ -578,7 +592,7 @@ export function FileViewerPanel({
       />
 
       {readyPreview?.truncated && (
-        <div className="shrink-0 border-b border-contrast/[0.05] bg-warning-tint-50/80 px-3 py-1.5 text-[11px] font-medium text-warning-text-600">
+        <div className="shrink-0 bg-warning-tint-50/85 px-3 py-1.5 text-[11px] font-medium tabular-nums text-warning-text-600">
           {t("inspector:fileViewer.truncated", { lines: readyPreview.totalLines })}
         </div>
       )}
@@ -589,13 +603,15 @@ export function FileViewerPanel({
         className="min-h-0 flex-1 overflow-auto bg-surface outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-focus-ring-400/60"
       >
         {isInitialLoading ? (
-          <output className="block p-4 text-xs text-subtle">
-            {t("inspector:fileViewer.loading")}
+          <output className="flex items-center justify-center gap-2 py-8 text-xs text-subtle">
+            <Spinner size="xs" />
+            <span>{t("inspector:fileViewer.loading")}</span>
           </output>
         ) : activeError ? (
-          <div className="flex items-center gap-2 p-4 text-xs text-subtle">
-            <span>{t("inspector:fileViewer.reason.unreadable")}</span>
-            <Button variant="ghost" size="toolbar" onClick={() => onRefresh(active.key)}>
+          <div className="flex flex-col items-start gap-2.5 p-4">
+            <Alert size="compact">{t("inspector:fileViewer.reason.unreadable")}</Alert>
+            <Button variant="secondary" size="compact" onClick={() => onRefresh(active.key)}>
+              <RotateCw size={12.5} aria-hidden="true" />
               {t("inspector:fileViewer.retry")}
             </Button>
           </div>
@@ -649,10 +665,12 @@ export function FileViewerPanel({
                   data-highlighted-line={isHighlighted ? "true" : undefined}
                   data-find-active-line={isActiveFindLine ? "true" : undefined}
                   className={cn(
-                    "flex items-start px-3",
-                    isHighlighted &&
-                      "bg-info-tint-100/65 shadow-[inset_2px_0_0_0_var(--color-info-border-500)]",
-                    isActiveFindLine && !isHighlighted && "bg-warning-tint-50/70",
+                    "flex items-start px-3 transition-colors duration-(--eta-duration-fast)",
+                    isHighlighted
+                      ? "bg-info-tint-100/65 shadow-[inset_2px_0_0_0_var(--color-info-border-500)]"
+                      : isActiveFindLine
+                        ? "bg-warning-tint-50/70"
+                        : "hover:bg-contrast/[0.02]",
                   )}
                 >
                   <span className="mr-4 inline-block w-10 shrink-0 select-none text-right tabular-nums text-muted">

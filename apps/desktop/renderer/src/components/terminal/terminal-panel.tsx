@@ -29,7 +29,7 @@ import {
 import { InspectorToolbar } from "@/components/inspector/inspector-tabs";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { Popover, PopoverContent, PopoverSeparator, PopoverTrigger } from "@/components/ui/popover";
 import { withRippleHandlers } from "@/components/ui/ripple";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Spinner } from "@/components/ui/spinner";
@@ -161,6 +161,7 @@ export function TerminalPanel({
   const [searchOpen, setSearchOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [query, setQuery] = useState("");
+  const queryInputRef = useRef<HTMLInputElement>(null);
   const [sshSnapshot, setSshSnapshot] = useState<SshDiscoverySnapshot | null>(null);
   const [sshLoading, setSshLoading] = useState(false);
   const [selections, setSelections] = useState<ReadonlyMap<string, string>>(() => new Map());
@@ -348,7 +349,7 @@ export function TerminalPanel({
     <div
       id="terminal-panel"
       aria-label={t("terminal:drawer.regionLabel")}
-      className="flex min-h-0 flex-1 flex-col overflow-hidden border-t border-contrast/6 bg-surface"
+      className="flex min-h-0 flex-1 flex-col overflow-hidden bg-surface"
     >
       {/* Shared Inspector 32px top toolbar: borderless session tabs + adjacent launcher */}
       <InspectorToolbar>
@@ -400,16 +401,33 @@ export function TerminalPanel({
             </Tooltip>
             <PopoverContent variant="menu" side="bottom">
               {showMenuSearch && (
-                <div className="mb-1 flex items-center gap-1 border-b border-contrast/[0.06] px-1.5 pb-1">
-                  <Search size={12.5} className="ml-0.5 shrink-0 text-muted" aria-hidden="true" />
-                  <Input
-                    variant="menu"
-                    value={query}
-                    onChange={(event) => setQuery(event.target.value)}
-                    placeholder={t("terminal:sidebar.filterTargets")}
-                    aria-label={t("terminal:sidebar.filterTargets")}
-                  />
-                </div>
+                <>
+                  <div className="flex items-center gap-1 px-1.5">
+                    <Search size={12.5} className="ml-0.5 shrink-0 text-muted" aria-hidden="true" />
+                    <Input
+                      ref={queryInputRef}
+                      variant="menu"
+                      value={query}
+                      onChange={(event) => setQuery(event.target.value)}
+                      placeholder={t("terminal:sidebar.filterTargets")}
+                      aria-label={t("terminal:sidebar.filterTargets")}
+                    />
+                    {query && (
+                      <button
+                        type="button"
+                        aria-label={t("common:searchInput.clear")}
+                        onClick={() => {
+                          setQuery("");
+                          queryInputRef.current?.focus();
+                        }}
+                        className="flex size-5 shrink-0 cursor-pointer items-center justify-center rounded-[5px] text-muted outline-none transition-[color,background-color] duration-(--eta-duration-fast) hover:bg-contrast/[0.08] hover:text-heading focus-visible:ring-2 focus-visible:ring-focus-ring-400"
+                      >
+                        <X size={11.5} aria-hidden="true" />
+                      </button>
+                    )}
+                  </div>
+                  <PopoverSeparator />
+                </>
               )}
               <ScrollArea className="max-h-72" gutter="overlay">
                 <div className="flex flex-col gap-0.5">
@@ -423,14 +441,17 @@ export function TerminalPanel({
                       <Home aria-hidden="true" />
                       <span className="min-w-0 flex-1 truncate">{item.label}</span>
                       {item.detail && (
-                        <span className="shrink-0 text-[11px] opacity-60">{item.detail}</span>
+                        <span className="shrink-0 font-mono text-[11px] opacity-60">
+                          {item.detail}
+                        </span>
                       )}
                     </Button>
                   ))}
 
                   {workspaceItems.length > 0 && (
                     <>
-                      <div className="px-2 pt-2 pb-0.5 text-[11px] font-medium text-muted">
+                      {localItems.length > 0 && <PopoverSeparator />}
+                      <div className="px-2 py-1 text-[11px] font-medium text-muted">
                         {t("terminal:sidebar.sectionWorkspaces")}
                       </div>
                       {workspaceItems.map((item) => (
@@ -458,7 +479,8 @@ export function TerminalPanel({
 
                   {(sshItems.length > 0 || sshLoading) && (
                     <>
-                      <div className="flex items-center justify-between px-2 pt-2 pb-0.5 text-[11px] font-medium text-muted">
+                      {(localItems.length > 0 || workspaceItems.length > 0) && <PopoverSeparator />}
+                      <div className="flex items-center justify-between px-2 py-1 text-[11px] font-medium text-muted">
                         <span>{t("terminal:sidebar.sectionSsh")}</span>
                         {sshLoading && <Spinner size="xs" active={menuOpen} />}
                       </div>
@@ -472,7 +494,7 @@ export function TerminalPanel({
                           <Server aria-hidden="true" />
                           <span className="min-w-0 flex-1 truncate">{item.label}</span>
                           {item.detail && (
-                            <span className="max-w-24 shrink-0 truncate text-[11px] opacity-60">
+                            <span className="max-w-24 shrink-0 truncate font-mono text-[11px] tabular-nums opacity-60">
                               {item.detail}
                             </span>
                           )}
@@ -497,7 +519,7 @@ export function TerminalPanel({
       {active && showFallbackWarning && (
         <div
           role="status"
-          className="flex shrink-0 items-center gap-1.5 border-b border-contrast/[0.05] bg-warning-tint-50/85 px-3 py-1.5 text-[11px] font-medium text-warning-text-600"
+          className="flex shrink-0 items-center gap-1.5 bg-warning-tint-50/85 px-3 py-1.5 text-[11px] font-medium text-warning-text-600"
         >
           <AlertTriangle size={12} className="shrink-0" aria-hidden="true" />
           <span className="truncate">{t("terminal:drawer.fallbackHomeWarning")}</span>
@@ -507,7 +529,7 @@ export function TerminalPanel({
       {active && activeSession && activeSession.status === "exited" && (
         <div
           role="status"
-          className="flex shrink-0 items-center justify-between gap-2 border-b border-contrast/[0.05] bg-warning-tint-50/85 px-3 py-1.5 text-xs font-medium text-warning-text-600"
+          className="flex shrink-0 items-center justify-between gap-2 bg-warning-tint-50/85 px-3 py-1.5 text-xs font-medium text-warning-text-600"
         >
           <span className="truncate tabular-nums">{exitStatusLabel(activeSession)}</span>
           <Button
@@ -524,7 +546,7 @@ export function TerminalPanel({
       {active && activeSession && activeSession.status === "error" && (
         <div
           role="alert"
-          className="flex shrink-0 items-center justify-between gap-2 border-b border-contrast/[0.05] bg-danger-tint-50/85 px-3 py-1.5 text-xs font-medium text-danger-text-600"
+          className="flex shrink-0 items-center justify-between gap-2 bg-danger-tint-50/85 px-3 py-1.5 text-xs font-medium text-danger-text-600"
         >
           <span className="min-w-0 truncate" title={errorText}>
             {errorText}
@@ -574,8 +596,8 @@ export function TerminalPanel({
         })}
 
         {active && activeSession && hasSelection && (
-          <div className="absolute right-3 bottom-3 z-20 rounded-lg bg-raised/90 shadow-popup ring-1 ring-contrast/[0.08] backdrop-blur-md">
-            <Button variant="ghost" size="compact" onClick={handleAddToChat}>
+          <div className="absolute right-3 bottom-3 z-20 rounded-full bg-raised/92 p-0.5 shadow-popup ring-1 ring-contrast/[0.08] backdrop-blur-xl">
+            <Button variant="ghost" size="pill-compact" onClick={handleAddToChat}>
               <MessageSquarePlus size={13} aria-hidden="true" />
               {t("terminal:drawer.addToChat")}
             </Button>
