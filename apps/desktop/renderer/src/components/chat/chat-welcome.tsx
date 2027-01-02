@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { t } from "@/i18n";
+import { Spinner } from "@/components/ui/spinner";
 import { EtaWelcomeLogo } from "./eta-welcome-logo";
 
 export const welcomeGreetingKeys = [
@@ -48,8 +49,9 @@ export function ChatWelcome({ connecting }: { connecting: boolean }) {
         {t(greetingKey)}
       </h2>
       {connecting && (
-        <output className="mt-2.5 text-xs text-subtle">
-          {t("chat:chatWelcome.preparingTheAgent")}
+        <output className="mt-3 inline-flex items-center gap-1.5 rounded-full bg-contrast/[0.045] px-2.5 py-1 text-xs text-subtle">
+          <Spinner size="xs" />
+          <span>{t("chat:chatWelcome.preparingTheAgent")}</span>
         </output>
       )}
     </div>

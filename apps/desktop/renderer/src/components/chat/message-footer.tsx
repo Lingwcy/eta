@@ -6,6 +6,7 @@ import type { GitRepositoryInfo } from "@eta/core/shared/git";
 import { currentFormatLocale, t } from "@/i18n";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { Spinner } from "@/components/ui/spinner";
 import { Tooltip } from "@/components/ui/tooltip";
 import type { ForkConversationMode } from "@/agent/fork-thread";
 import { MessageUsage } from "./message-usage";
@@ -130,11 +131,9 @@ export function MessageFooter({
     return undefined;
   })();
 
+  const checkingWorktree = Boolean(canCheckWorktree && repoCheckedWorkspace !== fork?.workspaceId);
   const worktreeDisabled =
-    forking ||
-    Boolean(fork?.disabled) ||
-    Boolean(worktreeUnavailableReason) ||
-    (canCheckWorktree && repoCheckedWorkspace !== fork?.workspaceId);
+    forking || Boolean(fork?.disabled) || Boolean(worktreeUnavailableReason) || checkingWorktree;
 
   const runFork = (mode: ForkConversationMode) => {
     if (!fork || forking || fork.disabled) return;
@@ -186,7 +185,7 @@ export function MessageFooter({
                 aria-label={t("chat:messageFooter.forkConversation")}
                 render={<Button variant="ghost-muted" size="icon-tiny" selected={forkOpen} />}
               >
-                <GitFork size={13} aria-hidden="true" />
+                {forking ? <Spinner size="xs" /> : <GitFork size={13} aria-hidden="true" />}
               </PopoverTrigger>
             </Tooltip>
             <PopoverContent
@@ -211,7 +210,10 @@ export function MessageFooter({
                 onClick={() => runFork("worktree")}
               >
                 <GitBranch size={14} aria-hidden="true" />
-                {t("chat:messageFooter.forkInNewWorktree")}
+                <span className="min-w-0 flex-1 truncate">
+                  {t("chat:messageFooter.forkInNewWorktree")}
+                </span>
+                {checkingWorktree && <Spinner size="xs" />}
               </Button>
             </PopoverContent>
           </Popover>
@@ -224,7 +226,7 @@ export function MessageFooter({
           <span
             tabIndex={0}
             aria-label={`${t("chat:messageFooter.taskDuration")}: ${durationLabel}`}
-            className="inline-flex cursor-default items-center gap-1 rounded-sm outline-none hover:text-heading focus-visible:ring-2 focus-visible:ring-focus-ring-400"
+            className="inline-flex cursor-default items-center gap-1 rounded-sm outline-none transition-colors duration-(--eta-duration-fast) hover:text-heading focus-visible:ring-2 focus-visible:ring-focus-ring-400"
           >
             <Clock size={12} aria-hidden="true" />
             <span>{durationLabel}</span>
