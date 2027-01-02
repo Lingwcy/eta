@@ -1,5 +1,6 @@
 import type { DesktopLibrary } from "../../../../src/bridge.ts";
 import type { ThreadActivityDetail } from "@/agent/thread-activity";
+import type { ThreadUnreadKind } from "@/agent/thread-unread";
 
 export interface SearchDialogProps {
   library: DesktopLibrary | null;
@@ -11,6 +12,7 @@ export interface SearchDialogProps {
   scheduledThreadIds?: ReadonlySet<string>;
   pinnedThreadIds?: ReadonlySet<string>;
   pinnedThreadOrder?: ReadonlyMap<string, number>;
+  unreadThreads?: ReadonlyMap<string, ThreadUnreadKind>;
   activeThreadPinned?: boolean;
   onTogglePinChat?: () => void;
   onSelect: (id: string) => void;

@@ -333,7 +333,13 @@ export function DesktopTabBar({
                   <PreviewCard.Popup className="w-64 max-w-[calc(100vw-32px)] origin-(--transform-origin) overflow-hidden rounded-xl bg-raised/92 p-2 text-xs text-heading shadow-popup ring-1 ring-contrast/[0.08] outline-none backdrop-blur-xl transition-[opacity,translate,scale] duration-(--eta-duration-normal) ease-(--eta-ease-out) motion-safe:data-starting-style:translate-y-1 motion-safe:data-starting-style:scale-[0.96] data-starting-style:opacity-0 data-ending-style:duration-(--eta-duration-exit) data-ending-style:ease-(--eta-ease-in) motion-safe:data-ending-style:scale-[0.97] data-ending-style:opacity-0 motion-reduce:duration-(--eta-duration-fast) [-webkit-app-region:no-drag]">
                     <p className="truncate font-medium">{payload.title}</p>
                     <p className="mt-0.5 truncate text-[11px] text-muted">
-                      {payload.running ? t("navigation:desktopTabBar.running") : ""}
+                      {payload.running
+                        ? t("navigation:desktopTabBar.running")
+                        : payload.unread === "failed"
+                          ? t("navigation:desktopTabBar.failed")
+                          : payload.unread === "completed"
+                            ? t("navigation:desktopTabBar.unread")
+                            : ""}
                       {payload.subtitle}
                     </p>
                     {payload.preview ? (
