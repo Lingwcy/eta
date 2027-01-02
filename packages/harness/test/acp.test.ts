@@ -243,6 +243,109 @@ describe("ACP process reuse", () => {
     await adapter.dispose!();
   }, 15_000);
 
+  it("aborts in-flight command/model probes and version checks promptly on dispose or turn cancel", async () => {
+    // 1. dispose() must abort probeCommands' 5s wait loop promptly instead of hanging.
+    const { bin } = await setup("normal");
+    let cacheWrites = 0;
+    const commandAdapter = createAcpAdapter(
+      { id: "gemini", name: "Test", command: "x", args: () => [], login: "x" },
+      {
+        commandCache: {
+          read: async () => [],
+          write: async () => {
+            cacheWrites++;
+          },
+        },
+      },
+    );
+    const probing = commandAdapter.listCommands!(bin);
+    await new Promise((resolve) => setTimeout(resolve, 120));
+    const disposeStart = Date.now();
+    await commandAdapter.dispose!();
+    await probing;
+    expect(Date.now() - disposeStart).toBeLessThan(1500);
+    expect(cacheWrites).toBe(0);
+
+    // 2. checkVersion and listing commands receive abort signals on turn cancellation and dispose().
+    const seenSignals: AbortSignal[] = [];
+    const hangingRunCmd = (
+      _binary: string,
+      _args: readonly string[],
+      opts?: { signal?: AbortSignal },
+    ) =>
+      new Promise<{ exitCode: number; stdout: string; stderr: string }>((_resolve, reject) => {
+        if (opts?.signal) seenSignals.push(opts.signal);
+        if (opts?.signal?.aborted) {
+          reject(new Error("Command aborted"));
+          return;
+        }
+        opts?.signal?.addEventListener("abort", () => reject(new Error("Command aborted")), {
+          once: true,
+        });
+      });
+
+    let modelCacheWrites = 0;
+    const listingAdapter = createAcpAdapter(
+      {
+        id: "gemini",
+        name: "Test",
+        command: "x",
+        args: () => [],
+        login: "x",
+        minVersion: "1.0.0",
+        listing: {
+          args: ["models"],
+          parse: () => [
+            {
+              id: "m1",
+              name: "M1",
+              contextWindow: 128_000,
+              maxTokens: 16_384,
+              input: ["text"],
+              reasoning: false,
+              thinkingLevels: [],
+            },
+          ],
+        },
+      },
+      {
+        runCmd: hangingRunCmd,
+        modelCache: {
+          read: async () => [],
+          write: async () => {
+            modelCacheWrites++;
+          },
+        },
+      },
+    );
+
+    const turnController = new AbortController();
+    const pendingTurn = listingAdapter.runTurn(
+      bin,
+      {
+        cwd: tmpdir(),
+        modelId: "default",
+        prompt: "hi",
+        sandboxMode: "workspace-write",
+        signal: turnController.signal,
+      },
+      () => {},
+    );
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    turnController.abort();
+    await expect(pendingTurn).rejects.toThrow("Aborted");
+
+    const listPromise = listingAdapter.listModels(bin);
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    const listDisposeStart = Date.now();
+    await listingAdapter.dispose!();
+    await listPromise;
+    expect(Date.now() - listDisposeStart).toBeLessThan(1000);
+    expect(seenSignals.length).toBeGreaterThanOrEqual(2);
+    expect(seenSignals.every((s) => s.aborted)).toBe(true);
+    expect(modelCacheWrites).toBe(0);
+  }, 15_000);
+
   it("does not send a second session/prompt when aborted during busy retry backoff", async () => {
     const { turn, trace } = await setup("busy");
     const controller = new AbortController();
