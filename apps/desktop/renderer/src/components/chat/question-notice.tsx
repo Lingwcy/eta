@@ -20,9 +20,9 @@ function ChoiceMark({ chosen, multiple }: { chosen: boolean; multiple?: boolean 
     <span
       aria-hidden="true"
       className={cn(
-        "mt-px grid size-3.5 shrink-0 place-items-center border transition-colors duration-150",
+        "mt-px grid size-3.5 shrink-0 place-items-center transition-[background-color,box-shadow] duration-(--eta-duration-fast)",
         multiple ? "rounded-[4px]" : "rounded-full",
-        chosen ? "border-transparent bg-solid text-on-solid" : "border-contrast/22 bg-surface/75",
+        chosen ? "bg-solid text-on-solid" : "bg-surface/75 ring-1 ring-inset ring-contrast/18",
       )}
     >
       {chosen &&

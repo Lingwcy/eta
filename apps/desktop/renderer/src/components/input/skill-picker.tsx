@@ -5,9 +5,11 @@ import { t } from "@/i18n";
 import { useEffect, useState } from "react";
 import { BookOpen, X } from "lucide-react";
 import type { ActiveSkill, SkillCatalog } from "@eta/core/skills/types";
+import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverSeparator, PopoverTrigger } from "@/components/ui/popover";
 import { ScrollArea } from "@/components/ui/scroll-area";
+import { Spinner } from "@/components/ui/spinner";
 
 export function SkillPicker({
   cwd,
@@ -82,7 +84,7 @@ export function SkillPicker({
           />
         }
       >
-        <BookOpen size={17} aria-hidden="true" />
+        <BookOpen size={15} aria-hidden="true" />
       </PopoverTrigger>
       <PopoverContent
         variant="menu"
@@ -120,11 +122,11 @@ export function SkillPicker({
                       aria-hidden="true"
                     />
                     <span
-                      className="min-w-0 flex-1 truncate text-xs text-heading"
+                      className="min-w-0 flex-1 truncate text-xs font-medium text-heading"
                       title={skill.directory}
                     >
                       {skill.name}
-                      <span className="text-[11px] text-subtle">
+                      <span className="font-normal text-[11px] text-subtle">
                         {t("chat:skillPicker.loaded")}
                       </span>
                     </span>
@@ -181,8 +183,9 @@ export function SkillPicker({
                 </Button>
               ))}
             {!catalog && !error && (
-              <p className="px-2 py-2 text-xs text-subtle">
-                {t("chat:skillPicker.discoveringSkills")}
+              <p className="flex items-center gap-2 px-2 py-2 text-xs text-subtle">
+                <Spinner size="xs" />
+                <span>{t("chat:skillPicker.discoveringSkills")}</span>
               </p>
             )}
             {catalog && !catalog.skills.some((skill) => skill.enabled) && (
@@ -191,9 +194,9 @@ export function SkillPicker({
               </p>
             )}
             {error && (
-              <p role="alert" className="px-2 py-2 text-xs text-danger-text-600">
-                {renderMessage(error)}
-              </p>
+              <div className="p-1">
+                <Alert size="compact">{renderMessage(error)}</Alert>
+              </div>
             )}
           </div>
         </ScrollArea>

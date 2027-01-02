@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import { QrCode, RefreshCw, Smartphone } from "lucide-react";
 import { QRCodeSVG } from "qrcode.react";
 import { currentFormatLocale, t } from "@/i18n";
+import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Dialog, DialogContent, DialogHeader } from "@/components/ui/dialog";
@@ -98,11 +99,7 @@ function MobilePanel() {
     ...missing.map((address) => ({ address, name: "", tailscale: address.startsWith("100.") })),
   ];
   const pair = () => void act({ action: "pair" });
-  const error = (failed || offline) && (
-    <p role="alert" className="mt-2 text-xs text-danger-text-600">
-      {t("settings:mobile.error")}
-    </p>
-  );
+  const error = (failed || offline) && <Alert size="compact">{t("settings:mobile.error")}</Alert>;
   return (
     <>
       <SettingsSection title={t("settings:mobile.connection")}>
@@ -115,11 +112,17 @@ function MobilePanel() {
               key={address}
               title={label}
               description={
-                <>
-                  {address}:{status!.port}
-                  {name && ` · ${name}`}
-                  {unavailable && ` · ${t("settings:mobile.unavailable")}`}
-                </>
+                <span className="inline-flex flex-wrap items-center gap-x-1">
+                  <span className="font-mono tabular-nums">
+                    {address}:{status!.port}
+                  </span>
+                  {name && <span>· {name}</span>}
+                  {unavailable && (
+                    <span className="text-warning-text-600">
+                      · {t("settings:mobile.unavailable")}
+                    </span>
+                  )}
+                </span>
               }
             >
               <Switch
@@ -137,11 +140,11 @@ function MobilePanel() {
           <SettingsRow title={t("settings:mobile.noNetwork")}>{null}</SettingsRow>
         )}
       </SettingsSection>
-      <p className="mt-2 text-xs/5 text-subtle">{t("settings:mobile.networks")}</p>
-      {!ticket && error}
-      <section className="mt-8">
-        <div className="mb-2.5 flex items-center justify-between gap-3">
-          <h3 className="text-sm font-medium text-heading">{t("settings:mobile.devices")}</h3>
+      <p className="mt-2 px-1 text-xs/5 text-subtle">{t("settings:mobile.networks")}</p>
+      {!ticket && error && <div className="mt-2.5">{error}</div>}
+      <section className="mt-6">
+        <div className="mb-1.5 flex items-center justify-between gap-3 px-1">
+          <h3 className="text-xs font-medium text-subtle">{t("settings:mobile.devices")}</h3>
           <Button
             size="compact"
             variant="secondary"
@@ -165,7 +168,7 @@ function MobilePanel() {
               </div>
               <div className="min-w-0 flex-1">
                 <p className="truncate text-[13px] font-medium text-heading">{device.name}</p>
-                <div className="mt-0.5 flex items-center gap-1.5 text-xs text-subtle">
+                <div className="mt-0.5 flex items-center gap-1.5 text-xs tabular-nums text-subtle">
                   <span
                     className={`size-1.5 rounded-full ${device.online ? "bg-success-text-500" : "bg-contrast/25"}`}
                   />
@@ -187,7 +190,7 @@ function MobilePanel() {
             </div>
           ))}
         </Card>
-        <p className="mt-2 text-xs/5 text-subtle">{t("settings:mobile.access")}</p>
+        <p className="mt-2 px-1 text-xs/5 text-subtle">{t("settings:mobile.access")}</p>
       </section>
       <Dialog
         open={open}
@@ -205,7 +208,7 @@ function MobilePanel() {
             disabled={busy}
             onClose={() => setOpen(false)}
           />
-          <div className="flex flex-col items-center gap-5 pt-3 pb-5 text-center">
+          <div className="flex flex-col items-center gap-4 pt-3 pb-4 text-center">
             <p className="text-[13px]/5 text-heading">{t("settings:mobile.scan")}</p>
             {expired ? (
               <p role="status" className="text-sm text-subtle">
@@ -213,13 +216,13 @@ function MobilePanel() {
               </p>
             ) : (
               invitation && (
-                <div className="rounded-xl bg-white p-2 shadow-sm ring-1 ring-black/[0.06]">
+                <div className="rounded-2xl bg-white p-2.5 ring-1 ring-contrast/[0.06]">
                   <QRCodeSVG value={invitation.code} size={220} marginSize={4} level="M" />
                 </div>
               )
             )}
             {!expired && <p className="text-xs/5 text-subtle">{t("settings:mobile.expiry")}</p>}
-            {error}
+            {error && <div className="w-full text-left">{error}</div>}
           </div>
           <div className="flex justify-center border-t border-contrast/[0.06] pt-3">
             <Button variant="ghost-muted" size="compact" disabled={busy} onClick={pair}>
