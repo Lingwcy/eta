@@ -2,6 +2,8 @@ import { useId, type ReactNode } from "react";
 import { t } from "@/i18n";
 import { useInspectorWidth } from "@/components/inspector/use-inspector-width";
 import { useInspectorMinimumWidth } from "@/components/inspector/desktop-inspector";
+import { ScrollArea } from "@/components/ui/scroll-area";
+import { cn } from "@/lib/utils";
 
 function filePaneBounds(available: number) {
   const max = Math.max(0, available - 80);
@@ -31,21 +33,27 @@ export function DiffFilePane({ children }: { children: ReactNode }) {
         aria-valuemin={resize.min}
         aria-valuemax={resize.max}
         aria-valuenow={resize.width}
-        className="absolute inset-y-0 left-0 z-10 w-1.5 cursor-col-resize touch-none focus-visible:border-l focus-visible:border-sky-border-500 focus-visible:outline-none"
+        className="group/resize absolute inset-y-0 left-0 z-10 flex w-2 cursor-col-resize touch-none items-center justify-start focus-visible:outline-none"
         onPointerDown={resize.onPointerDown}
         onPointerMove={resize.onPointerMove}
         onPointerUp={resize.onPointerUp}
         onPointerCancel={resize.onPointerCancel}
         onLostPointerCapture={resize.onLostPointerCapture}
         onKeyDown={resize.onKeyDown}
-      />
-      <nav
-        id={id}
-        aria-label={t("diff:files")}
-        className="h-full min-w-0 overflow-y-auto px-1 pt-8 pb-1"
       >
-        {children}
-      </nav>
+        <span
+          aria-hidden="true"
+          className={cn(
+            "h-full w-[2px] transition-colors duration-(--eta-duration-fast) group-focus-visible/resize:bg-sky-border-500",
+            resize.dragging ? "bg-focus/75" : "bg-transparent group-hover/resize:bg-contrast/20",
+          )}
+        />
+      </div>
+      <ScrollArea gutter="overlay" className="h-full">
+        <nav id={id} aria-label={t("diff:files")} className="min-w-0 px-1 pt-8 pb-1">
+          {children}
+        </nav>
+      </ScrollArea>
     </div>
   );
 }
