@@ -7,6 +7,7 @@ import {
   createContext,
   useContext,
   useEffect,
+  useRef,
   useState,
   type ReactElement,
   type ReactNode,
@@ -43,7 +44,7 @@ import {
   ContextMenuSubmenuTrigger,
   ContextMenuSeparator,
 } from "@/components/ui/context-menu";
-import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
+import { Dialog, DialogContent, DialogFooter, DialogHeader } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Alert } from "@/components/ui/alert";
@@ -333,6 +334,7 @@ function ThreadEditForm({
   const [title, setTitle] = useState(edit.thread.title);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<Message>();
+  const inputRef = useRef<HTMLInputElement>(null);
   const deleting = edit.kind === "delete";
   const save = async () => {
     if (busy || (!deleting && !title.trim())) return;
@@ -354,39 +356,54 @@ function ThreadEditForm({
     }
   };
   return (
-    <DialogContent variant="form">
+    <DialogContent variant="compact-form" initialFocus={deleting ? undefined : inputRef}>
       <form
-        className="space-y-4"
+        className="flex flex-col gap-3.5"
         onSubmit={(event) => {
           event.preventDefault();
           void save();
         }}
       >
-        <DialogTitle className="text-base font-medium">
-          {deleting
-            ? t("chat:threadActions.deleteChatPermanently")
-            : t("chat:threadActions.renameChat")}
-        </DialogTitle>
+        <DialogHeader
+          icon={
+            deleting ? (
+              <Trash2 size={14} className="shrink-0 text-danger-text-600" aria-hidden="true" />
+            ) : (
+              <Pencil size={14} className="shrink-0 text-subtle" aria-hidden="true" />
+            )
+          }
+          title={
+            deleting
+              ? t("chat:threadActions.deleteChatPermanently")
+              : t("chat:threadActions.renameChat")
+          }
+          closeLabel={t("chat:threadActions.cancel")}
+          disabled={busy}
+          onClose={onClose}
+        />
         {deleting ? (
-          <p className="text-sm text-subtle">
+          <p className="text-xs/5 text-subtle">
             {t("navigation:threadActions.deleteDescription", { title: edit.thread.title })}
           </p>
         ) : (
           <Input
+            ref={inputRef}
+            variant="tonal-compact"
             aria-label={t("chat:threadActions.chatName")}
             value={title}
             onValueChange={setTitle}
+            onFocus={(event) => event.target.select()}
             disabled={busy}
           />
         )}
         {error && <Alert>{renderMessage(error)}</Alert>}
-        <div className="flex justify-end gap-2">
-          <Button variant="ghost" size="sm" disabled={busy} onClick={onClose}>
+        <DialogFooter>
+          <Button variant="ghost-muted" size="compact" disabled={busy} onClick={onClose}>
             {t("chat:threadActions.cancel")}
           </Button>
           <Button
             variant={deleting ? "ghost-destructive" : "default"}
-            size="sm"
+            size="compact"
             type="submit"
             disabled={busy || (!deleting && !title.trim())}
           >
@@ -396,7 +413,7 @@ function ThreadEditForm({
                 ? t("chat:threadActions.deletePermanently")
                 : t("chat:threadActions.save")}
           </Button>
-        </div>
+        </DialogFooter>
       </form>
     </DialogContent>
   );

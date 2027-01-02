@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, mkdir, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
@@ -307,4 +307,62 @@ test("coalesces in-flight builds, prevents stale invalidation commits, honors TT
 
   await searchWorkspaceFiles(dirs[1]!, "", { _now: () => now + 400, _buildIndex: countingBuilder });
   expect([...hits.values()].reduce((sum, n) => sum + n, 0)).toBe(callsBefore + 1);
+});
+
+test("clearWorkspaceFileSearchCache invalidates symlinked cwd entries both live and after deletion", async () => {
+  const root = await makeTempDir("eta-ws-symlink-");
+  const targetDir = join(root, "real-workspace");
+  const linkDir = join(root, "link-workspace");
+  await mkdir(targetDir, { recursive: true });
+  await writeFile(join(targetDir, "first.ts"), "export {};", "utf8");
+  await symlink(targetDir, linkDir, process.platform === "win32" ? "junction" : "dir");
+
+  let buildCount = 0;
+  const builder = async (): Promise<WorkspaceIndex> => {
+    buildCount += 1;
+    const tag = `build-${buildCount}.ts`;
+    return {
+      files: [
+        {
+          path: tag,
+          lowerPath: tag,
+          name: tag,
+          lowerName: tag,
+          kind: "file",
+          depth: 0,
+        },
+      ],
+      dirs: [],
+      truncated: false,
+    };
+  };
+
+  const now = 50_000;
+  const first = await searchWorkspaceFiles(linkDir, "", { _now: () => now, _buildIndex: builder });
+  expect(first).toMatchObject({ status: "ready", items: [{ path: "build-1.ts" }] });
+  expect(buildCount).toBe(1);
+
+  // Clearing by the symlink path must evict the canonical cache key.
+  clearWorkspaceFileSearchCache(linkDir);
+  const second = await searchWorkspaceFiles(linkDir, "", {
+    _now: () => now + 1_000,
+    _buildIndex: builder,
+  });
+  expect(second).toMatchObject({ status: "ready", items: [{ path: "build-2.ts" }] });
+  expect(buildCount).toBe(2);
+
+  // Removing the target dir causes stat() to fail and evict the canonical key even after deletion.
+  await rm(targetDir, { recursive: true, force: true });
+  expect(
+    await searchWorkspaceFiles(linkDir, "", { _now: () => now + 2_000, _buildIndex: builder }),
+  ).toEqual({ status: "unavailable", reason: "missing" });
+
+  // Recreating the target directory must trigger a fresh build instead of returning stale build-2.
+  await mkdir(targetDir, { recursive: true });
+  const third = await searchWorkspaceFiles(linkDir, "", {
+    _now: () => now + 3_000,
+    _buildIndex: builder,
+  });
+  expect(third).toMatchObject({ status: "ready", items: [{ path: "build-3.ts" }] });
+  expect(buildCount).toBe(3);
 });

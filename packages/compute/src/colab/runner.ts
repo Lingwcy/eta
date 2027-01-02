@@ -33,13 +33,35 @@ export interface SpawnedTunnelProcess {
 export type TunnelSpawner = (command: string, args: readonly string[]) => SpawnedTunnelProcess;
 
 const DEFAULT_TIMEOUT_MS = 30_000;
+const MAX_TIMER_MS = 2_147_483_647;
 export const MAX_COMMAND_STDOUT_BYTES = 4 * 1024 * 1024;
 export const MAX_COMMAND_STDERR_BYTES = 512 * 1024;
+
+function normalizeTimeoutMs(value: number | undefined, fallback: number): number {
+  if (typeof value !== "number" || !Number.isFinite(value) || value <= 0) return fallback;
+  return Math.min(MAX_TIMER_MS, Math.max(1, Math.floor(value)));
+}
+
+function sliceUtf16Safe(value: string, maxUnits: number): string {
+  if (value.length <= maxUnits) return value;
+  let end = maxUnits;
+  if (
+    end > 0 &&
+    end < value.length &&
+    value.charCodeAt(end - 1) >= 0xd800 &&
+    value.charCodeAt(end - 1) <= 0xdbff &&
+    value.charCodeAt(end) >= 0xdc00 &&
+    value.charCodeAt(end) <= 0xdfff
+  ) {
+    end -= 1;
+  }
+  return value.slice(0, end);
+}
 
 function appendBounded(current: string, chunk: string, maxChars: number): string {
   if (current.length >= maxChars) return current;
   const remaining = maxChars - current.length;
-  return chunk.length <= remaining ? current + chunk : current + chunk.slice(0, remaining);
+  return chunk.length <= remaining ? current + chunk : current + sliceUtf16Safe(chunk, remaining);
 }
 
 export function resolveColabBinary(explicitPath?: string, candidates?: readonly string[]): string {
@@ -68,7 +90,7 @@ export const nodeCommandRunner: CommandRunner = (command, args, options = {}) =>
       return;
     }
 
-    const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+    const timeoutMs = normalizeTimeoutMs(options.timeoutMs, DEFAULT_TIMEOUT_MS);
     const child = spawn(command, [...args], {
       env: { ...process.env, ...options.env, NO_COLOR: "1", TERM: "dumb" },
       stdio: [options.stdin !== undefined ? "pipe" : "ignore", "pipe", "pipe"],
@@ -96,7 +118,11 @@ export const nodeCommandRunner: CommandRunner = (command, args, options = {}) =>
       settled = true;
       cleanup();
       if (child.exitCode === null && !child.killed) {
-        child.kill("SIGTERM");
+        try {
+          child.kill("SIGTERM");
+        } catch {
+          // Child may have already exited.
+        }
         forceKillTimer = setTimeout(() => {
           if (child.exitCode === null) {
             try {
@@ -175,7 +201,11 @@ export const nodeTunnelSpawner: TunnelSpawner = (command, args) => {
   return {
     kill: () => {
       if (child.exitCode !== null || child.killed) return;
-      child.kill("SIGTERM");
+      try {
+        child.kill("SIGTERM");
+      } catch {
+        // Child may have already exited.
+      }
       if (!forceKillTimer) {
         forceKillTimer = setTimeout(() => {
           if (child.exitCode === null) {

@@ -4,8 +4,10 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vite-plus/test";
 import { Dialog } from "@/components/ui/dialog";
 import { i18n } from "@/i18n";
+import type { DesktopLibrary } from "../../../../src/bridge.ts";
 import type { SearchDialogProps } from "./search-dialog-props";
 import { ThreadSearchContent } from "./thread-search-content";
+import { matchesCommandQuery } from "./command-palette-actions";
 
 const roots: Root[] = [];
 
@@ -155,4 +157,123 @@ test("markdown export quick actions filter cleanly and invoke copy/save handlers
   expect(onClose).toHaveBeenCalledTimes(1);
   expect(onSaveChatMarkdown).toHaveBeenCalledTimes(1);
   expect(onCopyChatMarkdown).not.toHaveBeenCalled();
+});
+
+test("matchesCommandQuery matches multi-token queries case-insensitively", () => {
+  expect(matchesCommandQuery("", ["Appearance: Dark"])).toBe(true);
+  expect(matchesCommandQuery("dark theme", ["Appearance: Dark", "theme visual mode"])).toBe(true);
+  expect(matchesCommandQuery("dark light", ["Appearance: Dark", "theme visual mode"])).toBe(false);
+});
+
+const loadedLibrary = {
+  projects: [],
+  workspaces: [],
+  providers: [],
+  credentials: [],
+  models: [],
+  threads: [],
+  settings: { theme: "light" },
+} as unknown as DesktopLibrary;
+
+test("appearance options mark the active visual mode, skip redundant writes, and switch theme", async () => {
+  await act(async () => i18n.changeLanguage("en"));
+  const onClose = vi.fn();
+  const onThemeChange = vi.fn();
+  await renderSearch({
+    library: loadedLibrary,
+    theme: "light",
+    onClose,
+    onThemeChange,
+  });
+
+  await setQuery("theme");
+  expect(actionLabels()).toEqual(["Appearance: System", "Appearance: Light", "Appearance: Dark"]);
+
+  const lightItem = [...document.querySelectorAll<HTMLElement>('[role="option"]')].find((option) =>
+    option.textContent?.includes("Appearance: Light"),
+  )!;
+  expect(lightItem.textContent).toContain("Current");
+  await act(async () => lightItem.click());
+  expect(onClose).toHaveBeenCalledTimes(1);
+  expect(onThemeChange).not.toHaveBeenCalled();
+
+  const darkItem = [...document.querySelectorAll<HTMLElement>('[role="option"]')].find((option) =>
+    option.textContent?.includes("Appearance: Dark"),
+  )!;
+  await act(async () => darkItem.click());
+  expect(onClose).toHaveBeenCalledTimes(2);
+  expect(onThemeChange).toHaveBeenCalledWith("dark");
+});
+
+test("appearance options stay disabled while the library is not loaded", async () => {
+  await act(async () => i18n.changeLanguage("en"));
+  const onThemeChange = vi.fn();
+  await renderSearch({ library: null, theme: "system", onThemeChange });
+  await setQuery("dark");
+  const darkItem = [...document.querySelectorAll<HTMLElement>('[role="option"]')].find((option) =>
+    option.textContent?.includes("Appearance: Dark"),
+  )!;
+  expect(
+    darkItem.hasAttribute("data-disabled") || darkItem.getAttribute("aria-disabled"),
+  ).toBeTruthy();
+});
+
+test("settings categories appear only when searching and jump directly to the chosen category", async () => {
+  await act(async () => i18n.changeLanguage("en"));
+  const onClose = vi.fn();
+  const onOpenSettings = vi.fn();
+  await renderSearch({ library: loadedLibrary, onClose, onOpenSettings });
+
+  // Initial empty list keeps individual settings sections hidden behind the single Settings action.
+  expect(actionLabels()).toEqual(["Settings", "Skill settings", "New chat", "Open folder"]);
+
+  // Keyword search jumps straight to the matching Settings category without empty-chat noise.
+  await setQuery("notifications");
+  expect(actionLabels()).toEqual(["Conversations"]);
+  expect(document.body.textContent).not.toContain("No matching chats found");
+
+  const conversationsItem = [...document.querySelectorAll<HTMLElement>('[role="option"]')][0]!;
+  await act(async () => conversationsItem.click());
+  expect(onClose).toHaveBeenCalledTimes(1);
+  expect(onOpenSettings).toHaveBeenCalledWith("conversations");
+
+  // Unmatched query still shows the empty state.
+  await setQuery("zzzz-no-match");
+  expect(actionLabels()).toEqual([]);
+  expect(document.body.textContent).toContain("No matching chats found");
+
+  // Chinese search matches localized settings and appearance keywords.
+  await act(async () => i18n.changeLanguage("zh-CN"));
+  await setQuery("沙盒");
+  expect(actionLabels()).toEqual(["权限"]);
+  await act(async () => document.querySelector<HTMLElement>('[role="option"]')!.click());
+  expect(onOpenSettings).toHaveBeenLastCalledWith("permissions");
+
+  // Cmd+, shortcut opens Settings from inside the dialog.
+  await act(async () => {
+    searchInput().dispatchEvent(
+      new KeyboardEvent("keydown", { key: ",", metaKey: true, bubbles: true }),
+    );
+  });
+  expect(onOpenSettings).toHaveBeenLastCalledWith();
+});
+
+test("workspace quick actions trigger code diff and sidebar toggle cleanly", async () => {
+  await act(async () => i18n.changeLanguage("en"));
+  const onClose = vi.fn();
+  const onToggleSidebar = vi.fn();
+  const onOpenDiff = vi.fn();
+  await renderSearch({ onClose, onToggleSidebar, onOpenDiff });
+
+  await setQuery("diff");
+  expect(actionLabels()).toEqual(["Code diff"]);
+  await act(async () => document.querySelector<HTMLElement>('[role="option"]')!.click());
+  expect(onClose).toHaveBeenCalledTimes(1);
+  expect(onOpenDiff).toHaveBeenCalledTimes(1);
+
+  await setQuery("sidebar");
+  expect(actionLabels()).toEqual(["Toggle sidebar"]);
+  await act(async () => document.querySelector<HTMLElement>('[role="option"]')!.click());
+  expect(onClose).toHaveBeenCalledTimes(2);
+  expect(onToggleSidebar).toHaveBeenCalledTimes(1);
 });

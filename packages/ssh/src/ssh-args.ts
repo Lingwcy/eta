@@ -17,6 +17,11 @@ export {
 
 const MAX_UNIX_SOCKET_PATH_BYTES = 96;
 
+function clampPositiveInt(value: number | undefined, fallback: number, min: number): number {
+  if (typeof value !== "number" || !Number.isFinite(value)) return fallback;
+  return Math.max(min, Math.floor(value));
+}
+
 export function computeControlPath(
   binding: SshBinding,
   options?: { platform?: NodeJS.Platform; tempDir?: string },
@@ -83,7 +88,7 @@ export function buildSshBaseArgs(binding: SshBinding, options?: BuildSshArgsOpti
     args.push("-l", valid.user);
   }
 
-  const connectTimeout = Math.max(1, Math.floor(options?.connectTimeoutSeconds ?? 10));
+  const connectTimeout = clampPositiveInt(options?.connectTimeoutSeconds, 10, 1);
   const batchMode = options?.batchMode ?? true;
   args.push(
     "-o",
@@ -102,7 +107,7 @@ export function buildSshBaseArgs(binding: SshBinding, options?: BuildSshArgsOpti
       args.push("-o", "AddKeysToAgent=yes");
     }
     if (options?.numberOfPasswordPrompts !== undefined) {
-      const prompts = Math.max(1, Math.floor(options.numberOfPasswordPrompts));
+      const prompts = clampPositiveInt(options.numberOfPasswordPrompts, 3, 1);
       args.push("-o", `NumberOfPasswordPrompts=${prompts}`);
     }
   }
@@ -113,7 +118,7 @@ export function buildSshBaseArgs(binding: SshBinding, options?: BuildSshArgsOpti
       options?.controlPath ??
       computeControlPath(valid, { platform: options?.platform, tempDir: options?.tempDir });
     if (controlPath) {
-      const persistSeconds = Math.max(5, Math.floor(options?.controlPersistSeconds ?? 60));
+      const persistSeconds = clampPositiveInt(options?.controlPersistSeconds, 60, 5);
       args.push(
         "-o",
         "ControlMaster=auto",
@@ -177,7 +182,7 @@ export function buildInteractiveSshArgs(
     args.push("-l", valid.user);
   }
 
-  const connectTimeout = Math.max(1, Math.floor(options?.connectTimeoutSeconds ?? 15));
+  const connectTimeout = clampPositiveInt(options?.connectTimeoutSeconds, 15, 1);
   args.push(
     "-o",
     "BatchMode=no",
@@ -198,7 +203,7 @@ export function buildInteractiveSshArgs(
       options?.controlPath ??
       computeControlPath(valid, { platform: options?.platform, tempDir: options?.tempDir });
     if (controlPath) {
-      const persistSeconds = Math.max(5, Math.floor(options?.controlPersistSeconds ?? 1800));
+      const persistSeconds = clampPositiveInt(options?.controlPersistSeconds, 1800, 5);
       args.push(
         "-o",
         "ControlMaster=auto",

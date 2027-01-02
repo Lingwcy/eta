@@ -16,6 +16,7 @@ import { browserStorage } from "@/agent/browser-storage";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Search } from "lucide-react";
 import type { DesktopLibrary } from "../../../src/bridge.ts";
+import type { ThemePreference } from "../../../src/appearance.ts";
 import type { FileEditorOption, OpenFileTargetMode } from "../../../src/shared/workspace-files.ts";
 import type { SidebarWorkspace } from "./sidebar/project-actions";
 import { NavigationRail } from "./sidebar/navigation-rail";
@@ -55,7 +56,10 @@ interface Props {
   onPlugins?: () => void;
   onSettings: (category?: string) => void;
   onSkills: () => void;
+  onToggleSidebar?: () => void;
   onToggleTerminal?: () => void;
+  onOpenDiff?: () => void;
+  onThemeChange?: (theme: ThemePreference) => void;
   onFindInChat?: () => void;
   onCopyChatMarkdown?: () => void;
   onSaveChatMarkdown?: () => void;
@@ -466,12 +470,17 @@ export function DesktopSidebar(props: Props) {
         pinnedThreadIds={props.pinnedThreadIds}
         pinnedThreadOrder={props.pinnedThreadOrder}
         activeThreadPinned={Boolean(props.threadId && props.pinnedThreadIds?.has(props.threadId))}
+        theme={props.library?.settings.theme ?? "system"}
+        onThemeChange={props.onThemeChange}
         onTogglePinChat={props.onTogglePinChat}
         onSelect={props.onSelect}
         onNew={() => props.onNew()}
         onChoose={props.onChoose}
+        onOpenSettings={props.onSettings}
         onSkills={props.onSkills}
+        onToggleSidebar={props.onToggleSidebar}
         onToggleTerminal={props.onToggleTerminal}
+        onOpenDiff={props.onOpenDiff}
         onFindInChat={props.onFindInChat}
         onCopyChatMarkdown={props.onCopyChatMarkdown}
         onSaveChatMarkdown={props.onSaveChatMarkdown}

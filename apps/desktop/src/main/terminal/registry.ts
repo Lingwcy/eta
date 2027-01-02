@@ -1,4 +1,4 @@
-import { existsSync } from "node:fs";
+import { statSync } from "node:fs";
 import { stat } from "node:fs/promises";
 import { homedir, userInfo } from "node:os";
 import { join } from "node:path";
@@ -96,16 +96,33 @@ function buildTerminalEnv(baseEnv: NodeJS.ProcessEnv): Record<string, string> {
   return env;
 }
 
+function readEnvCaseInsensitive(env: Record<string, string>, name: string): string | undefined {
+  if (env[name] !== undefined) return env[name];
+  const lower = name.toLowerCase();
+  for (const [key, value] of Object.entries(env)) {
+    if (key.toLowerCase() === lower) return value;
+  }
+  return undefined;
+}
+
+function isExistingFile(filePath: string): boolean {
+  try {
+    return statSync(filePath).isFile();
+  } catch {
+    return false;
+  }
+}
+
 function findExecutableOnWindowsPath(
   name: string,
   env: Record<string, string>,
 ): string | undefined {
-  const pathValue = env.PATH ?? env.Path ?? "";
+  const pathValue = readEnvCaseInsensitive(env, "PATH") ?? "";
   for (const dir of pathValue.split(";")) {
-    const trimmed = dir.trim();
+    const trimmed = dir.trim().replace(/^"+|"+$/g, "");
     if (!trimmed) continue;
     const candidate = join(trimmed, name);
-    if (existsSync(candidate)) return candidate;
+    if (isExistingFile(candidate)) return candidate;
   }
   return undefined;
 }
@@ -119,15 +136,16 @@ function resolveDefaultShell(
     if (pwsh) return { file: pwsh, args: [] };
     const powershellOnPath = findExecutableOnWindowsPath("powershell.exe", env);
     if (powershellOnPath) return { file: powershellOnPath, args: [] };
+    const systemRoot = readEnvCaseInsensitive(env, "SystemRoot") ?? "C:\\Windows";
     const systemPowerShell = join(
-      env.SystemRoot ?? "C:\\Windows",
+      systemRoot,
       "System32",
       "WindowsPowerShell",
       "v1.0",
       "powershell.exe",
     );
-    if (existsSync(systemPowerShell)) return { file: systemPowerShell, args: [] };
-    return { file: env.COMSPEC || "cmd.exe", args: [] };
+    if (isExistingFile(systemPowerShell)) return { file: systemPowerShell, args: [] };
+    return { file: readEnvCaseInsensitive(env, "ComSpec") || "cmd.exe", args: [] };
   }
 
   let passwdShell: string | undefined;
@@ -143,7 +161,7 @@ function resolveDefaultShell(
   );
 
   for (const candidate of candidates) {
-    if (existsSync(candidate)) {
+    if (isExistingFile(candidate)) {
       return { file: candidate, args: ["-l"] };
     }
   }

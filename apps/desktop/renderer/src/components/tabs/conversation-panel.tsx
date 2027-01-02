@@ -5,7 +5,7 @@ import { ScheduleRunNotice } from "@/components/schedules/schedule-run-notice";
 import type { SchedulesController } from "@/agent/use-schedules";
 import { scheduleTime } from "@/components/schedules/format";
 import { SubagentConversation } from "@/components/subagents/subagent-conversation";
-import { useEffect, useState, useMemo } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ConversationTab } from "@/agent/desktop-tabs";
 import type { DesktopLibraryController } from "@/agent/use-desktop-library";
 import type { DesktopTabController } from "@/agent/use-desktop-tabs";
@@ -18,6 +18,7 @@ import { CompositeInput, type ComposerOpenFile } from "@/components/input";
 import { ComposerContext } from "@/components/input/composer-context";
 import { parseComposerPrompt } from "../../../../src/shared/composer-context.ts";
 import { ChatTranscript } from "@/components/chat/chat-transcript";
+import { appendQuoteToDraft, focusComposerTextarea } from "@/components/chat/chat-quote";
 import { ChatWelcome } from "@/components/chat/chat-welcome";
 import { RecoveryNotice } from "@/components/chat/recovery-notice";
 import { ToastNotice, ToastScope } from "@/components/ui/toast";
@@ -144,6 +145,35 @@ export function ConversationPanel({
   const child = view.transcript.snapshot?.subagents?.find(
     (child) => child.path === selectedSubagent,
   );
+  const composerWrapRef = useRef<HTMLDivElement>(null);
+  const composerValueRef = useRef(view.composer.value);
+  composerValueRef.current = view.composer.value;
+  const composerOnChangeRef = useRef(view.composer.onChange);
+  composerOnChangeRef.current = view.composer.onChange;
+  const mainActiveRef = useRef(active && !child);
+  mainActiveRef.current = active && !child;
+  const quoteFocusFrameRef = useRef<number | null>(null);
+  useEffect(
+    () => () => {
+      if (quoteFocusFrameRef.current !== null) {
+        cancelAnimationFrame(quoteFocusFrameRef.current);
+      }
+    },
+    [],
+  );
+  const handleQuote = useCallback((selectedText: string) => {
+    const nextDraft = appendQuoteToDraft(composerValueRef.current, selectedText);
+    if (nextDraft === composerValueRef.current) return;
+    composerOnChangeRef.current(nextDraft);
+    if (quoteFocusFrameRef.current !== null) {
+      cancelAnimationFrame(quoteFocusFrameRef.current);
+    }
+    quoteFocusFrameRef.current = requestAnimationFrame(() => {
+      quoteFocusFrameRef.current = null;
+      if (!mainActiveRef.current) return;
+      focusComposerTextarea(composerWrapRef.current);
+    });
+  }, []);
   const childKey = `${tab.threadId}:${child?.path}`;
   useEffect(() => {
     if (!child) return;
@@ -191,6 +221,7 @@ export function ConversationPanel({
             {...view.transcript}
             origins={origins}
             fork={forkAction}
+            onQuote={view.composer.disabled ? undefined : handleQuote}
             active={active && !child}
             findRequestId={active && !child ? findRequestId : 0}
           >
@@ -214,7 +245,7 @@ export function ConversationPanel({
           </ChatTranscript>
         </ScheduleMessages>
         <div className="w-full shrink-0 px-4 pb-4 min-[901px]:px-8">
-          <div className="mx-auto w-full max-w-[794px]">
+          <div ref={composerWrapRef} className="mx-auto w-full max-w-[794px]">
             <ScheduleRunNotice threadId={tab.threadId} controller={schedules} />
             {/* An approval or a question needs an undistracted look. */}
             {season && !view.approval.requests.length && !view.question.requests.length && (
