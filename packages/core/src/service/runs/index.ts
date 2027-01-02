@@ -57,7 +57,7 @@ export class RunSupervisorService extends Context.Service<
       type Lease = {
         kind: "run" | "control";
         closing: boolean;
-        admission?: PromiseWithResolvers<void>;
+        admissions: Set<Promise<void>>;
       };
       const leases = new Map<ThreadRuntime, Lease>();
       const executions = new Map<ThreadRuntime, Promise<unknown>>();
@@ -156,7 +156,7 @@ export class RunSupervisorService extends Context.Service<
       const reserve = (runtime: ThreadRuntime, kind: Lease["kind"] = "control") => {
         if (leases.has(runtime))
           throw new CoreError({ code: "Busy", message: "此会话已有任务运行" });
-        const owner: Lease = { kind, closing: false };
+        const owner: Lease = { kind, closing: false, admissions: new Set() };
         leases.set(runtime, owner);
         runtime.running = true;
         return owner;
@@ -205,8 +205,8 @@ export class RunSupervisorService extends Context.Service<
             for (;;) {
               await runtime.conversation.waitForIdle(BACKGROUND_CONTEXT);
               if (leases.get(runtime) !== owner || runtime.disposed) return;
-              if (owner.admission) {
-                await owner.admission.promise;
+              if (owner.admissions.size > 0) {
+                await Promise.all(owner.admissions);
                 continue;
               }
               owner.closing = true;
@@ -326,8 +326,8 @@ export class RunSupervisorService extends Context.Service<
             });
           const owner = leases.get(runtime);
           const append = whenBusy !== "reject" && owner?.kind === "run" && !owner.closing;
-          if (append) owner.admission = Promise.withResolvers<void>();
-          const admissionGate = append ? owner.admission : undefined;
+          const admissionGate = append ? Promise.withResolvers<void>() : undefined;
+          if (owner && admissionGate) owner.admissions.add(admissionGate.promise);
           const work = Effect.gen(function* () {
             yield* ready(runtime, append);
             if (!append) yield* adapter("无法更新工具配置", runtime.refreshTools);
@@ -478,8 +478,8 @@ export class RunSupervisorService extends Context.Service<
           return yield* work.pipe(
             Effect.ensuring(
               Effect.sync(() => {
+                if (owner && admissionGate) owner.admissions.delete(admissionGate.promise);
                 admissionGate?.resolve();
-                if (owner && owner.admission === admissionGate) delete owner.admission;
               }),
             ),
           );
@@ -488,13 +488,31 @@ export class RunSupervisorService extends Context.Service<
           yield* ready(runtime);
           yield* adapter("无法更新工具配置", runtime.refreshTools);
           yield* adapter("无法恢复任务", async () => {
-            await claim(runtime, "run");
-            runtime.recoveryRequired = false;
-            await runtime.subagents.wake();
-            runtime.harness.resume();
-            // Background children report through durable tasks; only the root turn reserves input.
-            supervise(runtime, runtime.conversation.waitForIdle(BACKGROUND_CONTEXT));
-            changed(runtime);
+            const admittedOwner = await claim(runtime, "run");
+            const previousRecoveryRequired = runtime.recoveryRequired;
+            let started = false;
+            try {
+              await runtime.subagents.wake();
+              if (
+                runtime.disposed ||
+                leases.get(runtime) !== admittedOwner ||
+                admittedOwner.closing
+              )
+                throw new CoreError({ code: "Busy", message: "执行已结束或正在停止，请重试" });
+              runtime.recoveryRequired = false;
+              runtime.harness.resume();
+              // Background children report through durable tasks; only the root turn reserves input.
+              supervise(runtime, runtime.conversation.waitForIdle(BACKGROUND_CONTEXT));
+              started = true;
+              changed(runtime);
+            } catch (error) {
+              if (!started) {
+                if (leases.get(runtime) === admittedOwner && !admittedOwner.closing)
+                  runtime.recoveryRequired = previousRecoveryRequired;
+                release(runtime, admittedOwner);
+              }
+              throw error;
+            }
           });
         }, Effect.uninterruptible),
         stop: (runtime) =>
@@ -521,12 +539,18 @@ export class RunSupervisorService extends Context.Service<
           yield* ready(runtime);
           yield* adapter("无法更新工具配置", runtime.refreshTools);
           yield* adapter("无法压缩上下文", async () => {
-            await claim(runtime);
+            const admittedOwner = await claim(runtime);
             try {
               const task = await runtime.conversation.compact(undefined, BACKGROUND_CONTEXT);
+              if (
+                runtime.disposed ||
+                leases.get(runtime) !== admittedOwner ||
+                admittedOwner.closing
+              )
+                throw new CoreError({ code: "Busy", message: "执行已结束或正在停止，请重试" });
               supervise(runtime, runtime.harness.waitForTask(task, BACKGROUND_CONTEXT));
             } catch (error) {
-              release(runtime);
+              release(runtime, admittedOwner);
               throw error;
             }
           });

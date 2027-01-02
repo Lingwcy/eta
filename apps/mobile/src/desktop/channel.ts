@@ -92,9 +92,15 @@ export function desktopChannel(
       arm();
       const handle = async (text: string) => {
         if (finished) return;
-        const plain = await crypto.decrypt(token, `eta:1:response:${nonce}:${sequence++}`, text);
-        if (finished) return;
-        const data = frame.parse(JSON.parse(plain));
+        let data: z.infer<typeof frame>;
+        try {
+          const plain = await crypto.decrypt(token, `eta:1:response:${nonce}:${sequence++}`, text);
+          if (finished) return;
+          data = frame.parse(JSON.parse(plain));
+        } catch {
+          finish(new Error(errors.invalidResponse));
+          return;
+        }
         if ("error" in data) {
           const { code, message } = data.error;
           const status =
@@ -118,9 +124,10 @@ export function desktopChannel(
       // Race only authenticated greetings. Sending the actual request down both paths
       // would consume a pairing ticket twice or replay a non-idempotent action.
       const failed = (socket: WebSocket, code?: number) => {
-        if (!candidates.delete(socket) || finished) return;
-        safeClose(socket);
+        if (finished) return;
         if (code === 4001) unauthorized = true;
+        if (!candidates.delete(socket)) return;
+        safeClose(socket);
         if (candidates.size) return;
         void tail.then(() => {
           if (code === 4001 || (unauthorized && !winner))
@@ -135,6 +142,7 @@ export function desktopChannel(
         const challenge = z.uuid().parse(greeting);
         if (finished || winner || !candidates.has(socket)) return;
         winner = socket;
+        arm();
         for (const other of candidates) {
           if (other === socket) continue;
           candidates.delete(other);
@@ -146,7 +154,7 @@ export function desktopChannel(
           tail = tail
             .then(() => handle(data))
             .catch((error: unknown) =>
-              finish(error instanceof BotError ? error : new Error(errors.invalidResponse)),
+              finish(error instanceof Error ? error : new Error(errors.invalidResponse)),
             )
             .finally(() => {
               queued--;

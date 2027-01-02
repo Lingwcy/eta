@@ -9,6 +9,7 @@ import { testServices } from "../../support/runtime.ts";
 import { ProjectService } from "../../../src/service/projects/index.ts";
 import { WorkspaceService } from "../../../src/service/workspaces/index.ts";
 import { ThreadService } from "../../../src/service/threads/index.ts";
+import { RunSupervisorService } from "../../../src/service/runs/index.ts";
 import { RuntimeRegistryService } from "../../../src/service/runtime/index.ts";
 import { InputsDoc, RecoveryDoc } from "../../../src/service/runs/inputs.ts";
 import { ApprovalsDoc } from "../../../src/service/runtime/approval-doc.ts";
@@ -485,3 +486,111 @@ test("a supervisor failure remains visible until a valid model configuration suc
     answer.resolve(fauxAssistantMessage("Cleanup"));
   }
 }, 20000);
+
+test("failed resume releases the execution lease and preserves recoveryRequired for retry", async () => {
+  const { runtime, threads, thread, record } = await fixture();
+  record.recoveryRequired = true;
+  const wake = vi.spyOn(record.subagents, "wake").mockRejectedValueOnce(new Error("wake boom"));
+  const harnessResume = vi.spyOn(record.harness, "resume");
+
+  await expect(runtime.runPromise(threads.resume(thread.id))).rejects.toMatchObject({
+    code: "StorageUnavailable",
+  });
+  expect(record.running).toBe(false);
+  expect(record.recoveryRequired).toBe(true);
+  expect(harnessResume).not.toHaveBeenCalled();
+
+  // Subsequent resume succeeds cleanly because the lease was not leaked.
+  wake.mockResolvedValueOnce(undefined);
+  await runtime.runPromise(threads.resume(thread.id));
+  await expect.poll(() => record.running, { timeout: 5000 }).toBe(false);
+  expect(record.recoveryRequired).toBe(false);
+  expect(harnessResume).toHaveBeenCalledTimes(1);
+}, 15_000);
+
+test("concurrent followUp admissions all block supervisor completion until admitted", async () => {
+  const { runtime, provider, threads, thread, record } = await fixture();
+  const runs = await runtime.runPromise(RunSupervisorService);
+  const rootEntered = Promise.withResolvers<void>();
+  const rootReply = Promise.withResolvers<ReturnType<typeof fauxAssistantMessage>>();
+  provider.setResponses([
+    () => {
+      rootEntered.resolve();
+      return rootReply.promise;
+    },
+    fauxAssistantMessage("follow-up 1 done"),
+    fauxAssistantMessage("follow-up 2 done"),
+  ]);
+
+  const slowAgentEntered = Promise.withResolvers<void>();
+  const releaseSlowAgent = Promise.withResolvers<void>();
+
+  try {
+    await runtime.runPromise(runs.submit(record, "root", "root-concurrent"));
+    await rootEntered.promise;
+
+    const originalAgent = record.conversation.agent.bind(record.conversation);
+    let paused = false;
+    vi.spyOn(record.conversation, "agent").mockImplementation(async (...args) => {
+      const result = await originalAgent(...args);
+      // Hold only the first concurrent followUp inside submit() before conversation.submit() runs.
+      if (!paused) {
+        paused = true;
+        slowAgentEntered.resolve();
+        await releaseSlowAgent.promise;
+      }
+      return result;
+    });
+
+    const slowFollowUp = runtime.runPromise(
+      runs.submit(record, "first follow-up", "follow-slow", undefined, "followUp"),
+    );
+    await slowAgentEntered.promise;
+
+    // A second concurrent followUp completes admission while the first is still preparing.
+    const fastFollowUp = await runtime.runPromise(
+      runs.submit(record, "second follow-up", "follow-fast", undefined, "followUp"),
+    );
+    expect(fastFollowUp.operationId).toBeTruthy();
+
+    // Finish root + fast follow-up while the first follow-up is still gated; the lease must stay open.
+    rootReply.resolve(fauxAssistantMessage("root done"));
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(record.running).toBe(true);
+
+    releaseSlowAgent.resolve();
+    const slowAdmitted = await slowFollowUp;
+    expect(slowAdmitted.operationId).toBeTruthy();
+    await expect.poll(() => record.running, { timeout: 10_000 }).toBe(false);
+    expect(
+      (await runtime.runPromise(threads.operation(thread.id, slowAdmitted.operationId))).status,
+    ).toBe("completed");
+  } finally {
+    releaseSlowAgent.resolve();
+    rootReply.resolve(fauxAssistantMessage("cleanup"));
+  }
+}, 20_000);
+
+test("stop racing compact aborts supervision without releasing a newer lease", async () => {
+  const { runtime, record } = await fixture();
+  const runs = await runtime.runPromise(RunSupervisorService);
+  const compactEntered = Promise.withResolvers<void>();
+  const releaseCompact = Promise.withResolvers<void>();
+  const originalCompact = record.conversation.compact.bind(record.conversation);
+  vi.spyOn(record.conversation, "compact").mockImplementationOnce(async (...args) => {
+    compactEntered.resolve();
+    await releaseCompact.promise;
+    return originalCompact(...args);
+  });
+
+  try {
+    const compacting = runtime.runPromise(runs.compact(record));
+    await compactEntered.promise;
+    await runtime.runPromise(runs.stop(record));
+    releaseCompact.resolve();
+    await expect(compacting).rejects.toMatchObject({ code: "Busy" });
+    expect(record.running).toBe(false);
+  } finally {
+    releaseCompact.resolve();
+  }
+}, 15_000);

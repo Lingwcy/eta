@@ -52,7 +52,7 @@ export const DiffPreview = memo(function DiffPreview({
 
   useEffect(() => {
     setDraftRange(null);
-  }, [location, commentsEnabled]);
+  }, [location, patch, commentsEnabled]);
 
   const parsed = useMemo(() => {
     if (patch.length > MAX_PATCH_BYTES || new TextEncoder().encode(patch).length > MAX_PATCH_BYTES)
