@@ -46,10 +46,25 @@ export function desktopChannel(
       if (!connection.desktop || signal.aborted) return reject(new Error(desktop.offline));
       const nonce = crypto.uuid();
       const { id, addresses } = connection.desktop;
+      let parsedPort = "80";
+      if (addresses?.length) {
+        try {
+          parsedPort = new URL(url).port || "80";
+        } catch {
+          return reject(new Error(desktop.offline));
+        }
+      }
       const urls = addresses?.length
-        ? [...new Set(addresses.map((ip) => `ws://${ip}:${new URL(url).port || "80"}`))]
+        ? [...new Set(addresses.map((ip) => `ws://${ip}:${parsedPort}`))]
         : [url];
       const candidates = new Set<WebSocket>();
+      const safeClose = (socket: WebSocket) => {
+        try {
+          socket.close();
+        } catch {
+          // Native WebSocket implementations may throw when closing an already-failed socket.
+        }
+      };
       let winner: WebSocket | undefined;
       let finished = false;
       let unauthorized = false;
@@ -60,7 +75,7 @@ export function desktopChannel(
         finished = true;
         clearTimeout(timer);
         signal.removeEventListener("abort", abort);
-        for (const socket of candidates) socket.close();
+        for (const socket of candidates) safeClose(socket);
         candidates.clear();
         if (error) reject(error);
         else resolve(value);
@@ -104,7 +119,7 @@ export function desktopChannel(
       // would consume a pairing ticket twice or replay a non-idempotent action.
       const failed = (socket: WebSocket, code?: number) => {
         if (!candidates.delete(socket) || finished) return;
-        socket.close();
+        safeClose(socket);
         if (code === 4001) unauthorized = true;
         if (candidates.size) return;
         void tail.then(() => {
@@ -123,7 +138,7 @@ export function desktopChannel(
         for (const other of candidates) {
           if (other === socket) continue;
           candidates.delete(other);
-          other.close();
+          safeClose(other);
         }
         socket.onmessage = ({ data }) => {
           if (typeof data !== "string" || ++queued > 64)
@@ -155,7 +170,7 @@ export function desktopChannel(
         candidates.add(socket);
         // Android registers the native socket only on open, so an earlier close can be a no-op.
         socket.onopen = () => {
-          if (!candidates.has(socket)) socket.close();
+          if (!candidates.has(socket)) safeClose(socket);
         };
         socket.onmessage = ({ data }) => {
           socket.onmessage = null;
@@ -182,7 +197,7 @@ export async function pairDesktop(
     throw new Error(getMessages().desktop.invalid);
   }
   const url = `ws://${offer.address}:${offer.port}`;
-  const addresses = [offer.address, ...(offer.alternates ?? [])];
+  const addresses = [...new Set([offer.address, ...(offer.alternates ?? [])])];
   const reply = await request(
     {
       url,

@@ -153,7 +153,7 @@ function StatusLabel({ plugin }: { plugin: DesktopPluginInfo }) {
   }
   if (plugin.status === "enabled") {
     return (
-      <span className="inline-flex items-center gap-1.5 text-xs text-success-600 dark:text-success-400">
+      <span className="inline-flex items-center gap-1.5 text-xs text-success-text-600">
         <span aria-hidden="true" className="size-1.5 rounded-full bg-success-text-500" />
         {t("plugins:detail.statusEnabled")}
       </span>
@@ -207,7 +207,7 @@ function SidebarPluginRow({
   return (
     <div
       className={`flex items-center gap-1.5 rounded-md px-2 py-1.5 transition-colors ${
-        selected ? "bg-surface-hover/70 text-heading" : "hover:bg-surface-hover/50"
+        selected ? "bg-contrast/[0.07] text-heading" : "hover:bg-contrast/[0.045]"
       }`}
     >
       <button
@@ -826,7 +826,7 @@ export function DesktopPlugins({
                 {/* Underline Tab Strip */}
                 <div
                   role="tablist"
-                  className="flex items-center gap-6 border-b border-border-soft text-xs font-medium"
+                  className="flex items-center gap-6 border-b border-contrast/[0.07] text-xs font-medium"
                 >
                   {(
                     [
@@ -879,12 +879,12 @@ export function DesktopPlugins({
                 </div>
 
                 {/* Two-Column Body: Main Content + Right Metadata Sidebar */}
-                <div className="grid grid-cols-1 gap-8 pt-6 min-[860px]:grid-cols-[minmax(0,1fr)_204px]">
+                <div className="grid grid-cols-1 gap-7 pt-5 min-[860px]:grid-cols-[minmax(0,1fr)_224px]">
                   <div className="min-w-0 space-y-6">
                     {effectiveTab === "details" && (
                       <>
                         {selectedReadme ? (
-                          <article className="space-y-3 text-[13px] leading-relaxed text-muted [&_blockquote]:my-3 [&_blockquote]:rounded-r-md [&_blockquote]:border-l-2 [&_blockquote]:border-border-control [&_blockquote]:bg-panel [&_blockquote]:px-3.5 [&_blockquote]:py-2 [&_blockquote]:text-xs [&_blockquote]:text-subtle [&_h1]:pb-1 [&_h1]:text-base [&_h1]:font-semibold [&_h1]:text-heading [&_h2]:mt-5 [&_h2]:border-b [&_h2]:border-border-soft [&_h2]:pb-1.5 [&_h2]:text-sm [&_h2]:font-semibold [&_h2]:text-heading [&_h3]:mt-4 [&_h3]:text-[13px] [&_h3]:font-semibold [&_h3]:text-heading [&_li]:my-1 [&_ol]:list-decimal [&_ol]:pl-5 [&_strong]:font-medium [&_strong]:text-heading [&_table]:text-xs [&_ul]:list-disc [&_ul]:pl-5">
+                          <article className="space-y-3 text-[13px] leading-relaxed text-muted [&_blockquote]:my-3 [&_blockquote]:rounded-lg [&_blockquote]:bg-contrast/[0.035] [&_blockquote]:px-3.5 [&_blockquote]:py-2.5 [&_blockquote]:text-xs [&_blockquote]:text-subtle [&_h1]:pb-1 [&_h1]:text-base [&_h1]:font-semibold [&_h1]:text-heading [&_h2]:mt-5 [&_h2]:border-b [&_h2]:border-contrast/[0.07] [&_h2]:pb-1.5 [&_h2]:text-sm [&_h2]:font-semibold [&_h2]:text-heading [&_h3]:mt-4 [&_h3]:text-[13px] [&_h3]:font-semibold [&_h3]:text-heading [&_li]:my-1 [&_ol]:list-decimal [&_ol]:pl-5 [&_strong]:font-medium [&_strong]:text-heading [&_table]:text-xs [&_ul]:list-disc [&_ul]:pl-5">
                             <MessageMarkdown text={selectedReadme} />
                           </article>
                         ) : (
@@ -1039,7 +1039,7 @@ export function DesktopPlugins({
                             </div>
                           </div>
 
-                          <dl className="mt-4 grid grid-cols-1 gap-2 border-t border-border-soft pt-3.5 text-xs sm:grid-cols-[112px_minmax(0,1fr)]">
+                          <dl className="mt-4 grid grid-cols-1 gap-2 border-t border-contrast/[0.06] pt-3.5 text-xs sm:grid-cols-[112px_minmax(0,1fr)]">
                             <dt className="text-subtle">{t("plugins:detail.runtimeManager")}</dt>
                             <dd className="text-strong">
                               {selected.runtime.binaryAvailable
@@ -1065,9 +1065,9 @@ export function DesktopPlugins({
                   </div>
 
                   {/* Right Metadata Sidebar */}
-                  <aside className="space-y-5 text-xs min-[860px]:border-l min-[860px]:border-border-soft min-[860px]:pl-6">
-                    <section className="space-y-2.5">
-                      <h3 className="text-xs font-medium text-heading">
+                  <aside className="self-start divide-y divide-contrast/[0.06] rounded-xl bg-contrast/[0.03] px-3.5 py-1 text-xs">
+                    <section className="space-y-2.5 py-3">
+                      <h3 className="text-[11px] font-medium text-subtle">
                         {t("plugins:detail.metaInstallation")}
                       </h3>
                       <dl className="grid grid-cols-[64px_minmax(0,1fr)] items-center gap-x-2 gap-y-2">
@@ -1122,15 +1122,15 @@ export function DesktopPlugins({
                     </section>
 
                     {categoryTags.length > 0 && (
-                      <section className="space-y-2 border-t border-border-soft pt-4">
-                        <h3 className="text-xs font-medium text-heading">
+                      <section className="space-y-2 py-3">
+                        <h3 className="text-[11px] font-medium text-subtle">
                           {t("plugins:detail.metaCategories")}
                         </h3>
                         <div className="flex flex-wrap gap-1.5">
                           {categoryTags.map((tag) => (
                             <span
                               key={tag}
-                              className="rounded-full bg-contrast/[0.05] px-2 py-0.5 text-[11px] text-muted"
+                              className="rounded-full bg-contrast/[0.06] px-2 py-0.5 text-[11px] text-muted"
                             >
                               {tag}
                             </span>
@@ -1139,8 +1139,8 @@ export function DesktopPlugins({
                       </section>
                     )}
 
-                    <section className="space-y-1 border-t border-border-soft pt-4">
-                      <h3 className="pb-1 text-xs font-medium text-heading">
+                    <section className="space-y-1 py-3">
+                      <h3 className="pb-1 text-[11px] font-medium text-subtle">
                         {t("plugins:detail.metaResources")}
                       </h3>
                       <div className="flex flex-col items-start gap-0.5">

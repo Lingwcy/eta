@@ -41,6 +41,16 @@ export function createAgentSubscriptions(service: () => Pick<DesktopApplication,
   }
 
   const windows = new Map<number, WindowState>();
+  let disposed = false;
+
+  function safeUnsubscribe(unsubscribe: (() => void) | undefined) {
+    if (!unsubscribe) return;
+    try {
+      unsubscribe();
+    } catch {
+      // One faulty upstream teardown must not leak remaining streams or windows.
+    }
+  }
 
   function getWindow(contentsId: number): WindowState {
     let state = windows.get(contentsId);
@@ -68,11 +78,15 @@ export function createAgentSubscriptions(service: () => Pick<DesktopApplication,
     ) {
       return;
     }
-    stream.contents.send("agent:event", {
-      sessionId: stream.sessionId,
-      subscriptionId: subscriber.subscriptionId,
-      event: agentEvent,
-    });
+    try {
+      stream.contents.send("agent:event", {
+        sessionId: stream.sessionId,
+        subscriptionId: subscriber.subscriptionId,
+        event: agentEvent,
+      });
+    } catch {
+      // WebContents may be destroyed concurrently between isDestroyed() and send().
+    }
   }
 
   function deliverSnapshot(
@@ -115,7 +129,7 @@ export function createAgentSubscriptions(service: () => Pick<DesktopApplication,
     }
     const unsubscribe = stream.unsubscribe;
     stream.unsubscribe = undefined;
-    unsubscribe?.();
+    safeUnsubscribe(unsubscribe);
     cleanupWindowIfEmpty(stream.contentsId);
   }
 
@@ -197,7 +211,7 @@ export function createAgentSubscriptions(service: () => Pick<DesktopApplication,
       )
       .then((unsubscribe) => {
         if (!isCurrentStream()) {
-          unsubscribe();
+          safeUnsubscribe(unsubscribe);
           return;
         }
         stream.unsubscribe = unsubscribe;
@@ -218,67 +232,83 @@ export function createAgentSubscriptions(service: () => Pick<DesktopApplication,
     return stream;
   }
 
-  ipcMain.on(
-    "agent:watch",
-    (event, rawId: unknown, rawSubscriptionId: unknown, rawPath?: unknown) => {
-      let id: string;
-      let subscriptionId: string;
-      let path: string | undefined;
-      try {
-        id = sessionId(rawId);
-        subscriptionId = sessionId(rawSubscriptionId);
-        if (rawPath !== undefined) path = sessionId(rawPath);
-      } catch (error) {
-        event.sender.send("agent:event", {
-          sessionId: typeof rawId === "string" ? rawId : "",
-          subscriptionId: typeof rawSubscriptionId === "string" ? rawSubscriptionId : "",
-          event: {
-            type: "error",
-            message: error instanceof Error ? error.message : String(error),
-            ...(error instanceof LocalizedError ? { localization: error.reference } : {}),
-          },
-        });
-        return;
+  const onWatch = (
+    event: Electron.IpcMainEvent,
+    rawId: unknown,
+    rawSubscriptionId: unknown,
+    rawPath?: unknown,
+  ) => {
+    const contents = event.sender;
+    if (disposed || contents.isDestroyed()) return;
+    let id: string;
+    let subscriptionId: string;
+    let path: string | undefined;
+    try {
+      id = sessionId(rawId);
+      subscriptionId = sessionId(rawSubscriptionId);
+      if (rawPath !== undefined) path = sessionId(rawPath);
+    } catch (error) {
+      if (!contents.isDestroyed()) {
+        try {
+          contents.send("agent:event", {
+            sessionId: typeof rawId === "string" ? rawId : "",
+            subscriptionId: typeof rawSubscriptionId === "string" ? rawSubscriptionId : "",
+            event: {
+              type: "error",
+              message: error instanceof Error ? error.message : String(error),
+              ...(error instanceof LocalizedError ? { localization: error.reference } : {}),
+            },
+          });
+        } catch {
+          // Ignore send failure on concurrently destroyed WebContents.
+        }
       }
-      const contents = event.sender;
-      const state = getWindow(contents.id);
-      if (state.subscribers.has(subscriptionId)) return;
+      return;
+    }
+    const state = getWindow(contents.id);
+    if (state.subscribers.has(subscriptionId)) return;
 
-      const key = streamKey(id, path);
-      let stream = state.streams.get(key);
-      if (!stream || stream.closed) {
-        stream = openStream(state, contents, id, path, key);
-      }
-      const subscriber: Subscriber = {
-        token: Symbol(),
-        subscriptionId,
-        stream,
-      };
-      state.subscribers.set(subscriptionId, subscriber);
-      stream.subscribers.set(subscriptionId, subscriber);
+    const key = streamKey(id, path);
+    let stream = state.streams.get(key);
+    if (!stream || stream.closed) {
+      stream = openStream(state, contents, id, path, key);
+    }
+    const subscriber: Subscriber = {
+      token: Symbol(),
+      subscriptionId,
+      stream,
+    };
+    state.subscribers.set(subscriptionId, subscriber);
+    stream.subscribers.set(subscriptionId, subscriber);
 
-      // Replay the latest snapshot synchronously so late joiners receive a full baseline
-      // before any subsequent upstream snapshot-delta can be emitted on this stream.
-      if (stream.lastSnapshot !== undefined) {
-        deliverSnapshot(subscriber, stream.lastSnapshot);
-      }
-    },
-  );
+    // Replay the latest snapshot synchronously so late joiners receive a full baseline
+    // before any subsequent upstream snapshot-delta can be emitted on this stream.
+    if (stream.lastSnapshot !== undefined) {
+      deliverSnapshot(subscriber, stream.lastSnapshot);
+    }
+  };
 
-  ipcMain.on("agent:unwatch", (event, rawId: unknown) => {
+  const onUnwatch = (event: Electron.IpcMainEvent, rawId: unknown) => {
     if (typeof rawId === "string") stopWatching(event.sender.id, rawId);
-  });
+  };
+
+  ipcMain.on("agent:watch", onWatch);
+  ipcMain.on("agent:unwatch", onUnwatch);
 
   const disposeWindow = (contentsId: number) => {
     const state = windows.get(contentsId);
     if (!state) return;
-    for (const stream of state.streams.values()) {
+    for (const stream of Array.from(state.streams.values())) {
       closeStream(stream);
     }
     windows.delete(contentsId);
   };
   const dispose = () => {
-    for (const contentsId of windows.keys()) disposeWindow(contentsId);
+    if (disposed) return;
+    disposed = true;
+    ipcMain.off("agent:watch", onWatch);
+    ipcMain.off("agent:unwatch", onUnwatch);
+    for (const contentsId of Array.from(windows.keys())) disposeWindow(contentsId);
   };
   return { disposeWindow, dispose };
 }

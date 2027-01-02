@@ -577,3 +577,116 @@ test("clamps non-finite download progress and aborts sidecar checksum fetch on c
     updater.dispose();
   }
 });
+
+test("check() awaits in-flight getInstalledVersion started by start(), cancel during permission check deletes APK, and dispose tolerates throwing cancel()", async () => {
+  const versionGate = Promise.withResolvers<{ version: string; versionCode?: number }>();
+  const permGate = Promise.withResolvers<boolean>();
+
+  const adapter = createAdapter({
+    getInstalledVersion: () => versionGate.promise,
+    fetchReleases: async () => [
+      {
+        tag_name: "mobile-v0.2.0",
+        html_url: "https://github.com/Lingwcy/eta/releases/tag/mobile-v0.2.0",
+        assets: [
+          {
+            name: "Eta-mobile-0.2.0-android.apk",
+            browser_download_url: "https://example.com/020.apk",
+            size: 1000,
+          },
+        ],
+      },
+    ],
+    canRequestPackageInstalls: () => permGate.promise,
+    startDownloadApk: () => ({
+      promise: Promise.resolve({ fileUri: "file:///cache/race.apk" }),
+      cancel: () => {
+        throw new Error("native cancel boom");
+      },
+    }),
+  });
+
+  // 1. start() kicks off getInstalledVersion(); immediate check() must wait so installed 0.2.0 is not offered as an update.
+  const updater = createMobileUpdater({
+    adapter,
+    initialVersion: "0.1.0",
+    initialAutoCheck: false,
+  });
+  updater.start();
+  const checkPromise = updater.check(true);
+  versionGate.resolve({ version: "0.2.0", versionCode: 2 });
+  const checkState = await checkPromise;
+  expect(checkState.status).toBe("not-available");
+  expect(updater.getSnapshot().currentVersion).toBe("0.2.0");
+  updater.dispose();
+
+  // 2. Cancelling while canRequestPackageInstalls() is pending deletes the downloaded APK and never calls installApk().
+  const cancelAdapter = createAdapter({
+    getInstalledVersion: async () => ({ version: "0.1.0", versionCode: 1 }),
+    fetchReleases: async () => [
+      {
+        tag_name: "mobile-v0.2.0",
+        html_url: "https://github.com/Lingwcy/eta/releases/tag/mobile-v0.2.0",
+        assets: [
+          {
+            name: "Eta-mobile-0.2.0-android.apk",
+            browser_download_url: "https://example.com/020.apk",
+          },
+        ],
+      },
+    ],
+    canRequestPackageInstalls: () => permGate.promise,
+    startDownloadApk: () => ({
+      promise: Promise.resolve({ fileUri: "file:///cache/perm-cancel.apk" }),
+      cancel: () => {
+        throw new Error("native cancel boom");
+      },
+    }),
+  });
+
+  const updater2 = createMobileUpdater({ adapter: cancelAdapter, initialVersion: "0.1.0" });
+  await updater2.check(true);
+  const dlPromise = updater2.downloadAndInstall();
+  await Promise.resolve();
+  await Promise.resolve();
+
+  updater2.cancelDownload();
+  expect(updater2.getSnapshot().state.status).toBe("available");
+  permGate.resolve(true);
+  await dlPromise;
+  expect(cancelAdapter.deleteFile).toHaveBeenCalledWith("file:///cache/perm-cancel.apk");
+  expect(cancelAdapter.installApk).not.toHaveBeenCalled();
+
+  // 3. dispose() must not throw even if activeDownload.handle.cancel() throws, and must clear listeners.
+  const neverDownload = Promise.withResolvers<{ fileUri: string }>();
+  const listener = vi.fn();
+  const updater3 = createMobileUpdater({
+    adapter: createAdapter({
+      fetchReleases: async () => [
+        {
+          tag_name: "mobile-v0.2.0",
+          html_url: "https://github.com/Lingwcy/eta/releases/tag/mobile-v0.2.0",
+          assets: [
+            {
+              name: "Eta-mobile-0.2.0-android.apk",
+              browser_download_url: "https://example.com/020.apk",
+            },
+          ],
+        },
+      ],
+      startDownloadApk: () => ({
+        promise: neverDownload.promise,
+        cancel: () => {
+          throw new Error("native cancel boom");
+        },
+      }),
+    }),
+    initialVersion: "0.1.0",
+  });
+  updater3.subscribe(listener);
+  await updater3.check(true);
+  void updater3.downloadAndInstall();
+  await Promise.resolve();
+  expect(() => updater3.dispose()).not.toThrow();
+  neverDownload.resolve({ fileUri: "file:///cache/disposed.apk" });
+});

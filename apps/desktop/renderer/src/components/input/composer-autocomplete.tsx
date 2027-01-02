@@ -133,7 +133,7 @@ export function ComposerAutocomplete({
     <div
       role="listbox"
       aria-label={ariaLabel}
-      className="absolute inset-x-0 bottom-full z-30 mb-1.5 max-h-[260px] overflow-y-auto rounded-[10px] border border-contrast/12 bg-raised/95 p-1 text-xs font-normal text-heading shadow-popup backdrop-blur-xl select-none"
+      className="absolute inset-x-0 bottom-full z-30 mb-1.5 max-h-[260px] overflow-y-auto rounded-[10px] bg-raised/94 p-1 text-xs font-normal text-heading ring-1 ring-contrast/[0.08] shadow-popup backdrop-blur-xl select-none"
     >
       {sections.length > 0 ? (
         sections.map((section, sectionIndex) => (
