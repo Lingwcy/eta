@@ -282,11 +282,17 @@ export function createHttpApp(options: {
       let stopHeartbeat: (() => void) | undefined;
       let stopped = false;
       const ended = Promise.withResolvers<void>();
-      const end = () => {
+      const detach = () => {
         stopped = true;
-        stopHeartbeat?.();
-        stop?.();
+        const cancelHeartbeat = stopHeartbeat;
+        stopHeartbeat = undefined;
+        cancelHeartbeat?.();
+        const cancelSubscription = stop;
         stop = undefined;
+        cancelSubscription?.();
+      };
+      const end = () => {
+        detach();
         ended.resolve();
       };
       signal.addEventListener("abort", end, { once: true });
@@ -299,7 +305,8 @@ export function createHttpApp(options: {
           return core.subscribe(
             id,
             async (snapshot) => {
-              if (!signal.aborted && !stopped)
+              if (signal.aborted || stopped) return;
+              try {
                 await stream.writeSSE(
                   encoder
                     ? encoder.encode(displaySnapshot(snapshot))
@@ -308,17 +315,26 @@ export function createHttpApp(options: {
                         data: JSON.stringify(displaySnapshot(snapshot)),
                       },
                 );
+              } catch {
+                end();
+              }
             },
             (message) => {
+              if (stopped || signal.aborted) {
+                end();
+                return;
+              }
+              detach();
               void stream
                 .writeSSE({ event: "error", data: JSON.stringify({ message }) })
-                .catch(() => {});
-              end();
+                .catch(() => {})
+                .finally(() => ended.resolve());
             },
             context.req.query("path"),
           );
         });
-        if (signal.aborted || stopped) end();
+        if (signal.aborted) end();
+        else if (stopped) detach();
         await ended.promise;
       } finally {
         end();
