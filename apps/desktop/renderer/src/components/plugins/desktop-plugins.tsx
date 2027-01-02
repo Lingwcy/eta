@@ -654,13 +654,13 @@ export function DesktopPlugins({
 
                     <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-subtle">
                       <span className="text-muted">{selected.publisher ?? "Eta Extensions"}</span>
-                      <span aria-hidden="true" className="text-border-control">
+                      <span aria-hidden="true" className="text-muted/50">
                         ·
                       </span>
                       <code className="font-mono text-[11px]">{selected.id}</code>
                       {selected.runtime?.estimatedSize && (
                         <>
-                          <span aria-hidden="true" className="text-border-control">
+                          <span aria-hidden="true" className="text-muted/50">
                             ·
                           </span>
                           <span>{selected.runtime.estimatedSize}</span>
@@ -770,7 +770,7 @@ export function DesktopPlugins({
                     </div>
                     <div className="h-1 w-full overflow-hidden rounded-full bg-surface-subtle">
                       <div
-                        className="h-full rounded-full bg-heading/80 transition-[width] duration-300 ease-out"
+                        className="h-full rounded-full bg-heading/80 transition-[width] duration-(--eta-duration-panel) ease-(--eta-ease-out) motion-reduce:transition-none"
                         style={{
                           width: `${Math.min(100, Math.max(12, Math.round((selectedTask.step / Math.max(1, selectedTask.totalSteps)) * 100)))}%`,
                         }}

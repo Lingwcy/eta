@@ -75,7 +75,7 @@ export const ChatNavigation = memo(
                         <span
                           aria-hidden="true"
                           className={cn(
-                            "h-0.5 w-1.5 bg-current transition-[width,color] duration-200 ease-out motion-reduce:transition-none",
+                            "h-0.5 w-1.5 bg-current transition-[width,color] duration-(--eta-duration-normal) ease-(--eta-ease-out) motion-reduce:transition-none",
                             tickWidths[distance],
                             distance === 0 ? "text-heading" : turn.id === activeId && "text-subtle",
                           )}

@@ -1,7 +1,8 @@
 import { useTranslation } from "react-i18next";
 import { t } from "@/i18n";
-import { Brain } from "lucide-react";
+import { Brain, ChevronRight } from "lucide-react";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
+import { cn } from "@/lib/utils";
 import {
   ScrollAreaRoot,
   ScrollAreaViewport,
@@ -25,7 +26,7 @@ export function ThinkingMessage({ text, active }: { text: string; active: boolea
   const preview = thinkingPreview(text, active) || t("chat:thinkingMessage.thinkingContent2");
   const title = open ? t("chat:thinkingMessage.thinkingContent2") : preview;
   return (
-    <Collapsible open={open} onOpenChange={setOpen} className="-mx-2">
+    <Collapsible open={open} onOpenChange={setOpen} className="group/think -mx-2">
       <CollapsibleTrigger
         variant="ghost-muted"
         size="menu-item"
@@ -36,6 +37,16 @@ export function ThinkingMessage({ text, active }: { text: string; active: boolea
       >
         <Brain size={14} aria-hidden="true" />
         <span className="min-w-0 flex-1 truncate">{title}</span>
+        <ChevronRight
+          size={12.5}
+          aria-hidden="true"
+          className={cn(
+            "shrink-0 transition-[transform,opacity] duration-(--eta-duration-fast) motion-reduce:transition-none",
+            open
+              ? "rotate-90 opacity-65"
+              : "opacity-0 group-hover/think:opacity-65 group-focus-within/think:opacity-65",
+          )}
+        />
       </CollapsibleTrigger>
       <CollapsibleContent>
         <ThinkingOutput text={text} />
@@ -49,7 +60,7 @@ function ThinkingOutput({ text }: { text: string }) {
   useTranslation();
   const scroll = useScrollFollow();
   return (
-    <div className="mt-0.5 mr-2 ml-[15px] border-l border-contrast/[0.1] pl-3.5 text-subtle">
+    <div className="mt-0.5 mr-2 ml-[15px] border-l border-contrast/[0.08] pl-3.5 text-subtle">
       <ScrollAreaRoot className="max-h-60">
         <ScrollAreaViewport
           ref={scroll.viewport}

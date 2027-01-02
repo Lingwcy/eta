@@ -97,18 +97,20 @@ export function CodeBlock({ code, language }: { code: string; language?: string 
         <span className="min-w-0 flex-1 truncate">{label}</span>
         <Button
           variant="ghost-muted"
-          size="icon-xs"
+          size="icon-tiny"
           selected={wrap}
           aria-label={t("chat:codeBlock.wrap")}
+          title={t("chat:codeBlock.wrap")}
           aria-pressed={wrap}
           onClick={() => setWrap(!wrap)}
         >
-          <WrapText size={13.5} aria-hidden="true" />
+          <WrapText size={13} aria-hidden="true" />
         </Button>
         <Button
           variant="ghost-muted"
-          size="icon-xs"
+          size="icon-tiny"
           aria-label={t(copied ? "chat:codeBlock.copied" : "chat:codeBlock.copy")}
+          title={t(copied ? "chat:codeBlock.copied" : "chat:codeBlock.copy")}
           onClick={() => {
             void navigator.clipboard
               .writeText(code)
@@ -130,9 +132,9 @@ export function CodeBlock({ code, language }: { code: string; language?: string 
           }}
         >
           {copied ? (
-            <Check size={13.5} className="text-success-text-600" aria-hidden="true" />
+            <Check size={13} className="text-success-text-600" aria-hidden="true" />
           ) : (
-            <Copy size={13.5} aria-hidden="true" />
+            <Copy size={13} aria-hidden="true" />
           )}
         </Button>
         <span className="sr-only" role="status">
