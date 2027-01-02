@@ -6,6 +6,7 @@ import type { DesktopLibrary } from "../../../../src/bridge.ts";
 import type { ThreadVisit } from "@/agent/thread-recents";
 import { sortThreadsWithPins } from "@/agent/thread-pins";
 import type { ThreadActivityDetail } from "@/agent/thread-activity";
+import type { ThreadUnreadKind } from "@/agent/thread-unread";
 import { threadProjectId } from "@eta/core/shared/thread-project";
 import { Button } from "@/components/ui/button";
 import { ThreadContextMenu } from "../threads/thread-actions";
@@ -36,6 +37,7 @@ export function RecentThreads({
   worktrees,
   pinned,
   pinnedOrder,
+  unreadThreads,
   onSelect,
 }: {
   library: DesktopLibrary | null;
@@ -49,6 +51,7 @@ export function RecentThreads({
   worktrees: ReadonlySet<string>;
   pinned?: ReadonlySet<string>;
   pinnedOrder?: ReadonlyMap<string, number>;
+  unreadThreads?: ReadonlyMap<string, ThreadUnreadKind>;
   onSelect: (id: string) => void;
 }) {
   useTranslation();
@@ -100,6 +103,7 @@ export function RecentThreads({
               scheduled={scheduled.has(thread.id)}
               worktree={worktrees.has(thread.id)}
               pinned={pinned?.has(thread.id) ?? false}
+              unread={unreadThreads?.get(thread.id)}
             />
           </span>
           {(previews?.get(thread.id) || visit) && (

@@ -397,3 +397,35 @@ test("renamed file paths with $ replacement tokens preserve exact diff headers a
   expect(output).toContain("-line5\n+line5-updated");
   expect(output.match(/^diff --git /gm)).toHaveLength(1);
 });
+
+test.skipIf(process.platform === "win32")(
+  "a circular symlink replacing a tracked directory does not break workspace changes or healthy diffs",
+  async () => {
+    const { cwd } = await fixture();
+    await mkdir(join(cwd, "sub"), { recursive: true });
+    await writeFile(join(cwd, "sub", "tracked.txt"), "before\n");
+    await git(cwd, "add", "sub/tracked.txt");
+    await git(cwd, "commit", "-q", "-m", "add tracked dir");
+
+    await writeFile(join(cwd, "sub", "tracked.txt"), "staged\n");
+    await git(cwd, "add", "sub/tracked.txt");
+    await rm(join(cwd, "sub"), { recursive: true, force: true });
+    await symlink("sub", join(cwd, "sub"));
+    await writeFile(join(cwd, "file.txt"), "healthy-edit\n");
+
+    const changes = await readWorkspaceChanges(cwd, { workspaceId: "workspace", scope: "all" });
+    expect(changes.status).toBe("ready");
+    if (changes.status !== "ready") throw new Error("Expected ready changes");
+    expect(changes.files.map((entry) => entry.path)).toEqual([
+      "file.txt",
+      "sub",
+      "sub/tracked.txt",
+    ]);
+
+    expect(await patch(cwd, "file.txt", "all")).toContain("+healthy-edit");
+    expect(await file(cwd, "sub/tracked.txt", "all")).toEqual({
+      status: "unavailable",
+      reason: "symlink",
+    });
+  },
+);

@@ -4,6 +4,7 @@ import { isCloudId } from "../../../src/shared/bot.ts";
 import type { DesktopLibrary } from "../../../src/bridge.ts";
 import type { BrowserViewState } from "@/browser/client";
 import type { DesktopTab } from "./desktop-tabs";
+import type { ThreadUnreadKind } from "./thread-unread";
 
 export interface TabPresentation {
   id: string;
@@ -14,6 +15,7 @@ export interface TabPresentation {
   favicon?: string;
   preview?: string;
   running?: boolean;
+  unread?: ThreadUnreadKind;
 }
 
 export function presentTab(
@@ -22,6 +24,7 @@ export function presentTab(
   browser: BrowserViewState | undefined,
   preview: string | undefined,
   running: ReadonlySet<string>,
+  unreadThreads?: ReadonlyMap<string, ThreadUnreadKind>,
 ): TabPresentation {
   const identity = { id: tab.id, kind: tab.kind };
   switch (tab.kind) {
@@ -68,6 +71,9 @@ export function presentTab(
       const thread = library?.threads.find((thread) => thread.id === tab.threadId);
       const workspace = library?.workspaces.find((workspace) => workspace.id === tab.workspaceId);
       const project = library?.projects.find((project) => project.id === workspace?.projectId);
+      const isRunning = tab.threadId !== undefined && running.has(tab.threadId);
+      const unread =
+        tab.threadId !== undefined && !isRunning ? unreadThreads?.get(tab.threadId) : undefined;
       return {
         ...identity,
         title: threadTitle(thread),
@@ -87,7 +93,8 @@ export function presentTab(
           preview ||
           (thread ? threadTitle(thread) : undefined) ||
           t("navigation:tabPresentations.chooseAProjectToStartANew"),
-        running: tab.threadId !== undefined && running.has(tab.threadId),
+        running: isRunning,
+        unread,
       };
     }
   }
