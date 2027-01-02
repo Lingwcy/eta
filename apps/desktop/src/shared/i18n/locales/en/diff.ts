@@ -30,4 +30,11 @@ export default {
   "kind.type-changed": "Type changed",
   "kind.untracked": "Untracked",
   "kind.submodule": "Submodule",
+  "comment.label": "Review comment for {{range}}",
+  "comment.placeholder": "Add a review comment…",
+  "comment.removed": "Removed",
+  "comment.quoteLines": "Quote lines",
+  "comment.quoteLinesAria": "Quote selected diff lines into chat",
+  "comment.cancel": "Cancel",
+  "comment.addToChat": "Add to chat",
 } as const;

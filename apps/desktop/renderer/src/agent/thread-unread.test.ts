@@ -445,3 +445,42 @@ test("sidebar rows, collapsed projects, tabs, and thread context menu render unr
   );
   expect(markUnread).toBeUndefined();
 });
+
+test("ThreadUnread preserves in-memory state when storage getItem throws on storage events and prefers failed on equal timestamps", () => {
+  let failGet = false;
+  const backing = createMemoryStorage();
+  const flakyStorage = {
+    getItem: (k: string) => {
+      if (failGet) throw new Error("storage blocked");
+      return backing.getItem(k);
+    },
+    setItem: (k: string, v: string) => {
+      backing.setItem(k, v);
+    },
+  };
+
+  // Equal-timestamp duplicate prefers failed over completed.
+  backing.setItem(
+    "eta.thread-unread.v1",
+    JSON.stringify({
+      version: 1,
+      entries: [
+        { threadId: "t-tie", kind: "completed", updatedAt: 1000 },
+        { threadId: "t-tie", kind: "failed", updatedAt: 1000 },
+      ],
+    }),
+  );
+  const store = new ThreadUnread(flakyStorage, () => 2000);
+  expect(store.getKind("t-tie")).toBe("failed");
+
+  // When storage.getItem throws during a cross-window storage event, in-memory unread state survives.
+  const target = new EventTarget();
+  const disconnect = store.connect(target);
+  const listener = vi.fn();
+  store.subscribe(listener);
+  failGet = true;
+  target.dispatchEvent(Object.assign(new Event("storage"), { key: "eta.thread-unread.v1" }));
+  expect(store.getKind("t-tie")).toBe("failed");
+  expect(listener).not.toHaveBeenCalled();
+  disconnect();
+});

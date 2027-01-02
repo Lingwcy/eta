@@ -276,7 +276,7 @@ export function FileViewerPanel({
         </Button>
       </InspectorToolbar>
 
-      <div className="flex h-8 shrink-0 items-center gap-2 border-b border-border-soft bg-surface-soft/50 px-3">
+      <div className="flex h-8 shrink-0 items-center gap-2 border-b border-contrast/[0.06] bg-contrast/[0.02] px-3">
         <nav
           aria-label={t("inspector:fileViewer.breadcrumb")}
           className="min-w-0 flex-1 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
@@ -381,7 +381,7 @@ export function FileViewerPanel({
       </div>
 
       {readyPreview?.truncated && (
-        <div className="shrink-0 border-b border-border-soft bg-warning-tint-50 px-3 py-1 text-[11px] text-warning-text-600">
+        <div className="shrink-0 border-b border-contrast/[0.05] bg-warning-tint-50/80 px-3 py-1.5 text-[11px] font-medium text-warning-text-600">
           {t("inspector:fileViewer.truncated", { lines: readyPreview.totalLines })}
         </div>
       )}

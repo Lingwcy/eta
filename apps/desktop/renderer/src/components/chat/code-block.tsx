@@ -46,6 +46,7 @@ export function CodeBlock({ code, language }: { code: string; language?: string 
   const [copiedCode, setCopiedCode] = useState<string>();
   const [copyStatus, setCopyStatus] = useState("");
   const copyTimer = useRef<number | undefined>(undefined);
+  const lastCopyStatus = useRef("");
   const copied = copiedCode === code;
   useEffect(
     () => () => {
@@ -91,8 +92,8 @@ export function CodeBlock({ code, language }: { code: string; language?: string 
       : language
     : t("chat:codeBlock.plainText");
   return (
-    <div className="my-4 max-w-full overflow-hidden rounded-xl bg-surface-soft text-foreground">
-      <div className="flex h-9 items-center gap-0.5 border-b border-contrast/6 pr-1.5 pl-4 text-xs text-subtle">
+    <div className="my-3.5 max-w-full overflow-hidden rounded-xl bg-contrast/[0.035] text-foreground">
+      <div className="flex h-8 items-center gap-0.5 bg-contrast/[0.025] pr-1.5 pl-3.5 text-[11px] font-medium text-subtle">
         <span className="min-w-0 flex-1 truncate">{label}</span>
         <Button
           variant="ghost-muted"
@@ -102,7 +103,7 @@ export function CodeBlock({ code, language }: { code: string; language?: string 
           aria-pressed={wrap}
           onClick={() => setWrap(!wrap)}
         >
-          <WrapText size={15} />
+          <WrapText size={13.5} aria-hidden="true" />
         </Button>
         <Button
           variant="ghost-muted"
@@ -114,7 +115,11 @@ export function CodeBlock({ code, language }: { code: string; language?: string 
               .then(() => {
                 if (copyTimer.current !== undefined) window.clearTimeout(copyTimer.current);
                 setCopiedCode(code);
-                setCopyStatus(t("chat:codeBlock.copied"));
+                const base = t("chat:codeBlock.copied");
+                // Append a no-break space when repeating the same announcement so VoiceOver re-announces it.
+                const nextStatus = lastCopyStatus.current === base ? `${base}\u00A0` : base;
+                lastCopyStatus.current = nextStatus;
+                setCopyStatus(nextStatus);
                 copyTimer.current = window.setTimeout(() => {
                   setCopiedCode(undefined);
                   setCopyStatus("");
@@ -124,7 +129,11 @@ export function CodeBlock({ code, language }: { code: string; language?: string 
               .catch(() => setCopiedCode(undefined));
           }}
         >
-          {copied ? <Check size={15} /> : <Copy size={15} />}
+          {copied ? (
+            <Check size={13.5} className="text-success-text-600" aria-hidden="true" />
+          ) : (
+            <Copy size={13.5} aria-hidden="true" />
+          )}
         </Button>
         <span className="sr-only" role="status">
           {copyStatus}
@@ -133,8 +142,8 @@ export function CodeBlock({ code, language }: { code: string; language?: string 
       <pre
         className={
           wrap
-            ? "overflow-auto px-4 py-3 font-mono text-[12.5px]/[1.65] whitespace-pre-wrap break-words"
-            : "overflow-auto px-4 py-3 font-mono text-[12.5px]/[1.65] whitespace-pre"
+            ? "overflow-auto px-3.5 py-2.5 font-mono text-[12.5px]/[1.65] whitespace-pre-wrap break-words"
+            : "overflow-auto px-3.5 py-2.5 font-mono text-[12.5px]/[1.65] whitespace-pre"
         }
       >
         <code>

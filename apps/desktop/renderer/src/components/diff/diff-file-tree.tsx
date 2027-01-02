@@ -110,7 +110,7 @@ export function DiffFileTree({
               />
             </button>
             {open && (
-              <ul className="ml-[13px] border-l border-border-soft pl-2">
+              <ul className="ml-[13px] border-l border-contrast/[0.08] pl-2">
                 {renderNodes(node.children)}
               </ul>
             )}

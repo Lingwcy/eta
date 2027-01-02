@@ -60,7 +60,7 @@ export function ComposerContext({
   const sshConnection = useSshConnection(ssh, sshTarget);
 
   return (
-    <div className="mx-3 -mb-4 flex min-h-9 flex-wrap items-center gap-x-1 gap-y-1 rounded-t-2xl border border-contrast/6 bg-surface-subtle px-1.5 pt-0.5 pb-4.5 text-[13px] text-subtle">
+    <div className="mx-3 -mb-4 flex min-h-9 flex-wrap items-center gap-x-1 gap-y-1 rounded-t-2xl bg-surface-subtle/90 px-1.5 pt-0.5 pb-4.5 text-[13px] text-subtle">
       <EnvironmentPicker
         environment={environment}
         sshTarget={sshTarget}

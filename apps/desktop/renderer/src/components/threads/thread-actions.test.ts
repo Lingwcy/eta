@@ -214,3 +214,128 @@ test.each(cases)(
     }
   },
 );
+
+test("ThreadContextMenu releases overlay state when its target thread disappears or unmounts while open", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  vi.stubGlobal("matchMedia", () => ({
+    matches: true,
+    addEventListener() {},
+    removeEventListener() {},
+  }));
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    },
+  );
+  Object.defineProperty(HTMLElement.prototype, "getAnimations", {
+    configurable: true,
+    value: () => [],
+  });
+
+  const makeDesktop = (threads: ThreadMetadata[]) => ({
+    library: {
+      projects: [],
+      workspaces: [],
+      threads,
+      models: [],
+      providers: [],
+      credentials: [],
+      settings: { defaultThinkingLevel: "off" as const, locale: "en" as const },
+    },
+    busy: false,
+    error: null,
+    mainModel: undefined,
+    selectMainModel: () => {},
+    refresh: async () => {
+      throw new Error("unused");
+    },
+    reload: async () => {},
+    act: async (action: () => Promise<void>) => {
+      await action();
+    },
+    updateSettings: async () => {},
+    clearError: () => {},
+  });
+
+  const onOverlay = vi.fn<(open: boolean) => void>();
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  try {
+    // Case 1: thread disappears from catalog while context menu is open.
+    await act(async () =>
+      root.render(
+        createElement(ThreadActionsProvider, {
+          desktop: makeDesktop([thread("a")]),
+          onOverlay,
+          children: createElement(ThreadContextMenu, {
+            id: "a",
+            children: createElement("button", { id: "thread-a" }, "a"),
+          }),
+        }),
+      ),
+    );
+    await act(async () => {
+      element<HTMLButtonElement>("#thread-a").dispatchEvent(
+        new MouseEvent("contextmenu", { bubbles: true, button: 2, clientX: 50, clientY: 50 }),
+      );
+      await new Promise((resolve) => requestAnimationFrame(resolve));
+    });
+    expect(onOverlay).toHaveBeenLastCalledWith(true);
+
+    await act(async () =>
+      root.render(
+        createElement(ThreadActionsProvider, {
+          desktop: makeDesktop([]),
+          onOverlay,
+          children: createElement(ThreadContextMenu, {
+            id: "a",
+            children: createElement("button", { id: "thread-a" }, "a"),
+          }),
+        }),
+      ),
+    );
+    expect(onOverlay).toHaveBeenLastCalledWith(false);
+
+    // Case 2: menu item unmounts while context menu is open.
+    await act(async () =>
+      root.render(
+        createElement(ThreadActionsProvider, {
+          desktop: makeDesktop([thread("b")]),
+          onOverlay,
+          children: createElement(ThreadContextMenu, {
+            id: "b",
+            children: createElement("button", { id: "thread-b" }, "b"),
+          }),
+        }),
+      ),
+    );
+    await act(async () => {
+      element<HTMLButtonElement>("#thread-b").dispatchEvent(
+        new MouseEvent("contextmenu", { bubbles: true, button: 2, clientX: 50, clientY: 50 }),
+      );
+      await new Promise((resolve) => requestAnimationFrame(resolve));
+    });
+    expect(onOverlay).toHaveBeenLastCalledWith(true);
+
+    await act(async () =>
+      root.render(
+        createElement(ThreadActionsProvider, {
+          desktop: makeDesktop([thread("b")]),
+          onOverlay,
+          children: null,
+        }),
+      ),
+    );
+    expect(onOverlay).toHaveBeenLastCalledWith(false);
+  } finally {
+    await act(async () => root.unmount());
+    document.body.replaceChildren();
+    delete (HTMLElement.prototype as Partial<HTMLElement>).getAnimations;
+    vi.unstubAllGlobals();
+    await i18n.changeLanguage("zh-CN");
+  }
+});

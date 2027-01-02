@@ -28,11 +28,13 @@ export function ComputeSidebar({
     >
       <div className="px-2 py-1">
         <Button variant="ghost" size="row-sm" onClick={onAddAccount}>
-          <Plus size={16} />
+          <Plus size={14.5} />
           {t("compute:sidebar.addAccount")}
         </Button>
       </div>
-      <div className="px-3 py-2 text-xs text-subtle">{t("compute:sidebar.accounts")}</div>
+      <div className="px-3 pt-2 pb-1 text-[11px] font-medium text-muted">
+        {t("compute:sidebar.accounts")}
+      </div>
       <ScrollArea className="flex-1" gutter="overlay">
         <nav className="flex flex-col gap-0.5 px-2">
           {snapshot?.accounts.map((account) => {
@@ -52,7 +54,7 @@ export function ComputeSidebar({
                 selected={account.id === activeAccountId}
                 onClick={() => onSelectAccount(account.id, account.label)}
               >
-                <span className="flex min-w-0 flex-col gap-1">
+                <span className="flex min-w-0 flex-col gap-0.5">
                   <span className="flex min-w-0 items-center gap-2">
                     <span className="relative flex shrink-0">
                       <PlatformIcon provider={account.provider} dimmed={!account.connected} />
@@ -62,9 +64,9 @@ export function ComputeSidebar({
                         </span>
                       )}
                     </span>
-                    <span className="truncate">{account.label}</span>
+                    <span className="truncate font-medium">{account.label}</span>
                   </span>
-                  <span className="truncate pl-6 text-xs text-subtle">
+                  <span className="truncate pl-6 text-[11px] tabular-nums text-muted">
                     {[
                       balance ? `${balance} ${unit}` : null,
                       running ? t("compute:sidebar.running", { count: running }) : null,
