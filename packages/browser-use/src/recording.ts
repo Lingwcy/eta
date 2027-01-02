@@ -46,11 +46,11 @@ export class PageFiles {
     const directory = this.directory();
     if (!directory) return undefined;
     const id = `d${this.all.length + 1}`;
-    // The site chose this name.
+    // The site chose this name. Truncate before stripping leading dots so slicing never exposes a dotfile.
     const safe = name
       .replace(/[^\p{L}\p{N}._ ()-]/gu, "_")
-      .replace(/^\.+/, "_")
-      .slice(-120);
+      .slice(-120)
+      .replace(/^\.+/, "_");
     mkdirSync(directory, { recursive: true });
     // Commands of the run can write here; an unpredictable folder cannot be prepared as a link.
     const folder = mkdtempSync(join(directory, `${kind}-${id}-`));
@@ -109,29 +109,36 @@ export class PageFiles {
     const read = async (entry: BrowserFile) => {
       if ((await stat(entry.path)).size > HEAP_BYTES * 1.1)
         throw new BrowserError("invalid_input", "文件太大，无法在应用内分析");
-      return JSON.parse(await readFile(entry.path, "utf8")) as never;
+      try {
+        return JSON.parse(await readFile(entry.path, "utf8")) as unknown;
+      } catch (error) {
+        throw new BrowserError("invalid_input", "性能文件格式损坏，无法解析", { cause: error });
+      }
     };
     const file = this.find(id);
     if (file.state !== "completed") throw new BrowserError("invalid_input", "该文件还没有完成");
     switch (file.kind) {
       case "download":
         throw new BrowserError("invalid_input", "只能分析 record 产生的性能文件");
-      case "trace":
-        return analyzeTrace(
-          ((await read(file)) as { traceEvents: TraceEvent[] }).traceEvents,
-          limit,
-        );
+      case "trace": {
+        const parsed = (await read(file)) as { traceEvents?: unknown };
+        if (!parsed || typeof parsed !== "object" || !Array.isArray(parsed.traceEvents))
+          throw new BrowserError("invalid_input", "性能追踪文件缺少 traceEvents 数据");
+        return analyzeTrace(parsed.traceEvents as TraceEvent[], limit);
+      }
       case "cpu":
-        return analyzeCpu(await read(file), limit);
+        return analyzeCpu((await read(file)) as never, limit);
       case "heap": {
         if (query.before !== undefined) {
           const earlier = this.find(query.before);
           if (earlier.kind !== "heap")
             throw new BrowserError("invalid_input", "before 必须是另一份内存快照");
-          const before = new HeapSnapshot(await read(earlier));
-          return new HeapSnapshot(await read(file)).since(before, limit);
+          if (earlier.state !== "completed")
+            throw new BrowserError("invalid_input", "before 文件还没有完成");
+          const before = new HeapSnapshot((await read(earlier)) as never);
+          return new HeapSnapshot((await read(file)) as never).since(before, limit);
         }
-        const heap = new HeapSnapshot(await read(file));
+        const heap = new HeapSnapshot((await read(file)) as never);
         if (query.object !== undefined) return heap.object(query.object, limit);
         return query.name === undefined ? heap.summary(limit) : heap.query(query.name, limit);
       }
@@ -141,9 +148,15 @@ export class PageFiles {
 
 /** Performance recordings of one page. */
 export class Recorder {
-  private running?: { kind: "trace" | "cpu"; finish: () => Promise<BrowserFile> };
+  private running?: {
+    kind: "trace" | "cpu";
+    finish: () => Promise<BrowserFile>;
+    cancel: () => void;
+  };
+  private starting?: "trace" | "cpu";
+  private disposed = false;
   private events: TraceEvent[] = [];
-  private flushed?: () => void;
+  private flushed?: (completed: boolean) => void;
   private chunks?: string[];
   private size = 0;
 
@@ -159,7 +172,7 @@ export class Recorder {
       const process = this.processId();
       for (const event of params.value as TraceEvent[])
         if (event.pid === process && this.events.length < TRACE_EVENTS) this.events.push(event);
-    } else if (method === "Tracing.tracingComplete") this.flushed?.();
+    } else if (method === "Tracing.tracingComplete") this.flushed?.(true);
     else if (method === "HeapProfiler.addHeapSnapshotChunk" && this.chunks) {
       const chunk = params.chunk as string;
       this.size += chunk.length;
@@ -169,27 +182,60 @@ export class Recorder {
   }
 
   async start(kind: "trace" | "cpu") {
-    if (this.running) throw new BrowserError("busy", `正在录制 ${this.running.kind}，请先停止`);
-    if (kind === "trace") {
-      this.events = [];
-      await this.send("Tracing.start", {
-        transferMode: "ReportEvents",
-        traceConfig: { includedCategories: TRACE_CATEGORIES },
-      }).catch((error: unknown) => {
-        throw new BrowserError("busy", "另一个标签页正在录制性能追踪", { cause: error });
-      });
-    } else {
-      await this.send("Profiler.enable");
-      await this.send("Profiler.start");
+    if (this.disposed) throw new BrowserError("target_closed", "标签页已关闭或不再受控");
+    if (this.running || this.starting)
+      throw new BrowserError(
+        "busy",
+        `正在录制 ${(this.running?.kind ?? this.starting)!}，请先停止`,
+      );
+    this.starting = kind;
+    try {
+      if (kind === "trace") {
+        this.events = [];
+        await this.send("Tracing.start", {
+          transferMode: "ReportEvents",
+          traceConfig: { includedCategories: TRACE_CATEGORIES },
+        }).catch((error: unknown) => {
+          throw new BrowserError("busy", "另一个标签页正在录制性能追踪", { cause: error });
+        });
+      } else {
+        await this.send("Profiler.enable");
+        try {
+          await this.send("Profiler.start");
+        } catch (error) {
+          await this.send("Profiler.disable").catch(() => {});
+          throw error;
+        }
+      }
+      if (this.disposed) {
+        if (kind === "trace") this.send("Tracing.end").catch(() => {});
+        else {
+          this.send("Profiler.stop").catch(() => {});
+          this.send("Profiler.disable").catch(() => {});
+        }
+        throw new BrowserError("target_closed", "标签页已关闭或不再受控");
+      }
+      let result: Promise<BrowserFile> | undefined;
+      const finish = () => {
+        clearTimeout(timer);
+        return (result ??= kind === "trace" ? this.finishTrace() : this.finishCpu());
+      };
+      const entry: NonNullable<Recorder["running"]> = {
+        kind,
+        finish,
+        cancel: () => {
+          clearTimeout(timer);
+        },
+      };
+      const timer = setTimeout(() => {
+        if (this.running === entry) this.running = undefined;
+        void finish().catch(() => {});
+      }, RECORDING_LIMIT_MS);
+      timer.unref?.();
+      this.running = entry;
+    } finally {
+      this.starting = undefined;
     }
-    let result: Promise<BrowserFile> | undefined;
-    const finish = () => {
-      clearTimeout(timer);
-      return (result ??= kind === "trace" ? this.finishTrace() : this.finishCpu());
-    };
-    const timer = setTimeout(() => void finish().catch(() => {}), RECORDING_LIMIT_MS);
-    timer.unref?.();
-    this.running = { kind, finish };
   }
 
   async stop(kind: "trace" | "cpu") {
@@ -219,7 +265,7 @@ export class Recorder {
   private async finishTrace() {
     let timer: ReturnType<typeof setTimeout> | undefined;
     const flushed = new Promise<boolean>((resolve) => {
-      this.flushed = () => resolve(true);
+      this.flushed = (completed) => resolve(completed);
       timer = setTimeout(() => resolve(false), 10_000);
     });
     try {
@@ -241,7 +287,13 @@ export class Recorder {
 
   /** A trace outlives the connection that started it unless it is ended. */
   dispose() {
-    if (this.running?.kind === "trace") this.send("Tracing.end").catch(() => {});
+    this.disposed = true;
+    const current = this.running;
     this.running = undefined;
+    current?.cancel();
+    if (current?.kind === "trace") this.send("Tracing.end").catch(() => {});
+    this.flushed?.(false);
+    this.flushed = undefined;
+    this.events = [];
   }
 }
