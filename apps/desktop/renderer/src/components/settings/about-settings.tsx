@@ -7,6 +7,8 @@ import { useUpdateState } from "@/agent/use-update-state";
 import { ToastNotice } from "@/components/ui/toast";
 import { Avatar } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
+import { Progress } from "@/components/ui/progress";
+import { Spinner } from "@/components/ui/spinner";
 import { Switch } from "@/components/ui/switch";
 import { SettingsRow, SettingsSection } from "./settings-section";
 
@@ -74,9 +76,11 @@ export function AboutSettings({
       <SettingsSection title="Eta">
         <SettingsRow
           title={
-            info
-              ? t("settings:aboutSettings.versionV", { version: info.version })
-              : t("settings:aboutSettings.version")
+            <span className="tabular-nums">
+              {info
+                ? t("settings:aboutSettings.versionV", { version: info.version })
+                : t("settings:aboutSettings.version")}
+            </span>
           }
         >
           <Avatar label="Eta" fallback="η" src="./favicon.svg" variant="brand" />
@@ -100,7 +104,20 @@ export function AboutSettings({
       <SettingsSection title={t("settings:aboutSettings.updates")}>
         <SettingsRow
           title={t("settings:aboutSettings.softwareUpdates")}
-          description={describe(update)}
+          description={
+            <div className="flex flex-col gap-1.5 tabular-nums">
+              <span>{describe(update)}</span>
+              {update?.status === "downloading" && (
+                <div className="max-w-56">
+                  <Progress
+                    value={update.percent}
+                    max={100}
+                    aria-label={t("settings:aboutSettings.softwareUpdates")}
+                  />
+                </div>
+              )}
+            </div>
+          }
         >
           {status === "downloaded" ? (
             <Button size="compact" onClick={() => void run(() => window.eta.installUpdate())}>
@@ -118,6 +135,7 @@ export function AboutSettings({
                 })
               }
             >
+              {working && <Spinner size="xs" />}
               {t("settings:aboutSettings.checkForUpdates")}
             </Button>
           )}

@@ -243,9 +243,9 @@ export function DesktopTabBar({
                   </PreviewCard.Trigger>
                   <div
                     className={cn(
-                      "absolute right-1.5 transition-opacity duration-(--eta-duration-fast) [-webkit-app-region:no-drag]",
+                      "absolute right-1.5 transition-opacity duration-(--eta-duration-fast) motion-reduce:transition-none [-webkit-app-region:no-drag]",
                       !active &&
-                        "opacity-0 group-hover/tab:opacity-100 group-focus-within/tab:opacity-100",
+                        "opacity-0 group-hover/tab:opacity-100 group-focus-within/tab:opacity-100 [@media(hover:none)]:opacity-100",
                     )}
                   >
                     <button
@@ -257,10 +257,10 @@ export function DesktopTabBar({
                         setPreviewOpen(false);
                         tabs.close(item.id);
                       }}
-                      className="eta-press-motion relative flex size-6 cursor-pointer items-center justify-center rounded-md text-muted hover:bg-contrast/[0.08] hover:text-strong motion-safe:active:scale-[0.965]"
+                      className="eta-press-motion relative flex size-6 cursor-pointer items-center justify-center rounded-md text-muted outline-none hover:bg-contrast/[0.08] hover:text-strong focus-visible:ring-2 focus-visible:ring-focus-ring-400 motion-safe:active:scale-[0.965]"
                       {...tabRipple}
                     >
-                      <X size={14} />
+                      <X size={13.5} aria-hidden="true" />
                     </button>
                   </div>
                 </div>
@@ -340,33 +340,49 @@ export function DesktopTabBar({
       >
         {({ payload: selected }) => {
           const payload = items.find((item) => item.id === selected?.id);
+          const previewText = payload?.text?.trim();
+          const statusDot = payload?.running
+            ? "bg-brand"
+            : payload?.unread === "failed"
+              ? "bg-danger-fill-500"
+              : payload?.unread === "completed"
+                ? "bg-info-fill-500"
+                : undefined;
           return (
             payload && (
               <PreviewCard.Portal>
                 <PreviewCard.Positioner side="bottom" align="start" sideOffset={4} className="z-50">
-                  <PreviewCard.Popup className="w-64 max-w-[calc(100vw-32px)] origin-(--transform-origin) overflow-hidden rounded-xl bg-raised/92 p-2 text-xs text-heading shadow-popup ring-1 ring-contrast/[0.08] outline-none backdrop-blur-xl transition-[opacity,translate,scale] duration-(--eta-duration-normal) ease-(--eta-ease-out) motion-safe:data-starting-style:translate-y-1 motion-safe:data-starting-style:scale-[0.96] data-starting-style:opacity-0 data-ending-style:duration-(--eta-duration-exit) data-ending-style:ease-(--eta-ease-in) motion-safe:data-ending-style:scale-[0.97] data-ending-style:opacity-0 motion-reduce:duration-(--eta-duration-fast) [-webkit-app-region:no-drag]">
+                  <PreviewCard.Popup className="w-64 max-w-[calc(100vw-32px)] origin-(--transform-origin) overflow-hidden rounded-xl bg-raised/94 p-2.5 text-xs text-heading shadow-popup ring-1 ring-contrast/[0.08] outline-none backdrop-blur-xl transition-[opacity,translate,scale] duration-(--eta-duration-normal) ease-(--eta-ease-out) motion-safe:data-starting-style:translate-y-1 motion-safe:data-starting-style:scale-[0.96] data-starting-style:opacity-0 data-ending-style:duration-(--eta-duration-exit) data-ending-style:ease-(--eta-ease-in) motion-safe:data-ending-style:scale-[0.97] data-ending-style:opacity-0 motion-reduce:duration-(--eta-duration-fast) [-webkit-app-region:no-drag]">
                     <p className="truncate font-medium">{payload.title}</p>
-                    <p className="mt-0.5 truncate text-[11px] text-muted">
-                      {payload.running
-                        ? t("navigation:desktopTabBar.running")
-                        : payload.unread === "failed"
-                          ? t("navigation:desktopTabBar.failed")
-                          : payload.unread === "completed"
-                            ? t("navigation:desktopTabBar.unread")
-                            : ""}
-                      {payload.subtitle}
+                    <p className="mt-0.5 flex items-center gap-1.5 text-[11px] text-muted">
+                      {statusDot && (
+                        <span
+                          aria-hidden="true"
+                          className={cn("size-1.5 shrink-0 rounded-full", statusDot)}
+                        />
+                      )}
+                      <span className="min-w-0 truncate">
+                        {payload.running
+                          ? t("navigation:desktopTabBar.running")
+                          : payload.unread === "failed"
+                            ? t("navigation:desktopTabBar.failed")
+                            : payload.unread === "completed"
+                              ? t("navigation:desktopTabBar.unread")
+                              : ""}
+                        {payload.subtitle}
+                      </span>
                     </p>
                     {payload.preview ? (
                       <img
                         src={payload.preview}
                         alt={t("navigation:desktopTabBar.pagePreviewFor", { title: payload.title })}
-                        className="mt-2 aspect-video w-full rounded-[5px] object-cover object-top"
+                        className="mt-2 aspect-video w-full rounded-[6px] object-cover object-top"
                       />
-                    ) : (
-                      <div className="mt-2 rounded-[5px] bg-contrast/4 px-2 py-1.5 leading-5">
-                        <p className="line-clamp-3 whitespace-pre-wrap">{payload.text}</p>
+                    ) : previewText ? (
+                      <div className="mt-2 rounded-lg bg-contrast/[0.04] px-2.5 py-1.5 text-[11.5px]/4.5 text-subtle">
+                        <p className="line-clamp-3 whitespace-pre-wrap">{previewText}</p>
                       </div>
-                    )}
+                    ) : null}
                   </PreviewCard.Popup>
                 </PreviewCard.Positioner>
               </PreviewCard.Portal>
