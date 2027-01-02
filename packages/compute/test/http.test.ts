@@ -241,4 +241,30 @@ describe("compute HTTP and direct SSH tunnel hardening", () => {
       await new Promise<void>((resolve) => server.close(() => resolve()));
     }
   });
+
+  it("rejects embedded credentials in request URLs and wraps invalid HTTP header errors as ComputeError", async () => {
+    await expect(
+      nodeHttpTransport({
+        method: "GET",
+        url: "https://user:secret@api.example.com/v1/status",
+      }),
+    ).rejects.toMatchObject({
+      name: "ComputeError",
+      code: "InvalidInput",
+    });
+
+    // Control characters / newlines in header values (e.g. pasted API key) must reject as ComputeError.
+    await expect(
+      nodeHttpTransport({
+        method: "GET",
+        url: "http://127.0.0.1:1/test",
+        headers: {
+          Authorization: "Bearer bad\r\nInjected: yes",
+        },
+      }),
+    ).rejects.toMatchObject({
+      name: "ComputeError",
+      code: "InvalidInput",
+    });
+  });
 });

@@ -103,6 +103,12 @@ export const nodeHttpTransport: HttpTransport = (req) =>
       );
       return;
     }
+    if (url.username || url.password) {
+      reject(
+        new ComputeError("InvalidInput", "Request URL must not contain embedded credentials."),
+      );
+      return;
+    }
 
     if (req.signal?.aborted) {
       reject(new ComputeError("Timeout", `Request aborted: ${req.method} ${url.pathname}`));
@@ -142,41 +148,34 @@ export const nodeHttpTransport: HttpTransport = (req) =>
         ? req.maxResponseBytes
         : MAX_HTTP_RESPONSE_BYTES;
     let settled = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let onAbort: (() => void) | undefined;
 
     const finish = (fn: () => void) => {
       if (settled) return;
       settled = true;
-      clearTimeout(timer);
-      req.signal?.removeEventListener("abort", onAbort);
+      if (timer) {
+        clearTimeout(timer);
+        timer = undefined;
+      }
+      if (onAbort) {
+        req.signal?.removeEventListener("abort", onAbort);
+        onAbort = undefined;
+      }
       fn();
     };
 
-    const clientReq = transport(
-      url,
-      {
-        method: req.method,
-        headers,
-      },
-      (res) => {
-        const declared = Number.parseInt(String(res.headers["content-length"] ?? ""), 10);
-        if (Number.isSafeInteger(declared) && declared > maxBytes) {
-          res.destroy();
-          clientReq.destroy();
-          finish(() =>
-            reject(
-              new ComputeError(
-                "CommandFailed",
-                `HTTP response exceeded maximum allowed size (${maxBytes} bytes).`,
-              ),
-            ),
-          );
-          return;
-        }
-        const chunks: Buffer[] = [];
-        let totalBytes = 0;
-        res.on("data", (chunk: Buffer) => {
-          totalBytes += chunk.length;
-          if (totalBytes > maxBytes) {
+    let clientReq: ReturnType<typeof httpRequest>;
+    try {
+      clientReq = transport(
+        url,
+        {
+          method: req.method,
+          headers,
+        },
+        (res) => {
+          const declared = Number.parseInt(String(res.headers["content-length"] ?? ""), 10);
+          if (Number.isSafeInteger(declared) && declared > maxBytes) {
             res.destroy();
             clientReq.destroy();
             finish(() =>
@@ -189,34 +188,66 @@ export const nodeHttpTransport: HttpTransport = (req) =>
             );
             return;
           }
-          chunks.push(chunk);
-        });
-        res.on("end", () => {
-          const text = Buffer.concat(chunks, totalBytes).toString("utf8");
-          finish(() => resolve({ status: res.statusCode ?? 0, text }));
-        });
-        res.on("close", () => {
-          if (!settled && !res.complete) {
+          const chunks: Buffer[] = [];
+          let totalBytes = 0;
+          res.on("data", (chunk: Buffer) => {
+            totalBytes += chunk.length;
+            if (totalBytes > maxBytes) {
+              chunks.length = 0;
+              res.destroy();
+              clientReq.destroy();
+              finish(() =>
+                reject(
+                  new ComputeError(
+                    "CommandFailed",
+                    `HTTP response exceeded maximum allowed size (${maxBytes} bytes).`,
+                  ),
+                ),
+              );
+              return;
+            }
+            chunks.push(chunk);
+          });
+          res.on("end", () => {
+            const text = Buffer.concat(chunks, totalBytes).toString("utf8");
+            chunks.length = 0;
+            finish(() => resolve({ status: res.statusCode ?? 0, text }));
+          });
+          res.on("close", () => {
+            chunks.length = 0;
+            if (!settled && !res.complete) {
+              finish(() =>
+                reject(new ComputeError("CommandFailed", "HTTP response ended prematurely.")),
+              );
+            }
+          });
+          res.on("error", (error) => {
+            chunks.length = 0;
             finish(() =>
-              reject(new ComputeError("CommandFailed", "HTTP response ended prematurely.")),
+              reject(new ComputeError("CommandFailed", `HTTP response failed: ${error.message}`)),
             );
-          }
-        });
-        res.on("error", (error) => {
-          finish(() =>
-            reject(new ComputeError("CommandFailed", `HTTP response failed: ${error.message}`)),
-          );
-        });
-      },
-    );
+          });
+        },
+      );
+    } catch (error) {
+      finish(() =>
+        reject(
+          new ComputeError(
+            "InvalidInput",
+            `Invalid HTTP request: ${error instanceof Error ? error.message : String(error)}`,
+          ),
+        ),
+      );
+      return;
+    }
 
-    const onAbort = () => {
+    onAbort = () => {
       clientReq.destroy();
       finish(() =>
         reject(new ComputeError("Timeout", `Request aborted: ${req.method} ${url.pathname}`)),
       );
     };
-    const timer = setTimeout(() => {
+    timer = setTimeout(() => {
       clientReq.destroy();
       finish(() =>
         reject(
@@ -243,8 +274,20 @@ export const nodeHttpTransport: HttpTransport = (req) =>
       );
     });
 
-    if (payload) clientReq.write(payload);
-    clientReq.end();
+    try {
+      if (payload) clientReq.write(payload);
+      clientReq.end();
+    } catch (error) {
+      clientReq.destroy();
+      finish(() =>
+        reject(
+          new ComputeError(
+            "InvalidInput",
+            `Failed to send HTTP request: ${error instanceof Error ? error.message : String(error)}`,
+          ),
+        ),
+      );
+    }
   });
 
 function snippet(text: string): string {
