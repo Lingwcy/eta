@@ -112,6 +112,47 @@ test("ThreadPins persists and reopens prototype-hazard keys, validates corrupt s
   disconnect();
 });
 
+test("ThreadPins preserves in-memory pins when storage writes fail, handles storage clear events, and validates toggle return", () => {
+  const backing = new Map<string, string>();
+  let failWrites = true;
+  const flakyStorage = {
+    getItem: (k: string) => backing.get(k) ?? null,
+    setItem: (k: string, value: string) => {
+      if (failWrites) throw new DOMException("Quota exceeded", "QuotaExceededError");
+      backing.set(k, value);
+    },
+  };
+
+  let now = 1000;
+  const pins = new ThreadPins(flakyStorage, () => now);
+  pins.pin("t1");
+  now = 2000;
+  pins.pin("t2");
+  expect([...pins.getSnapshot().ids]).toEqual(["t2", "t1"]);
+
+  pins.unpin("t1");
+  expect([...pins.getSnapshot().ids]).toEqual(["t2"]);
+
+  // Once storage recovers, the next write persists the full in-memory set.
+  failWrites = false;
+  now = 3000;
+  pins.pin("t3");
+  expect([...new ThreadPins(flakyStorage).getSnapshot().ids]).toEqual(["t3", "t2"]);
+
+  // Cross-window storage.clear() dispatches StorageEvent with key === null.
+  const bus = new EventTarget();
+  const disconnect = pins.connect(bus);
+  backing.clear();
+  bus.dispatchEvent(new StorageEvent("storage", { key: null }));
+  expect([...pins.getSnapshot().ids]).toEqual([]);
+  disconnect();
+
+  // Invalid clock value does not pin and toggle accurately returns false.
+  const invalidClockPins = new ThreadPins(memoryStorage(), () => Number.NaN);
+  expect(invalidClockPins.toggle("t-invalid")).toBe(false);
+  expect(invalidClockPins.isPinned("t-invalid")).toBe(false);
+});
+
 test("sortThreadsWithPins and visibleThreads surface pinned chats first and keep them above the fold", () => {
   const threads = [
     makeThread("t1", { modifiedAt: 600 }),
