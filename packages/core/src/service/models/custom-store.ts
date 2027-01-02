@@ -33,6 +33,12 @@ interface CustomProviderStoreState {
 
 const STARTUP_REFRESH_TIMEOUT_MS = 5_000;
 const MANUAL_REFRESH_TIMEOUT_MS = 10_000;
+const MAX_TIMER_MS = 2_147_483_647;
+
+function normalizeTimeoutMs(value: number | undefined, fallback: number): number {
+  if (typeof value !== "number" || !Number.isFinite(value) || value <= 0) return fallback;
+  return Math.min(MAX_TIMER_MS, Math.max(1, Math.floor(value)));
+}
 
 export interface CustomProviderServiceOptions {
   readonly fetch?: typeof fetch;
@@ -119,11 +125,12 @@ export class CustomProviderService extends Context.Service<
 
         const state = yield* SynchronizedRef.make<CustomProviderStoreState>(initial);
         const listeners = new Set<() => void>();
+        yield* Effect.addFinalizer(() => Effect.sync(() => listeners.clear()));
         let catalog: MutableModels | undefined;
         let reservedRuntimeIds = new Set<string>();
 
         const notify = () => {
-          for (const listener of listeners) {
+          for (const listener of Array.from(listeners)) {
             try {
               listener();
             } catch {
@@ -240,7 +247,10 @@ export class CustomProviderService extends Context.Service<
 
             if (attachOptions?.refresh === false || discoverable.length === 0) return;
 
-            const timeoutMs = attachOptions?.timeoutMs ?? STARTUP_REFRESH_TIMEOUT_MS;
+            const timeoutMs = normalizeTimeoutMs(
+              attachOptions?.timeoutMs,
+              STARTUP_REFRESH_TIMEOUT_MS,
+            );
             yield* Effect.tryPromise((signal) =>
               models.refresh({
                 providers: discoverable,
@@ -305,7 +315,7 @@ export class CustomProviderService extends Context.Service<
                   "自定义服务配置无效",
                 );
                 const validated = yield* trySync(
-                  () => validatePersistedCustomProvider(draft, reservedRuntimeIds),
+                  () => validatePersistedCustomProvider(draft, reservedRuntimeIds, "InvalidInput"),
                   "InvalidInput",
                   "自定义服务配置无效",
                 );
