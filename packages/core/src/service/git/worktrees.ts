@@ -198,12 +198,19 @@ export class WorktreeService extends Context.Service<
             ),
           );
           next = { ...next, workspaceId: workspace.id, status: "ready" };
-        } else if (next.status === "creating" && !present)
+        } else if (next.status === "creating")
           next = { ...next, status: "needs_reconciliation", reason: "创建未完成，可重试" };
         else if (next.status === "removing")
-          next = present
-            ? { ...next, status: "ready" }
-            : { ...next, status: "removed", removedAt: next.removedAt ?? Date.now() };
+          next =
+            present && onDisk
+              ? { ...next, status: "ready" }
+              : present
+                ? {
+                    ...next,
+                    status: "needs_reconciliation",
+                    reason: "工作区目录已在 Eta 之外被移动或删除",
+                  }
+                : { ...next, status: "removed", removedAt: next.removedAt ?? Date.now() };
         else if (next.status === "ready" && (!present || !onDisk))
           next = {
             ...next,
@@ -360,6 +367,10 @@ export class WorktreeService extends Context.Service<
               if (info.prefix && !(await exists(join(canonical, info.prefix)))) {
                 // The project's subdirectory does not exist at this base; never fall back to the root.
                 await git(info.root, ["worktree", "remove", "--", canonical], "无法清理 worktree");
+                if (input.branch.kind === "new")
+                  await git(info.root, ["branch", "-D", "--", name], "无法清理新建分支").catch(
+                    () => undefined,
+                  );
                 throw new CoreError({
                   code: "InvalidInput",
                   message: `基线中不存在项目目录 ${info.prefix}`,
@@ -524,6 +535,10 @@ export class WorktreeService extends Context.Service<
                 message: "暂不支持移除包含 submodule 的 worktree",
               });
           }
+          const fallbackStatus =
+            receipt.status === "needs_reconciliation" ? "needs_reconciliation" : "ready";
+          const fallbackReason =
+            fallbackStatus === "needs_reconciliation" ? receipt.reason : undefined;
           yield* store.update((current) => ({
             ...current,
             requests: { ...current.requests, [requestId]: print },
@@ -543,7 +558,18 @@ export class WorktreeService extends Context.Service<
                 else await forgetWorktree(receipt.commonDir, receipt.path);
               }),
             "WorkspaceUnavailable",
-          ).pipe(Effect.tapError(() => save(key, (current) => ({ ...current, status: "ready" }))));
+          ).pipe(
+            Effect.tapError(() =>
+              save(key, (current) => {
+                const { reason: _reason, ...rest } = current;
+                return {
+                  ...rest,
+                  status: fallbackStatus,
+                  ...(fallbackReason ? { reason: fallbackReason } : {}),
+                };
+              }),
+            ),
+          );
           const removedAt = yield* now;
           // The workspace stays in the Catalog as a tombstone so its threads remain readable.
           yield* save(key, (current) => ({ ...current, status: "removed", removedAt }));
