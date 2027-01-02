@@ -418,6 +418,8 @@ export default {
   "threadActions.addScheduledTask": "Add scheduled task",
   "threadActions.pin": "Pin",
   "threadActions.unpin": "Unpin",
+  "threadActions.markAsRead": "Mark as read",
+  "threadActions.markAsUnread": "Mark as unread",
   "threadActions.rename": "Rename",
   "threadActions.projects": "Projects",
   "threadActions.removeFromProject": "Remove from project",

@@ -135,6 +135,7 @@ export function ThreadSearchContent(props: SearchDialogProps & { onClose: () => 
                       scheduled={props.scheduledThreadIds?.has(chat.id) ?? false}
                       worktree={chat.worktree}
                       pinned={props.pinnedThreadIds?.has(chat.id) ?? false}
+                      unread={props.unreadThreads?.get(chat.id)}
                     />
                     <span className="max-w-28 truncate text-[11px] text-subtle">
                       {chat.project}
