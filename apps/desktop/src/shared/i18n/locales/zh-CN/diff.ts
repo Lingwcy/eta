@@ -30,4 +30,11 @@ export default {
   "kind.type-changed": "类型变化",
   "kind.untracked": "未跟踪",
   "kind.submodule": "子模块",
+  "comment.label": "为 {{range}} 添加代码审查意见",
+  "comment.placeholder": "输入代码审查意见…",
+  "comment.removed": "已删除",
+  "comment.quoteLines": "引用代码",
+  "comment.quoteLinesAria": "将选中的差异行引用到聊天输入框",
+  "comment.cancel": "取消",
+  "comment.addToChat": "添加到对话",
 } as const;

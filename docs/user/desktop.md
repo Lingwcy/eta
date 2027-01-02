@@ -118,7 +118,7 @@ New terminals open in the chat’s active project folder, linked worktree, or re
 
 ## Review code changes
 
-**Code diff** appears in the right sidebar when the current chat’s execution workspace has Git changes. The file list compares HEAD with the working tree and includes untracked files. Ignored files are excluded. A file can have staged and unstaged changes even when its overall difference is empty. This viewer is read-only.
+**Code diff** appears in the right sidebar when the current chat’s execution workspace has Git changes. The file list compares HEAD with the working tree and includes untracked files. Ignored files are excluded. A file can have staged and unstaged changes even when its overall difference is empty. This viewer is read-only. Hover a line in the diff and click or drag **+** to comment on or quote those lines directly into the chat composer.
 
 Choose **View modification** beside a recorded file operation in chat to see that operation’s saved difference, then select a file in the tree to inspect its current state. Saved differences do not change when the file is edited again, committed or deleted. Recording covers Eta’s edit and write tools, including Code mode and subagents. Shell commands and external editors affect the workspace view but do not have an individually attributed history. Older operations may not have a saved difference; unavailable, binary and oversized content is identified rather than reconstructed from today’s files. A non-Git workspace can still show recorded modifications.
 

@@ -28,6 +28,7 @@ interface DiffPanelProps {
   connectionKey?: string;
   workspace?: WorkspaceDiffQuery;
   onWorkspaceSelect?: () => void;
+  onAddToChat?: (snippet: string) => void;
 }
 
 function Notice({ children }: { children: React.ReactNode }) {
@@ -48,6 +49,7 @@ export function DiffPanel({
   connectionKey = "local",
   workspace,
   onWorkspaceSelect,
+  onAddToChat,
 }: DiffPanelProps) {
   useTranslation();
   const historyKey = JSON.stringify([connectionKey, history?.threadId, history?.changeId]);
@@ -154,6 +156,8 @@ export function DiffPanel({
         layout="unified"
         location={location}
         positions={positions.current}
+        filePath={source === "history" ? history?.path : file?.path}
+        onAddToChat={onAddToChat}
       />
     );
   let fileTree;
