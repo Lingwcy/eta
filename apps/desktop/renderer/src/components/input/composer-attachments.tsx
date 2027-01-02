@@ -7,7 +7,6 @@ import {
   Film,
   Folder,
   ImageIcon,
-  LoaderCircle,
   Terminal,
   X,
 } from "lucide-react";
@@ -21,6 +20,7 @@ import { renderMessage, type Message } from "@/i18n/messages";
 import { cn } from "@/lib/utils";
 import { FileTypeIcon } from "@/components/files/file-type-icon";
 import { ImageLightbox, type LightboxImageItem } from "@/components/chat/image-lightbox";
+import { Spinner } from "@/components/ui/spinner";
 
 export type ComposerAttachmentKind = "image" | "video" | ComposerContextKind;
 
@@ -51,12 +51,7 @@ function parentDirectoryName(filePath?: string): string | undefined {
 
 function ChipIcon({ item }: { item: ComposerAttachmentItem }) {
   if (item.status === "loading") {
-    return (
-      <LoaderCircle
-        className="size-3.5 shrink-0 text-muted motion-safe:animate-spin"
-        aria-hidden="true"
-      />
-    );
+    return <Spinner size="xs" />;
   }
   if (item.status === "error") {
     return <AlertCircle className="size-3.5 shrink-0 text-danger-text-500" aria-hidden="true" />;
@@ -183,11 +178,7 @@ export function ComposerAttachments({
                       <ImageIcon size={18} className="text-danger-text-500" aria-hidden="true" />
                     )
                   ) : (
-                    <LoaderCircle
-                      size={16}
-                      className="text-muted motion-safe:animate-spin"
-                      aria-hidden="true"
-                    />
+                    <Spinner size="sm" />
                   )}
                 </div>
               )}

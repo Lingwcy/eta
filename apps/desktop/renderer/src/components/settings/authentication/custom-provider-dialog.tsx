@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Check, ChevronDown, ChevronUp, Eye, EyeOff, LoaderCircle, Plus, X } from "lucide-react";
+import { Check, ChevronDown, ChevronUp, Eye, EyeOff, Plus, X } from "lucide-react";
 import {
   customProviderAnthropicAuthHeaders,
   customProviderWireApis,
@@ -32,6 +32,7 @@ import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/component
 import { Dialog, DialogContent, DialogFooter, DialogHeader } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
+import { Spinner } from "@/components/ui/spinner";
 import { Switch } from "@/components/ui/switch";
 import { cn } from "@/lib/utils";
 import { wireApiLabel } from "./custom-provider-list";
@@ -739,9 +740,7 @@ function CustomProviderForm({
                 disabled={locked || testing || !canTest}
                 onClick={() => void runTest("discover")}
               >
-                {testingMode === "discover" && (
-                  <LoaderCircle size={13} aria-hidden="true" className="motion-safe:animate-spin" />
-                )}
+                {testingMode === "discover" && <Spinner size="xs" />}
                 {testingMode === "discover"
                   ? t("settings:customProvider.fetchingModels")
                   : t("settings:customProvider.fetchModels")}
@@ -752,9 +751,7 @@ function CustomProviderForm({
                 disabled={locked || testing || !canTest}
                 onClick={() => void runTest("probe")}
               >
-                {testingMode === "probe" && (
-                  <LoaderCircle size={13} aria-hidden="true" className="motion-safe:animate-spin" />
-                )}
+                {testingMode === "probe" && <Spinner size="xs" />}
                 {testingMode === "probe"
                   ? t("settings:customProvider.testingConnection")
                   : t("settings:customProvider.testConnection")}
@@ -762,37 +759,45 @@ function CustomProviderForm({
             </div>
 
             {testResult?.result.ok && (
-              <p role="status" className="text-xs/4 text-success-text-700">
-                {testResult.mode === "probe" && testResult.result.testedModelId
-                  ? testResult.result.latencyMs !== undefined
-                    ? t("settings:customProvider.probeSuccessWithMs", {
-                        model: testResult.result.testedModelId,
-                        ms: testResult.result.latencyMs,
-                      })
-                    : t("settings:customProvider.probeSuccess", {
-                        model: testResult.result.testedModelId,
-                      })
-                  : testResult.result.latencyMs !== undefined
-                    ? t("settings:customProvider.fetchSuccessWithMs", {
-                        count: testResult.result.discoveredModels.length,
-                        ms: testResult.result.latencyMs,
-                      })
-                    : t("settings:customProvider.fetchSuccess", {
-                        count: testResult.result.discoveredModels.length,
-                      })}
-                {testResult.mode === "probe" &&
-                  testResult.result.discoveredModels.length > 0 &&
-                  ` · ${t("settings:customProvider.discoveredCount", {
-                    count: testResult.result.discoveredModels.length,
-                  })}`}
-              </p>
+              <Alert tone="success" size="compact">
+                <span className="tabular-nums">
+                  {testResult.mode === "probe" && testResult.result.testedModelId
+                    ? testResult.result.latencyMs !== undefined
+                      ? t("settings:customProvider.probeSuccessWithMs", {
+                          model: testResult.result.testedModelId,
+                          ms: testResult.result.latencyMs,
+                        })
+                      : t("settings:customProvider.probeSuccess", {
+                          model: testResult.result.testedModelId,
+                        })
+                    : testResult.result.latencyMs !== undefined
+                      ? t("settings:customProvider.fetchSuccessWithMs", {
+                          count: testResult.result.discoveredModels.length,
+                          ms: testResult.result.latencyMs,
+                        })
+                      : t("settings:customProvider.fetchSuccess", {
+                          count: testResult.result.discoveredModels.length,
+                        })}
+                  {testResult.mode === "probe" &&
+                    testResult.result.discoveredModels.length > 0 &&
+                    ` · ${t("settings:customProvider.discoveredCount", {
+                      count: testResult.result.discoveredModels.length,
+                    })}`}
+                </span>
+              </Alert>
             )}
 
             {testResult?.result.ok && testResult.result.discoveryError && (
-              <Alert tone="warning">{testResult.result.discoveryError}</Alert>
+              <Alert tone="warning" size="compact">
+                {testResult.result.discoveryError}
+              </Alert>
             )}
 
-            {testErrorText && <Alert tone="error">{testErrorText}</Alert>}
+            {testErrorText && (
+              <Alert tone="error" size="compact">
+                {testErrorText}
+              </Alert>
+            )}
 
             <div className="flex flex-col gap-1.5">
               <span className="text-xs font-medium text-subtle">
@@ -919,10 +924,10 @@ function CustomProviderForm({
                           <span
                             aria-hidden="true"
                             className={cn(
-                              "grid size-3.5 shrink-0 place-items-center rounded-[4px] border transition-colors duration-150 peer-focus-visible:ring-2 peer-focus-visible:ring-focus-ring-400 peer-focus-visible:ring-offset-1",
+                              "grid size-3.5 shrink-0 place-items-center rounded-[4px] transition-[background-color,box-shadow] duration-(--eta-duration-fast) peer-focus-visible:ring-2 peer-focus-visible:ring-focus-ring-400 peer-focus-visible:ring-offset-1",
                               checked
-                                ? "border-transparent bg-solid text-on-solid"
-                                : "border-contrast/25 bg-surface/60",
+                                ? "bg-solid text-on-solid"
+                                : "bg-surface/75 ring-1 ring-inset ring-contrast/18",
                             )}
                           >
                             {checked && <Check size={10} strokeWidth={3} />}

@@ -6,6 +6,7 @@ const alertVariants = cva("break-words", {
     tone: {
       error: "bg-danger-tint-50 text-danger-text-700",
       warning: "bg-warning-tint-50 text-warning-text-900",
+      success: "bg-success-tint-50 text-success-text-700",
     },
     size: {
       default: "rounded-xl px-3 py-2 text-xs/5",
@@ -20,7 +21,10 @@ export function Alert({
   children,
 }: VariantProps<typeof alertVariants> & { children: ReactNode }) {
   return (
-    <div role={tone === "warning" ? "status" : "alert"} className={alertVariants({ tone, size })}>
+    <div
+      role={tone === "warning" || tone === "success" ? "status" : "alert"}
+      className={alertVariants({ tone, size })}
+    >
       {children}
     </div>
   );
