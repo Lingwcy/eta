@@ -4,6 +4,7 @@ import type { DiffContent } from "@eta/core/shared/diff";
 import { useWorkspaceDiff, type WorkspaceDiffQuery } from "@/agent/use-code-diff";
 import { t } from "@/i18n";
 import { Button } from "@/components/ui/button";
+import { Spinner } from "@/components/ui/spinner";
 import { useDiffQuery } from "@/agent/use-diff-query";
 import { DiffPreview } from "./diff-preview";
 import { DiffFileTree } from "./diff-file-tree";
@@ -31,11 +32,12 @@ interface DiffPanelProps {
   onAddToChat?: (snippet: string) => void;
 }
 
-function Notice({ children }: { children: React.ReactNode }) {
+function Notice({ loading, children }: { loading?: boolean; children: React.ReactNode }) {
   return (
-    <p role="status" className="p-3 text-xs text-subtle">
+    <div role="status" className="flex flex-wrap items-center gap-2 p-3 text-xs text-subtle">
+      {loading && <Spinner size="xs" />}
       {children}
-    </p>
+    </div>
   );
 }
 
@@ -135,17 +137,19 @@ export function DiffPanel({
     (!workspaceId || list.status !== "ready" || list.value.status !== "ready" || !file)
   )
     body = null;
-  else if (content.status === "loading") body = <Notice>{t("diff:loading")}</Notice>;
+  else if (content.status === "loading") body = <Notice loading>{t("diff:loading")}</Notice>;
   else if (content.status === "error")
     body = (
       <Notice>
-        {t("diff:error")} {retry}
+        <span>{t("diff:error")}</span>
+        {retry}
       </Notice>
     );
   else if (content.value.status === "unavailable")
     body = (
       <Notice>
-        {t(`diff:reason.${content.value.reason}`)} {content.value.reason === "stale" && retry}
+        <span>{t(`diff:reason.${content.value.reason}`)}</span>
+        {content.value.reason === "stale" && retry}
       </Notice>
     );
   else if (!content.value.patch.trim()) body = <Notice>{t("diff:noDifference")}</Notice>;
@@ -162,11 +166,11 @@ export function DiffPanel({
     );
   let fileTree;
   if (!workspaceId) fileTree = <Notice>{t("diff:noWorkspace")}</Notice>;
-  else if (list.status === "loading") fileTree = <Notice>{t("diff:loading")}</Notice>;
+  else if (list.status === "loading") fileTree = <Notice loading>{t("diff:loading")}</Notice>;
   else if (list.status === "error")
     fileTree = (
       <Notice>
-        {t("diff:error")}{" "}
+        <span>{t("diff:error")}</span>
         <Button variant="secondary" size="compact" onClick={list.refresh}>
           {t("diff:retry")}
         </Button>

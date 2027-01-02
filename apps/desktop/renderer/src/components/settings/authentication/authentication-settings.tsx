@@ -206,7 +206,7 @@ export function AuthenticationSettings(props: AuthenticationSettingsProps) {
       )}
 
       {isApiKey && customProviders.length > 0 && visible.length > 0 && (
-        <h3 className="mb-2 px-1 text-xs font-medium text-subtle">
+        <h3 className="mb-1.5 px-1 text-[11px] font-medium text-muted">
           {t("settings:customProvider.builtinSectionTitle")}
         </h3>
       )}

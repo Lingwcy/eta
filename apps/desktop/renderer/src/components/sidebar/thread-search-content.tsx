@@ -115,6 +115,7 @@ export function ThreadSearchContent(props: SearchDialogProps & { onClose: () => 
           variant="search"
           aria-label={t("navigation:threadSearchContent.searchChats")}
           placeholder={t("navigation:threadSearchContent.searchPlaceholder")}
+          onClear={query ? () => setQuery("") : undefined}
         />
         <CommandList>
           {showChatsGroup && (
