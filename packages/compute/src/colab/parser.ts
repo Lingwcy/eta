@@ -40,6 +40,12 @@ function parseFiniteNumber(raw: string | undefined): number | null {
   return Number.isFinite(value) ? value : null;
 }
 
+function parseNumericValue(raw: unknown): number | null {
+  if (typeof raw === "number") return Number.isFinite(raw) ? raw : null;
+  if (typeof raw === "string") return parseFiniteNumber(raw);
+  return null;
+}
+
 export function parseColabUsage(
   stdout: string,
   checkedAt = Date.now(),
@@ -60,8 +66,8 @@ export function parseColabUsage(
         parsed.consumptionRateHourly ??
         parsed.usage_rate ??
         parsed.rate;
-      if (typeof rawBalance === "number" && Number.isFinite(rawBalance)) balance = rawBalance;
-      if (typeof rawRate === "number" && Number.isFinite(rawRate)) burnRatePerHour = rawRate;
+      balance = parseNumericValue(rawBalance);
+      burnRatePerHour = parseNumericValue(rawRate);
     } catch {
       // Fall through to text parsing.
     }
@@ -145,9 +151,11 @@ function parseStatus(text: string): ComputeSessionStatus {
 function isEmptySessionsMessage(clean: string): boolean {
   return (
     !clean ||
-    /no\s+(?:active\s+|running\s+)?sessions?/i.test(clean) ||
-    /no\s+runtimes?\s+found/i.test(clean) ||
-    /\[\s*\]/.test(clean)
+    /^\[\s*\]$/.test(clean) ||
+    (!clean.startsWith("[") &&
+      !clean.startsWith("{") &&
+      (/no\s+(?:active\s+|running\s+)?sessions?/i.test(clean) ||
+        /no\s+runtimes?\s+found/i.test(clean)))
   );
 }
 
@@ -275,18 +283,20 @@ export function parseColabSessions(stdout: string, accountId: string): ComputeSe
   if (clean.startsWith("[") || clean.startsWith("{")) {
     try {
       const parsed = JSON.parse(clean) as unknown;
+      const hasSessionsArray =
+        parsed !== null &&
+        typeof parsed === "object" &&
+        Array.isArray((parsed as { sessions?: unknown }).sessions);
       const list = Array.isArray(parsed)
         ? parsed
-        : parsed &&
-            typeof parsed === "object" &&
-            Array.isArray((parsed as { sessions?: unknown }).sessions)
+        : hasSessionsArray
           ? (parsed as { sessions: unknown[] }).sessions
           : [];
       const sessions = list
         .filter((item): item is Record<string, unknown> => !!item && typeof item === "object")
         .map((item) => fromJsonSession(item, accountId))
         .filter((item): item is ComputeSession => item !== null);
-      if (sessions.length > 0 || Array.isArray(parsed)) return sessions;
+      if (sessions.length > 0 || Array.isArray(parsed) || hasSessionsArray) return sessions;
     } catch {
       // Fall through to text parsing (note: `[name] ...` lines start with `[`).
     }

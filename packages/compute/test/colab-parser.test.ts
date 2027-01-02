@@ -135,4 +135,24 @@ describe("colab parser", () => {
     expect(parseColabCreatedSessionName("Session 'train-1' created.", "fallback")).toBe("train-1");
     expect(parseColabCreatedSessionName("Created a new runtime", "my-session")).toBe("my-session");
   });
+
+  it("does not misclassify non-empty JSON sessions containing embedded empty arrays as empty, and handles {sessions:[]} and string JSON usage", () => {
+    const withEmptyTags = JSON.stringify([
+      { name: "train-1", gpu: "T4", status: "running", tags: [] },
+    ]);
+    const parsed = parseColabSessions(withEmptyTags, "acc-1");
+    expect(parsed).toHaveLength(1);
+    expect(parsed[0]).toMatchObject({ name: "train-1", status: "running" });
+
+    const wrapped = JSON.stringify({
+      sessions: [{ name: "eval-2", gpu: "L4", status: "running", ports: [] }],
+    });
+    expect(parseColabSessions(wrapped, "acc-1")).toHaveLength(1);
+    expect(parseColabSessions(JSON.stringify({ sessions: [] }), "acc-1")).toEqual([]);
+
+    const usage = parseColabUsage(JSON.stringify({ balance: "42.5", burnRate: "1.25" }), 4000);
+    expect(usage.balance).toBe(42.5);
+    expect(usage.burnRatePerHour).toBe(1.25);
+    expect(usage.estimatedHoursRemaining).toBe(34);
+  });
 });
