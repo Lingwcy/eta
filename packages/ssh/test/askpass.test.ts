@@ -248,6 +248,86 @@ describe("SshConnectManager", () => {
     await new Promise((resolve) => setTimeout(resolve, 200));
     expect(manager.read(started.id)).toMatchObject({ status: "failed", errorCode: "timeout" });
   });
+
+  it("rejects oversized /prompt bodies with 413 and recovers from premature askpass disconnect", async () => {
+    const dir = await makeTempDir();
+    const fakeSsh = await makeFakeSsh(
+      dir,
+      `
+      import http from "node:http";
+      const args = process.argv.slice(2);
+      if (args.includes("BatchMode=yes")) {
+        process.stderr.write("Permission denied (publickey,password).\\n");
+        process.exit(255);
+      }
+      const port = Number(process.env.ETA_ASKPASS_PORT);
+      const token = process.env.ETA_ASKPASS_TOKEN;
+
+      // 1. Oversized body (> 16 KiB) must be rejected with 413.
+      const status413 = await new Promise((resolve) => {
+        const req = http.request(
+          {
+            host: "127.0.0.1",
+            port,
+            path: "/prompt",
+            method: "POST",
+            headers: { "content-type": "application/json", "x-eta-askpass-token": token },
+          },
+          (res) => resolve(res.statusCode),
+        );
+        req.on("error", () => resolve(413));
+        req.end(JSON.stringify({ prompt: "x".repeat(32 * 1024) }));
+      });
+      if (status413 !== 413) {
+        process.stderr.write("Expected 413, got " + status413 + "\\n");
+        process.exit(2);
+      }
+
+      // 2. Open a valid prompt request, then abruptly destroy the socket before receiving an answer.
+      const req2 = http.request({
+        host: "127.0.0.1",
+        port,
+        path: "/prompt",
+        method: "POST",
+        headers: { "content-type": "application/json", "x-eta-askpass-token": token },
+      });
+      req2.on("error", () => {});
+      req2.end(JSON.stringify({ prompt: "user@host's password:" }));
+      await new Promise((resolve) => setTimeout(resolve, 120));
+      req2.destroy();
+      // Keep child alive so the phase timer (not prompt idle timer) triggers timeout recovery.
+      await new Promise((resolve) => setTimeout(resolve, 5000));
+      `,
+    );
+
+    const manager = new SshConnectManager();
+    managers.push(manager);
+
+    const started = manager.start(
+      { target: "user@host" },
+      {
+        sshBinary: fakeSsh,
+        tempDir: dir,
+        interactiveTimeoutMs: 250,
+        promptIdleTimeoutMs: 60_000,
+      },
+    );
+
+    // First enters prompt state when req2 arrives.
+    const prompted = await waitFor(
+      () => manager.read(started.id),
+      (state) => state.status === "prompt" || state.status === "failed",
+    );
+    expect(prompted.status).toBe("prompt");
+
+    // Once req2 disconnects prematurely, state reverts to connecting and times out via interactiveTimeoutMs (250ms), not 60s.
+    const failed = await waitFor(
+      () => manager.read(started.id),
+      (state) => state.status === "failed",
+      2500,
+    );
+    expect(failed).toMatchObject({ status: "failed", errorCode: "timeout" });
+  });
 });
 
 describe("listSshRemoteDirectories", () => {

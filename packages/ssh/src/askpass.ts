@@ -19,6 +19,19 @@ const DEFAULT_INTERACTIVE_PHASE_TIMEOUT_MS = 25_000;
 const DEFAULT_PROMPT_IDLE_TIMEOUT_MS = 5 * 60_000;
 const DEFAULT_CONTROL_PERSIST_SECONDS = 1800;
 const SESSION_RETENTION_MS = 2 * 60_000;
+const MAX_ASKPASS_REQUEST_BYTES = 16 * 1024;
+const MAX_TIMER_MS = 2_147_483_647;
+
+function normalizeTimerMs(value: number | undefined, fallback: number): number {
+  if (typeof value !== "number" || !Number.isFinite(value) || value <= 0) return fallback;
+  return Math.min(MAX_TIMER_MS, Math.max(1, Math.floor(value)));
+}
+
+function appendBounded(current: string, chunk: string, maxChars: number): string {
+  const remaining = maxChars - current.length;
+  if (remaining <= 0) return current;
+  return chunk.length <= remaining ? current + chunk : current + chunk.slice(0, remaining);
+}
 
 const ASKPASS_HELPER_SOURCE = `import http from "node:http";
 
@@ -325,8 +338,14 @@ export class SshConnectManager {
   ): Promise<void> {
     const startedAt = Date.now();
     const token = randomBytes(32).toString("hex");
-    const phaseTimeoutMs = options?.interactiveTimeoutMs ?? DEFAULT_INTERACTIVE_PHASE_TIMEOUT_MS;
-    const promptIdleTimeoutMs = options?.promptIdleTimeoutMs ?? DEFAULT_PROMPT_IDLE_TIMEOUT_MS;
+    const phaseTimeoutMs = normalizeTimerMs(
+      options?.interactiveTimeoutMs,
+      DEFAULT_INTERACTIVE_PHASE_TIMEOUT_MS,
+    );
+    const promptIdleTimeoutMs = normalizeTimerMs(
+      options?.promptIdleTimeoutMs,
+      DEFAULT_PROMPT_IDLE_TIMEOUT_MS,
+    );
 
     let phaseTimer: ReturnType<typeof setTimeout> | undefined;
     let promptTimer: ReturnType<typeof setTimeout> | undefined;
@@ -430,12 +449,33 @@ export class SshConnectManager {
           res.end();
           return;
         }
-        let body = "";
-        req.setEncoding("utf8");
-        req.on("data", (chunk: string) => {
-          if (body.length < 16 * 1024) body += chunk;
+        const bodyChunks: Buffer[] = [];
+        let bodyBytes = 0;
+        let payloadTooLarge = false;
+        req.on("error", () => {
+          if (!res.writableEnded) {
+            res.statusCode = 400;
+            res.end();
+          }
+        });
+        req.on("data", (chunk: Buffer) => {
+          if (payloadTooLarge) return;
+          bodyBytes += chunk.length;
+          if (bodyBytes > MAX_ASKPASS_REQUEST_BYTES) {
+            payloadTooLarge = true;
+            bodyChunks.length = 0;
+            if (!res.writableEnded) {
+              res.statusCode = 413;
+              res.end();
+            }
+            req.destroy();
+            return;
+          }
+          bodyChunks.push(chunk);
         });
         req.on("end", () => {
+          if (payloadTooLarge || res.writableEnded) return;
+          const body = Buffer.concat(bodyChunks, bodyBytes).toString("utf8");
           if (
             timedOut ||
             managed.abortController.signal.aborted ||
@@ -498,6 +538,15 @@ export class SshConnectManager {
           res.once("close", () => {
             if (managed.pendingPrompt?.prompt.id === prompt.id && !res.writableEnded) {
               managed.pendingPrompt = undefined;
+              if (
+                !timedOut &&
+                !managed.abortController.signal.aborted &&
+                managed.state.status === "prompt" &&
+                managed.state.prompt.id === prompt.id
+              ) {
+                managed.state = { id, status: "connecting", target: valid.target };
+                armPhaseTimer();
+              }
             }
           });
         });
@@ -534,7 +583,11 @@ export class SshConnectManager {
         return;
       }
 
-      const port = (server.address() as AddressInfo).port;
+      const address = server.address();
+      if (!address || typeof address === "string") {
+        return;
+      }
+      const port = (address as AddressInfo).port;
       const sshBinary = options?.sshBinary ?? "ssh";
       const args = [
         ...buildSshBaseArgs(valid, {
@@ -599,10 +652,10 @@ export class SshConnectManager {
         child.stdout?.setEncoding("utf8");
         child.stderr?.setEncoding("utf8");
         child.stdout?.on("data", (chunk: string) => {
-          if (stdout.length < 32 * 1024) stdout += chunk;
+          stdout = appendBounded(stdout, chunk, 32 * 1024);
         });
         child.stderr?.on("data", (chunk: string) => {
-          if (stderr.length < 32 * 1024) stderr += chunk;
+          stderr = appendBounded(stderr, chunk, 32 * 1024);
         });
 
         child.once("error", (error: NodeJS.ErrnoException) => {
