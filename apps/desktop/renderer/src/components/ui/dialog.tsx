@@ -23,7 +23,7 @@ export function DialogHeader({
   onClose?: () => void;
 }) {
   return (
-    <div className="flex items-center justify-between gap-2">
+    <div className="flex shrink-0 items-center justify-between gap-2">
       <div className="flex min-w-0 items-center gap-2">
         {icon}
         <BaseDialog.Title className="min-w-0 truncate text-sm font-semibold text-heading">
@@ -60,7 +60,7 @@ export function DialogHeader({
 
 export function DialogFooter({ children }: { children: ReactNode }) {
   return (
-    <div className="flex items-center justify-end gap-1.5 border-t border-contrast/[0.06] pt-3">
+    <div className="flex shrink-0 items-center justify-end gap-1.5 border-t border-contrast/[0.06] pt-3">
       {children}
     </div>
   );
@@ -79,7 +79,7 @@ export function DialogContent({
       <BaseDialog.Backdrop className="fixed inset-0 z-30 overflow-hidden overscroll-contain bg-black/20 transition-opacity duration-(--eta-duration-normal) ease-(--eta-ease-out) data-starting-style:opacity-0 data-ending-style:duration-(--eta-duration-exit) data-ending-style:ease-(--eta-ease-in) data-ending-style:opacity-0 dark:bg-black/50 motion-reduce:duration-(--eta-duration-fast)" />
       <BaseDialog.Popup
         className={cn(
-          "fixed top-[10dvh] left-1/2 z-40 flex max-h-[80dvh] w-[calc(100vw-32px)] max-w-[560px] -translate-x-1/2 flex-col overflow-hidden overscroll-contain rounded-[14px] bg-raised/94 shadow-2xl ring-1 ring-contrast/[0.08] backdrop-blur-xl outline-none transition-[opacity,scale] duration-(--eta-duration-panel) ease-(--eta-ease-out) motion-safe:data-starting-style:scale-[0.96] data-starting-style:opacity-0 data-ending-style:duration-(--eta-duration-exit) data-ending-style:ease-(--eta-ease-in) motion-safe:data-ending-style:scale-[0.97] data-ending-style:opacity-0 motion-reduce:duration-(--eta-duration-fast)",
+          "fixed top-[10dvh] left-1/2 z-40 flex max-h-[80dvh] w-[calc(100vw-32px)] max-w-[560px] -translate-x-1/2 flex-col overflow-clip overscroll-contain rounded-[14px] bg-raised/94 shadow-2xl ring-1 ring-contrast/[0.08] backdrop-blur-xl outline-none transition-[opacity,scale] duration-(--eta-duration-panel) ease-(--eta-ease-out) motion-safe:data-starting-style:scale-[0.96] data-starting-style:opacity-0 data-ending-style:duration-(--eta-duration-exit) data-ending-style:ease-(--eta-ease-in) motion-safe:data-ending-style:scale-[0.97] data-ending-style:opacity-0 motion-reduce:duration-(--eta-duration-fast)",
           className,
           variant === "form" && "top-1/2 max-w-[600px] -translate-y-1/2 bg-raised p-5",
           variant === "dense-form" &&

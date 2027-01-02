@@ -7,6 +7,7 @@ import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Dialog, DialogContent, DialogHeader } from "@/components/ui/dialog";
+import { Spinner } from "@/components/ui/spinner";
 import { Switch } from "@/components/ui/switch";
 import { cn } from "@/lib/utils";
 import type { MobileCommand, MobileStatus } from "../../../../src/shared/mobile.ts";
@@ -136,6 +137,11 @@ function MobilePanel() {
             </SettingsRow>
           );
         })}
+        {!status && !offline && (
+          <div className="flex items-center gap-2 py-3 text-xs text-muted">
+            <Spinner size="xs" />
+          </div>
+        )}
         {status && !networks.length && (
           <SettingsRow title={t("settings:mobile.noNetwork")}>{null}</SettingsRow>
         )}
@@ -144,14 +150,14 @@ function MobilePanel() {
       {!ticket && error && <div className="mt-2.5">{error}</div>}
       <section className="mt-6">
         <div className="mb-1.5 flex items-center justify-between gap-3 px-1">
-          <h3 className="text-xs font-medium text-subtle">{t("settings:mobile.devices")}</h3>
+          <h3 className="text-[11px] font-medium text-muted">{t("settings:mobile.devices")}</h3>
           <Button
             size="compact"
             variant="secondary"
             disabled={busy || !status?.listening.length}
             onClick={pair}
           >
-            <QrCode size={13.5} />
+            {busy ? <Spinner size="xs" /> : <QrCode size={13.5} />}
             {t("settings:mobile.pair")}
           </Button>
         </div>
