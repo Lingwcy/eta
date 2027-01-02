@@ -3,6 +3,7 @@ import { t } from "@/i18n";
 import { ThreadContextMenu } from "../threads/thread-actions";
 import {
   ArrowRightToLine,
+  Check,
   ChevronDown,
   CircleX,
   Globe2,
@@ -49,35 +50,44 @@ export function TabListMenu({
           />
         }
       >
-        <ChevronDown size={17} />
+        <ChevronDown size={15} />
       </MenuTrigger>
       <MenuContent size="wide" noDrag aria-label={t("navigation:tabListMenu.tabActions")}>
         <MenuItem onClick={() => tabs.newConversation()}>
-          <MessageCircle size={16} />
+          <MessageCircle size={14} />
           {t("navigation:tabListMenu.newChat")}
-          <span className="ml-auto text-xs text-muted">⌘N</span>
+          <span className="ml-auto text-[11px] tabular-nums text-muted group-data-highlighted:text-white/75">
+            ⌘N
+          </span>
         </MenuItem>
         <MenuItem onClick={() => tabs.newBrowser()}>
-          <Globe2 size={16} />
+          <Globe2 size={14} />
           {t("navigation:tabListMenu.newBrowserTab")}
-          <span className="ml-auto text-xs text-muted">⌘T</span>
+          <span className="ml-auto text-[11px] tabular-nums text-muted group-data-highlighted:text-white/75">
+            ⌘T
+          </span>
         </MenuItem>
         <MenuItem onClick={() => tabs.openSettings()}>
-          <Settings2 size={16} />
+          <Settings2 size={14} />
           {t("navigation:tabListMenu.settings")}
-          <span className="ml-auto text-xs text-muted">⌘,</span>
+          <span className="ml-auto text-[11px] tabular-nums text-muted group-data-highlighted:text-white/75">
+            ⌘,
+          </span>
         </MenuItem>
+        <MenuSeparator />
         <MenuItem disabled={!state.closed.length} onClick={() => tabs.reopen()}>
-          <RotateCcw size={16} />
+          <RotateCcw size={14} />
           {t("navigation:tabListMenu.reopenClosedTab")}
-          <span className="ml-auto text-xs text-muted">⇧⌘T</span>
+          <span className="ml-auto text-[11px] tabular-nums text-muted group-data-highlighted:text-white/75">
+            ⇧⌘T
+          </span>
         </MenuItem>
         <MenuItem disabled={!canCloseOthers} onClick={() => tabs.closeOthers(state.activeId)}>
-          <CircleX size={16} />
+          <CircleX size={14} />
           {t("navigation:tabContextMenu.closeOtherTabs")}
         </MenuItem>
         <MenuItem disabled={!canCloseToRight} onClick={() => tabs.closeToRight(state.activeId)}>
-          <ArrowRightToLine size={16} />
+          <ArrowRightToLine size={14} />
           {t("navigation:tabContextMenu.closeTabsToRight")}
         </MenuItem>
         <MenuSeparator />
@@ -93,7 +103,8 @@ export function TabListMenu({
                   <TabIcon item={item} />
                   <span className="min-w-0 flex-1 truncate">{item.title}</span>
                   {item.id === state.activeId && (
-                    <span className="ml-auto text-xs text-muted">
+                    <span className="ml-auto inline-flex shrink-0 items-center gap-1 text-[11px] font-medium text-subtle group-data-highlighted:text-white/85">
+                      <Check size={11} strokeWidth={2.4} className="size-3!" aria-hidden="true" />
                       {t("navigation:tabListMenu.current")}
                     </span>
                   )}

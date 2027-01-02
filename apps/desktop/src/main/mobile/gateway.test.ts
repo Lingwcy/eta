@@ -430,9 +430,27 @@ test("failed event subscriptions close sockets, invalid URI params return Invali
         ws.onerror = () => {};
       });
       expect(closeCode).toBe(4001);
+
+      // Unprobed handshakes against an expired invitation must also reject with 4001 on message.
+      const unprobedCloseCode = await new Promise<number>((resolve) => {
+        const ws = new WebSocket(`ws://127.0.0.1:${port}/eta/1/${expired.id}`);
+        ws.onmessage = () => ws.send("short");
+        ws.onclose = ({ code }) => resolve(code);
+        ws.onerror = () => {};
+      });
+      expect(unprobedCloseCode).toBe(4001);
     } finally {
       nowSpy.mockRestore();
     }
+
+    // Truncated (<28 byte) ciphertext on an active device socket must reject cleanly with 4001.
+    const truncatedCloseCode = await new Promise<number>((resolve) => {
+      const ws = new WebSocket(`ws://127.0.0.1:${port}/eta/1/${connection.desktop!.id}`);
+      ws.onmessage = () => ws.send(Buffer.alloc(10).toString("base64"));
+      ws.onclose = ({ code }) => resolve(code);
+      ws.onerror = () => {};
+    });
+    expect(truncatedCloseCode).toBe(4001);
   } finally {
     await gateway.close();
   }

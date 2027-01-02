@@ -58,29 +58,29 @@ export function BrowserPanel({
     useBrowserPage(tab, visible, client, state);
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-surface">
-      <div className="flex h-11 shrink-0 items-center gap-2 border-b border-border-soft px-2.5">
+      <div className="flex h-10 shrink-0 items-center gap-1.5 border-b border-contrast/[0.06] px-2.5">
         <div className="flex shrink-0 items-center gap-0.5">
           <Button
             variant="ghost-muted"
-            size="icon-sm"
+            size="icon-xs"
             aria-label={t("browser:browserPanel.goBack")}
             disabled={!page?.canGoBack}
             onClick={() => command("back")}
           >
-            <ArrowLeft size={17} />
+            <ArrowLeft size={15} />
           </Button>
           <Button
             variant="ghost-muted"
-            size="icon-sm"
+            size="icon-xs"
             aria-label={t("browser:browserPanel.goForward")}
             disabled={!page?.canGoForward}
             onClick={() => command("forward")}
           >
-            <ArrowRight size={17} />
+            <ArrowRight size={15} />
           </Button>
           <Button
             variant="ghost-muted"
-            size="icon-sm"
+            size="icon-xs"
             aria-label={
               page?.loading
                 ? t("browser:browserPanel.stopLoading")
@@ -89,7 +89,7 @@ export function BrowserPanel({
             disabled={!ready}
             onClick={() => command(page?.loading ? "stop" : "reload")}
           >
-            {page?.loading ? <X size={16} /> : <RotateCw size={16} />}
+            {page?.loading ? <X size={14} /> : <RotateCw size={14} />}
           </Button>
         </div>
         <form
@@ -97,12 +97,12 @@ export function BrowserPanel({
             event.preventDefault();
             void navigate();
           }}
-          className="mx-auto flex h-8 min-w-0 max-w-[1100px] flex-1 items-center gap-2 rounded-full bg-contrast/[0.05] px-3 transition-[background-color,box-shadow] duration-(--eta-duration-fast) hover:bg-contrast/[0.07] focus-within:bg-surface focus-within:ring-2 focus-within:ring-focus-ring-400/60"
+          className="mx-auto flex h-7 min-w-0 max-w-[1100px] flex-1 items-center gap-1.5 rounded-full bg-contrast/[0.045] px-2.5 transition-[background-color,box-shadow] duration-(--eta-duration-fast) hover:bg-contrast/[0.07] focus-within:bg-surface focus-within:ring-2 focus-within:ring-focus-ring-400/50"
         >
           {tab.url ? (
-            <Globe2 size={14} className="shrink-0 text-muted" aria-hidden="true" />
+            <Globe2 size={13} className="shrink-0 text-muted" aria-hidden="true" />
           ) : (
-            <Search size={14} className="shrink-0 text-muted" aria-hidden="true" />
+            <Search size={13} className="shrink-0 text-muted" aria-hidden="true" />
           )}
           <input
             ref={addressInput}
@@ -112,14 +112,14 @@ export function BrowserPanel({
             value={address}
             onChange={(event) => setAddress(event.target.value)}
             onFocus={(event) => event.target.select()}
-            className="min-w-0 flex-1 bg-transparent text-[13px] text-strong outline-none placeholder:text-subtle"
+            className="min-w-0 flex-1 bg-transparent text-xs text-strong outline-none placeholder:text-subtle"
           />
         </form>
         {page?.agent && (
-          <div className="flex shrink-0 items-center gap-1.5 rounded-full bg-contrast/[0.05] py-0.5 pr-0.5 pl-2.5">
+          <div className="flex shrink-0 items-center gap-1.5 rounded-full bg-contrast/[0.045] py-0.5 pr-0.5 pl-2.5">
             <div
               role="status"
-              className="flex items-center gap-1.5 text-xs font-medium text-heading"
+              className="flex items-center gap-1.5 text-[11.5px] font-medium text-heading"
             >
               <RunningIndicator active={visible} />
               {t("browser:browserPanel.agentActive")}
@@ -156,22 +156,22 @@ export function BrowserPanel({
           </>
         ) : (
           <div className="mx-auto flex h-full max-w-[560px] flex-col items-center justify-center px-8 pb-14">
-            <div className="mb-4 flex size-11 items-center justify-center rounded-2xl bg-contrast/[0.045]">
-              <Globe2 size={21} strokeWidth={1.6} className="text-subtle" />
+            <div className="mb-3.5 flex size-10 items-center justify-center rounded-xl bg-contrast/[0.04]">
+              <Globe2 size={19} strokeWidth={1.6} className="text-subtle" />
             </div>
-            <h1 className="text-[17px] font-semibold tracking-tight text-heading">
+            <h1 className="text-[16px] font-semibold tracking-tight text-heading">
               {t("browser:browserPanel.startHere")}
             </h1>
-            <p className="mt-1 text-[13px] text-muted">
+            <p className="mt-1 text-xs text-muted">
               {t("browser:browserPanel.browseTheWebOrOpenANew")}
             </p>
-            <div className="mt-6 flex items-center gap-2">
-              <Button variant="secondary" size="sm" onClick={() => tabs.newConversation()}>
-                <MessageCircle size={15} />
+            <div className="mt-5 flex items-center gap-1.5">
+              <Button variant="secondary" size="compact" onClick={() => tabs.newConversation()}>
+                <MessageCircle size={13.5} />
                 {t("browser:browserPanel.newChat")}
               </Button>
-              <Button variant="ghost" size="sm" onClick={() => tabs.openSettings()}>
-                <Settings2 size={15} />
+              <Button variant="ghost-muted" size="compact" onClick={() => tabs.openSettings()}>
+                <Settings2 size={13.5} />
                 {t("browser:browserPanel.settings")}
               </Button>
             </div>

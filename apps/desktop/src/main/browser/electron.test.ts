@@ -389,3 +389,31 @@ test("guest popup and navigation guards deny malformed http(s) URLs without thro
     manager.dispose();
   }
 });
+
+test("external WebContents destruction removes will-download listener, rejects captureFrame, and rejects malformed favicons", async () => {
+  const { manager, guest, send } = setup();
+  try {
+    await manager.command({ type: "create", id: "web", url: "https://example.com/" });
+    const contents = guest().webContents;
+    const guestSession = contents.session;
+
+    // Malformed http(s) favicons are skipped in favor of the first valid web URL.
+    contents.emit("page-favicon-updated", {}, [
+      "https://[invalid",
+      "javascript:alert(1)",
+      "https://example.com/favicon.ico",
+    ]);
+    expect(send.mock.calls.at(-1)?.[1].state.favicon).toBe("https://example.com/favicon.ico");
+
+    expect(guestSession.listenerCount("will-download")).toBe(1);
+    contents.destroyed = true;
+    contents.emit("destroyed");
+    expect(guestSession.listenerCount("will-download")).toBe(0);
+
+    await expect(manager.page("web")!.captureFrame()).rejects.toMatchObject({
+      code: "target_closed",
+    });
+  } finally {
+    manager.dispose();
+  }
+});

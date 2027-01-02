@@ -3,8 +3,8 @@ import { Card } from "@/components/ui/card";
 
 export function SettingsSection({ title, children }: { title: string; children: ReactNode }) {
   return (
-    <section className="mt-8 first:mt-0">
-      <h3 className="mb-2.5 text-sm font-medium text-heading">{title}</h3>
+    <section className="mt-6 first:mt-0">
+      <h3 className="mb-1.5 px-1 text-xs font-medium text-subtle">{title}</h3>
       <Card>{children}</Card>
     </section>
   );

@@ -96,6 +96,10 @@ export class ComputerService {
 
   private present(lease: Lease, state: ComputerAccessibility, image?: ComputerCapture["image"]) {
     if (!this.activity) return;
+    if (lease.preview) {
+      clearTimeout(lease.preview.timer);
+      lease.preview = undefined;
+    }
     lease.presented = state;
     this.publish(lease, { type: "target", id: lease.id, target: state });
     if (image) {
@@ -106,12 +110,21 @@ export class ComputerService {
     // nor replaces the frame/index map, so the tool result does not wait for it.
     const preview: NonNullable<Lease["preview"]> = {
       timer: setTimeout(() => {
-        preview.capture = this.adapter
-          .capture(
-            lease.controller.signal,
-            { maxWidth: 640, maxHeight: 480, maxBytes: 600_000, includeCursor: false },
-            false,
-            state,
+        if (
+          this.lease !== lease ||
+          lease.presented !== state ||
+          lease.controller.signal.aborted ||
+          !lease.owner.active()
+        )
+          return;
+        preview.capture = Promise.resolve()
+          .then(() =>
+            this.adapter.capture(
+              lease.controller.signal,
+              { maxWidth: 640, maxHeight: 480, maxBytes: 600_000, includeCursor: false },
+              false,
+              state,
+            ),
           )
           .then(
             ({ image }) => {

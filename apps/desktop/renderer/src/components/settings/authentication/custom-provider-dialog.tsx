@@ -922,7 +922,7 @@ function CustomProviderForm({
                               "grid size-3.5 shrink-0 place-items-center rounded-[4px] border transition-colors duration-150 peer-focus-visible:ring-2 peer-focus-visible:ring-focus-ring-400 peer-focus-visible:ring-offset-1",
                               checked
                                 ? "border-transparent bg-solid text-on-solid"
-                                : "border-border-strong bg-transparent",
+                                : "border-contrast/25 bg-surface/60",
                             )}
                           >
                             {checked && <Check size={10} strokeWidth={3} />}

@@ -171,7 +171,7 @@ export function MessageFooter({
               aria-label={copied ? t("chat:messageFooter.copied") : t("chat:messageFooter.copy")}
             >
               {copied ? (
-                <Check size={13} aria-hidden="true" />
+                <Check size={13} className="text-success-text-600" aria-hidden="true" />
               ) : (
                 <Copy size={13} aria-hidden="true" />
               )}
@@ -224,7 +224,7 @@ export function MessageFooter({
           <span
             tabIndex={0}
             aria-label={`${t("chat:messageFooter.taskDuration")}: ${durationLabel}`}
-            className="inline-flex cursor-default items-center gap-1 rounded-sm outline-none hover:text-secondary focus-visible:ring-2 focus-visible:ring-border-strong"
+            className="inline-flex cursor-default items-center gap-1 rounded-sm outline-none hover:text-heading focus-visible:ring-2 focus-visible:ring-focus-ring-400"
           >
             <Clock size={12} aria-hidden="true" />
             <span>{durationLabel}</span>

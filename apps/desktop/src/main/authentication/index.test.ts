@@ -271,3 +271,38 @@ test("synchronous login throw does not wedge authentication in running state and
   expect((await completed(authMalformed, malformedFlow.id)).status).toBe("failed");
   expect(openMalformed).not.toHaveBeenCalled();
 });
+
+test("synchronous openExternal throw falls back to manual link, late notify is ignored, and concurrent prompts settle superseded prompt", async () => {
+  let savedNotify: ProviderAuthInteraction["notify"] | undefined;
+  let supersededRejected = false;
+  const { auth, open } = setup(async (interaction) => {
+    savedNotify = (event) => interaction.notify(event);
+    interaction.notify({ type: "auth_url", url: "https://example.com/authorize" });
+    const first = interaction.prompt({ type: "manual_code", message: "First" }).catch(() => {
+      supersededRejected = true;
+      return "";
+    });
+    const second = interaction.prompt({ type: "manual_code", message: "Second" });
+    await first;
+    await second;
+    return oauthCredential;
+  });
+  open.mockImplementationOnce(() => {
+    throw new Error("sync launch error");
+  });
+
+  const flow = auth.start("test", "oauth");
+  await vi.waitFor(() => expect(auth.read(flow.id).message).toContain("点击下方按钮"));
+  expect(supersededRejected).toBe(true);
+  expect(auth.read(flow.id).prompt?.message).toBe("Second");
+
+  auth.answer(flow.id, auth.read(flow.id).prompt!.id, "code");
+  const finished = await completed(auth, flow.id);
+  expect(finished.status).toBe("completed");
+
+  // Late notify after completion must not mutate finished state or relaunch browser.
+  const callsBefore = open.mock.calls.length;
+  savedNotify?.({ type: "auth_url", url: "https://example.com/late" });
+  expect(auth.read(flow.id)).toEqual(finished);
+  expect(open.mock.calls.length).toBe(callsBefore);
+});

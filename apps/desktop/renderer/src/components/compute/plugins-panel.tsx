@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { ChevronRight, ExternalLink, Plus, Trash2, X } from "lucide-react";
+import { ChevronRight, ExternalLink, Plus, Trash2 } from "lucide-react";
 import type {
   ComputePluginManifest,
   ComputePluginRun,
@@ -11,7 +11,7 @@ import type {
 import { t } from "@/i18n";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
-import { Dialog, DialogClose, DialogContent, DialogTitle } from "@/components/ui/dialog";
+import { Dialog, DialogContent, DialogFooter, DialogHeader } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
@@ -114,7 +114,7 @@ export function PluginsPanel({
 
       {runs.length > 0 && (
         <section>
-          <h3 className="mb-2.5 text-sm font-medium text-heading">
+          <h3 className="mb-2 px-1 text-xs font-medium text-subtle">
             {t("compute:plugins.recentRuns")}
           </h3>
           <Card>
@@ -159,7 +159,7 @@ export function PluginsPanel({
                     <p className="mt-1 truncate pl-4.5 text-xs text-danger-text-600">{run.error}</p>
                   )}
                   {expanded && (
-                    <pre className="mt-2 max-h-60 overflow-y-auto whitespace-pre-wrap break-words rounded-lg bg-surface-subtle p-2.5 font-mono text-[11px] text-heading">
+                    <pre className="mt-2 max-h-60 overflow-y-auto whitespace-pre-wrap break-words rounded-xl bg-contrast/[0.035] p-2.5 font-mono text-[11px]/4.5 text-heading">
                       {[run.error, run.output].filter(Boolean).join("\n\n")}
                     </pre>
                   )}
@@ -230,7 +230,7 @@ function PluginRunForm({
 
   return (
     <form
-      className="mt-2 mb-1.5 flex flex-col gap-2 pl-5"
+      className="mt-2 mb-1.5 flex flex-col gap-2.5 rounded-xl bg-contrast/[0.03] p-3"
       onSubmit={(event) => {
         event.preventDefault();
         run();
@@ -238,7 +238,7 @@ function PluginRunForm({
     >
       {plugin.parameters.map((param) => (
         <label key={param.key} className="flex items-center gap-3" title={param.description}>
-          <span className="w-36 shrink-0 truncate text-xs text-subtle">{param.label}</span>
+          <span className="w-28 shrink-0 truncate text-xs text-subtle">{param.label}</span>
           {param.type === "boolean" ? (
             <Switch
               checked={values[param.key] === "true"}
@@ -266,7 +266,7 @@ function PluginRunForm({
           )}
         </label>
       ))}
-      <div className="flex items-center gap-2 pt-1">
+      <div className="flex flex-wrap items-center gap-2 pt-0.5">
         <RuntimeSelect sessions={sessions} value={sessionName} onChange={setSessionName} />
         {plugin.defaultRemotePort !== undefined && (
           <label className="flex items-center gap-2 text-xs text-subtle">
@@ -346,19 +346,11 @@ function CustomPluginDialog({
             void save();
           }}
         >
-          <div className="flex items-center justify-between gap-4">
-            <DialogTitle className="text-sm font-medium text-foreground">
-              {t("compute:plugins.new")}
-            </DialogTitle>
-            <DialogClose
-              disabled={busy}
-              render={
-                <Button variant="ghost" size="icon-xs" aria-label={t("compute:action.cancel")}>
-                  <X size={14} aria-hidden="true" />
-                </Button>
-              }
-            />
-          </div>
+          <DialogHeader
+            title={t("compute:plugins.new")}
+            closeLabel={t("compute:action.cancel")}
+            disabled={busy}
+          />
           <div className="flex gap-2">
             <Input
               ref={nameInput}
@@ -397,7 +389,7 @@ function CustomPluginDialog({
             onChange={(event) => setScript(event.target.value)}
             required
           />
-          <div className="mt-1 flex justify-end gap-2">
+          <DialogFooter>
             <Button
               variant="ghost-muted"
               size="compact"
@@ -409,7 +401,7 @@ function CustomPluginDialog({
             <Button size="compact" type="submit" disabled={busy || !name.trim() || !script.trim()}>
               {t("compute:action.save")}
             </Button>
-          </div>
+          </DialogFooter>
         </form>
       </DialogContent>
     </Dialog>
