@@ -178,10 +178,10 @@ export function DesktopTabBar({
                   className={cn(
                     "group/tab relative flex h-8 min-w-[120px] max-w-[280px] flex-[1_0_180px] items-center rounded-lg transition-[background-color,color,box-shadow] duration-(--eta-duration-fast) ease-(--eta-ease-out) [-webkit-app-region:no-drag]",
                     active
-                      ? "bg-raised text-heading shadow-[0_1px_2px_#0000000f] ring-1 ring-contrast/6"
+                      ? "bg-raised text-heading shadow-[0_1px_2px_rgba(0,0,0,0.06)] dark:ring-1 dark:ring-white/[0.06]"
                       : "text-secondary hover:bg-surface-hover/60",
                     !active &&
-                      "after:absolute after:right-0 after:top-2 after:h-4 after:w-px after:bg-surface-active/70 after:transition-opacity after:duration-(--eta-duration-fast) after:content-[''] hover:after:opacity-0",
+                      "after:absolute after:right-0 after:top-1/2 after:h-3.5 after:w-px after:-translate-y-1/2 after:bg-contrast/10 after:transition-opacity after:duration-(--eta-duration-fast) after:content-[''] hover:after:opacity-0",
                   )}
                   draggable
                   onDragStart={(event) => {
@@ -264,7 +264,7 @@ export function DesktopTabBar({
           title={t("navigation:desktopTabBar.newTabT")}
           onClick={() => tabs.newBrowser()}
         >
-          <Plus size={20} />
+          <Plus size={16} />
         </Button>
         <Suspense
           fallback={
@@ -298,7 +298,8 @@ export function DesktopTabBar({
         </Suspense>
       </div>
       {inspectorAvailable && (
-        <div className="ml-2 flex shrink-0 items-center border-l border-border pl-2 [-webkit-app-region:no-drag]">
+        <div className="flex shrink-0 items-center [-webkit-app-region:no-drag]">
+          <span aria-hidden="true" className="mx-1.5 h-3.5 w-px shrink-0 bg-contrast/10" />
           <Button
             variant="ghost-muted"
             size="icon-xs"

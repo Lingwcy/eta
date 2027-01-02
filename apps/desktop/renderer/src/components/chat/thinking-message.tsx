@@ -49,7 +49,7 @@ function ThinkingOutput({ text }: { text: string }) {
   useTranslation();
   const scroll = useScrollFollow();
   return (
-    <div className="mt-0.5 mr-2 ml-[15px] border-l border-border pl-3.5 text-subtle">
+    <div className="mt-0.5 mr-2 ml-[15px] border-l border-contrast/[0.1] pl-3.5 text-subtle">
       <ScrollAreaRoot className="max-h-60">
         <ScrollAreaViewport
           ref={scroll.viewport}

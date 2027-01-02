@@ -143,12 +143,12 @@ function MobilePanel() {
         <div className="mb-2.5 flex items-center justify-between gap-3">
           <h3 className="text-sm font-medium text-heading">{t("settings:mobile.devices")}</h3>
           <Button
-            size="sm"
+            size="compact"
             variant="secondary"
             disabled={busy || !status?.listening.length}
             onClick={pair}
           >
-            <QrCode size={14} />
+            <QrCode size={13.5} />
             {t("settings:mobile.pair")}
           </Button>
         </div>
@@ -178,7 +178,7 @@ function MobilePanel() {
               </div>
               <Button
                 variant="ghost-muted"
-                size="sm"
+                size="compact"
                 disabled={busy}
                 onClick={() => void act({ action: "revoke", id: device.id })}
               >
@@ -213,7 +213,7 @@ function MobilePanel() {
               </p>
             ) : (
               invitation && (
-                <div className="rounded-xl bg-white p-2 shadow-sm">
+                <div className="rounded-xl bg-white p-2 shadow-sm ring-1 ring-black/[0.06]">
                   <QRCodeSVG value={invitation.code} size={220} marginSize={4} level="M" />
                 </div>
               )
@@ -221,7 +221,7 @@ function MobilePanel() {
             {!expired && <p className="text-xs/5 text-subtle">{t("settings:mobile.expiry")}</p>}
             {error}
           </div>
-          <div className="flex justify-center border-t border-border-soft pt-3">
+          <div className="flex justify-center border-t border-contrast/[0.06] pt-3">
             <Button variant="ghost-muted" size="compact" disabled={busy} onClick={pair}>
               <RefreshCw size={13} className={cn(busy && "motion-safe:animate-spin")} />
               {t("settings:mobile.regenerate")}
