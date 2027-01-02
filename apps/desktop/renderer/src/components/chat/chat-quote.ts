@@ -48,7 +48,7 @@ function commonLeadingWhitespace(lines: readonly string[]): string {
  */
 export function normalizeQuotedText(raw: string): string {
   if (!raw) return "";
-  const rawLines = raw.replace(/\r\n?/gu, "\n").split("\n");
+  const rawLines = raw.replace(/\r\n?|[\u2028\u2029]/gu, "\n").split("\n");
 
   let start = 0;
   let end = rawLines.length - 1;
@@ -103,6 +103,17 @@ function nodeToElement(node: Node | null): Element | null {
 
 function intersectsRect(a: SelectionRect, b: SelectionRect): boolean {
   return a.bottom > b.top && a.top < b.bottom && a.right > b.left && a.left < b.right;
+}
+
+function isFiniteRect(rect: SelectionRect): boolean {
+  return (
+    Number.isFinite(rect.left) &&
+    Number.isFinite(rect.top) &&
+    Number.isFinite(rect.right) &&
+    Number.isFinite(rect.bottom) &&
+    Number.isFinite(rect.width) &&
+    Number.isFinite(rect.height)
+  );
 }
 
 function toSelectionRect(rect: DOMRect | DOMRectReadOnly): SelectionRect {
@@ -162,7 +173,12 @@ export function extractAssistantSelection(
   selection: Selection | null,
 ): ExtractedAssistantSelection | null {
   if (!viewport || !selection || selection.isCollapsed || selection.rangeCount === 0) return null;
-  const range = selection.getRangeAt(0);
+  let range: Range;
+  try {
+    range = selection.getRangeAt(0);
+  } catch {
+    return null;
+  }
   if (range.collapsed) return null;
 
   const startEl = nodeToElement(range.startContainer);
@@ -182,7 +198,8 @@ export function extractAssistantSelection(
   if (!text) return null;
 
   const viewportRect = toSelectionRect(viewport.getBoundingClientRect());
-  if (viewportRect.width <= 0 || viewportRect.height <= 0) return null;
+  if (!isFiniteRect(viewportRect) || viewportRect.width <= 0 || viewportRect.height <= 0)
+    return null;
 
   const rect = measureSelectionRect(range, viewportRect);
   if (!rect) return null;
@@ -210,6 +227,17 @@ export function resolveSelectionToolbarPosition({
   readonly gap?: number;
   readonly padding?: number;
 }): ToolbarPosition | null {
+  if (!isFiniteRect(viewportRect) || !isFiniteRect(selectionRect)) return null;
+  if (
+    !Number.isFinite(toolbarWidth) ||
+    !Number.isFinite(toolbarHeight) ||
+    toolbarWidth <= 0 ||
+    toolbarHeight <= 0 ||
+    !Number.isFinite(gap) ||
+    !Number.isFinite(padding)
+  ) {
+    return null;
+  }
   if (viewportRect.width <= 0 || viewportRect.height <= 0) return null;
   if (selectionRect.width <= 0 && selectionRect.height <= 0) return null;
   if (!intersectsRect(selectionRect, viewportRect)) return null;
