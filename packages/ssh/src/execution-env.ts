@@ -353,10 +353,13 @@ export class SshExecutionEnv implements ExecutionEnv {
   }
 
   private async ensureRemoteHome(context: Context): Promise<Result<string, FileError>> {
+    const aborted = abortFileResult<string>(context.abortSignal, "~");
+    if (aborted) return aborted;
     if (this.remoteHome) return ok(this.remoteHome);
     if (!this.remoteHomePromise) {
-      this.remoteHomePromise = (async () => {
-        const res = await this.runRemoteHelper('printf "%s" "$HOME"', context);
+      // Run the shared lookup with BACKGROUND_CONTEXT so aborting one caller cannot poison concurrent callers.
+      const pending = (async () => {
+        const res = await this.runRemoteHelper('printf "%s" "$HOME"', BACKGROUND_CONTEXT);
         if (!res.ok) throw res.error;
         if (res.value.exitCode !== 0) {
           throw mapRemoteFileError(res.value.exitCode, res.value.stderr, "~");
@@ -364,17 +367,37 @@ export class SshExecutionEnv implements ExecutionEnv {
         const home = res.value.stdout.toString("utf8").trim();
         return home || "/";
       })();
+      void pending.catch(() => {
+        if (this.remoteHomePromise === pending) this.remoteHomePromise = undefined;
+      });
+      this.remoteHomePromise = pending;
     }
 
+    const activePromise = this.remoteHomePromise;
+    const signal = context.abortSignal;
+    let onAbort: (() => void) | undefined;
     try {
-      const home = await this.remoteHomePromise;
+      const home = await (signal
+        ? new Promise<string>((resolve, reject) => {
+            if (signal.aborted) {
+              reject(new FileError("aborted", "aborted", "~"));
+              return;
+            }
+            onAbort = () => reject(new FileError("aborted", "aborted", "~"));
+            signal.addEventListener("abort", onAbort, { once: true });
+            activePromise.then(resolve, reject);
+          })
+        : activePromise);
       this.remoteHome = home;
       return ok(home);
     } catch (error) {
-      this.remoteHomePromise = undefined;
       return err(
         error instanceof FileError ? error : new FileError("unknown", toError(error).message, "~"),
       );
+    } finally {
+      if (signal && onAbort) {
+        signal.removeEventListener("abort", onAbort);
+      }
     }
   }
 
@@ -798,15 +821,20 @@ export class SshExecutionEnv implements ExecutionEnv {
 
     const resolvedTargets: string[] = [];
     for (const target of targets) {
+      const abortedLoop = abortFileResult<FileWatcher>(context.abortSignal);
+      if (abortedLoop) return abortedLoop;
       const resolved = await this.resolveRemotePath(target.path, context);
       if (resolved.ok) resolvedTargets.push(resolved.value);
     }
 
+    let stopped = false;
     const snapshot = new Map<string, string>();
-    const capture = async (): Promise<string[]> => {
+    const capture = async (pollContext: Context): Promise<string[]> => {
       const changed: string[] = [];
       for (const path of resolvedTargets) {
-        const info = await this.fileInfo(path, BACKGROUND_CONTEXT);
+        if (stopped || pollContext.abortSignal?.aborted) return changed;
+        const info = await this.fileInfo(path, pollContext);
+        if (stopped || pollContext.abortSignal?.aborted) return changed;
         const sig = info.ok
           ? `${info.value.kind}:${info.value.size}:${info.value.mtimeMs}`
           : "missing";
@@ -819,13 +847,15 @@ export class SshExecutionEnv implements ExecutionEnv {
       return changed;
     };
 
-    await capture();
-    let stopped = false;
+    await capture(context);
+    const abortedAfterCapture = abortFileResult<FileWatcher>(context.abortSignal);
+    if (abortedAfterCapture) return abortedAfterCapture;
+
     let polling = false;
     const timer = setInterval(() => {
       if (stopped || polling) return;
       polling = true;
-      void capture()
+      void capture(BACKGROUND_CONTEXT)
         .then((changed) => {
           if (!stopped && changed.length > 0) {
             onChange({ kind: "paths", paths: changed });
@@ -1104,12 +1134,20 @@ export class SshExecutionEnv implements ExecutionEnv {
       });
 
       child.once("close", (code) => {
+        if (timeoutId) {
+          clearTimeout(timeoutId);
+          timeoutId = undefined;
+        }
+        signal?.removeEventListener("abort", onAbort);
+        this.activeChildren.delete(child);
+        const abortedBeforeClose = Boolean(signal?.aborted);
+
         emit(stdoutDecoder.decode(), "stdout");
         emit(stderrDecoder.decode(), "stderr");
 
         const finalize = async () => {
           let spillPath: string | undefined;
-          if (spilled && spillChunks.length > 0 && !signal?.aborted) {
+          if (spilled && spillChunks.length > 0 && !abortedBeforeClose) {
             const tempFile = await this.createTempFile(
               { prefix: "eta-ssh-output-", suffix: ".log" },
               BACKGROUND_CONTEXT,
@@ -1137,7 +1175,7 @@ export class SshExecutionEnv implements ExecutionEnv {
             settle(err(timeoutErr));
             return;
           }
-          if (signal?.aborted) {
+          if (abortedBeforeClose) {
             const abortErr = new ExecutionError("aborted", "aborted");
             if (spillPath) abortErr.spillPath = spillPath;
             settle(err(abortErr));

@@ -138,7 +138,13 @@ export class ComputeManager {
   private emit(): void {
     if (this.disposed) return;
     this.updatedAt = Date.now();
-    for (const listener of this.listeners) listener();
+    for (const listener of Array.from(this.listeners)) {
+      try {
+        listener();
+      } catch {
+        // Isolate subscriber errors so state transitions and remaining listeners complete.
+      }
+    }
   }
 
   private pushGuardEvents(events: readonly ComputeGuardEvent[]): void {
@@ -613,9 +619,17 @@ export class ComputeManager {
       costGuard: { ...DEFAULT_COST_GUARD_POLICY },
     };
 
+    const previousAccounts = this.accounts;
+    const previousActiveAccountId = this.activeAccountId;
     this.accounts = [...this.accounts, account];
     this.activeAccountId = account.id;
-    await this.persist();
+    try {
+      await this.persist();
+    } catch (error) {
+      this.accounts = previousAccounts;
+      this.activeAccountId = previousActiveAccountId;
+      throw error;
+    }
     this.emit();
     return this.refresh(account.id);
   }
@@ -924,10 +938,16 @@ export class ComputeManager {
   }
 
   async startTunnel(input: CreateComputeTunnelInput): Promise<ComputeTunnel> {
+    if (this.disposed) {
+      throw new ComputeError("TunnelFailed", "Compute manager has been disposed.");
+    }
     const { account, sessionName: target } = await this.resolveSession(
       input.accountId,
       input.sessionName,
     );
+    if (this.disposed || !this.accounts.some((entry) => entry.id === account.id)) {
+      throw new ComputeError("TunnelFailed", "Compute account is no longer active.");
+    }
     const adapter = this.getAdapter(account.provider);
     const tunnel = this.tunnels.start({
       account,
@@ -1020,7 +1040,12 @@ export class ComputeManager {
       } else {
         run.status = "succeeded";
         const remotePort = Number(mergedParams.port ?? manifest.defaultRemotePort ?? 0);
-        if (input.autoForwardPort && remotePort > 0) {
+        if (
+          input.autoForwardPort &&
+          remotePort > 0 &&
+          !this.disposed &&
+          this.accounts.some((entry) => entry.id === account.id)
+        ) {
           const localPort = input.localPort ?? remotePort;
           try {
             const tunnel = this.tunnels.start({
@@ -1051,6 +1076,7 @@ export class ComputeManager {
 
   dispose(): void {
     this.disposed = true;
+    this.listeners.clear();
     if (this.guardTimer) {
       clearInterval(this.guardTimer);
       this.guardTimer = undefined;

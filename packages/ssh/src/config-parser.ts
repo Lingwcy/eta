@@ -193,8 +193,9 @@ function applyDirective(
       break;
     }
     case "proxyjump":
-      if (bag.proxyJump === undefined && value.toLowerCase() !== "none") {
-        bag.proxyJump = value;
+      if (bag.proxyJump === undefined) {
+        // Record `none` as empty string so later wildcard stanzas cannot override it.
+        bag.proxyJump = value.toLowerCase() === "none" ? "" : value;
       }
       break;
     case "controlmaster":
@@ -281,7 +282,10 @@ export async function parseSshConfigFile(
         return;
       }
 
-      const baseDir = filePath.startsWith("/etc/ssh") ? "/etc/ssh" : join(homeDir, ".ssh");
+      const baseDir =
+        filePath === "/etc/ssh" || filePath.startsWith("/etc/ssh/")
+          ? "/etc/ssh"
+          : join(homeDir, ".ssh");
       let currentRule: HostRule | null = {
         patterns: ["*"],
         conditions: enclosingConditions,
@@ -310,6 +314,7 @@ export async function parseSshConfigFile(
           for (const pattern of args) {
             if (
               isConcretePattern(pattern) &&
+              matchesHostPatterns(pattern, args) &&
               enclosingConditions.every((cond) => matchesHostPatterns(pattern, cond)) &&
               !concreteSource.has(pattern)
             ) {
@@ -440,7 +445,11 @@ export function parseSshConfigContent(
       currentRule = { patterns: args, conditions: [], directives: emptyBag(), sourceFile };
       rules.push(currentRule);
       for (const pattern of args) {
-        if (isConcretePattern(pattern) && !seenAliases.has(pattern)) {
+        if (
+          isConcretePattern(pattern) &&
+          matchesHostPatterns(pattern, args) &&
+          !seenAliases.has(pattern)
+        ) {
           seenAliases.add(pattern);
           concreteOrder.push(pattern);
         }
