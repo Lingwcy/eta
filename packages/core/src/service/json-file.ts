@@ -21,13 +21,17 @@ export async function readJson(path: string): Promise<unknown> {
 
 /** Replace in the same directory; publish in-memory state only after this succeeds. */
 export async function writeJson(path: string, value: unknown): Promise<void> {
+  const serialized = JSON.stringify(value, null, 2);
+  if (serialized === undefined) {
+    throw new CoreError({ code: "InvalidInput", message: `无法将 ${path} 序列化为 JSON` });
+  }
   await mkdir(dirname(path), { recursive: true });
   const temporary = `${path}.${randomUUID()}.tmp`;
   try {
-    await writeFile(temporary, `${JSON.stringify(value, null, 2)}\n`, { flag: "wx", mode: 0o600 });
+    await writeFile(temporary, `${serialized}\n`, { flag: "wx", mode: 0o600 });
     await rename(temporary, path);
   } catch (error) {
-    await rm(temporary, { force: true });
+    await rm(temporary, { force: true }).catch(() => {});
     throw error;
   }
 }
