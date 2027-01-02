@@ -418,6 +418,34 @@ describe("durable tools", () => {
 			).rejects.toThrow(/Found 3 occurrences/);
 		});
 
+		it("does not fuzzy-match whitespace-only oldText to empty string or miscount exact whitespace edits", async () => {
+			const env = createEnv();
+			const tool = createEditTool();
+
+			// Previously normalizeForFuzzyMatch("   ") collapsed to "", matching index 0 and corrupting short files.
+			getOrThrow(await env.writeFile("short.txt", "a", BACKGROUND_CONTEXT));
+			await expect(
+				run(tool, { path: "short.txt", edits: [{ oldText: "   ", newText: "X" }] }, env),
+			).rejects.toThrow(/Could not find the exact text/);
+			expect(getOrThrow(await env.readTextFile("short.txt", BACKGROUND_CONTEXT))).toBe("a");
+
+			getOrThrow(await env.writeFile("multi.txt", "abc", BACKGROUND_CONTEXT));
+			await expect(
+				run(tool, { path: "multi.txt", edits: [{ oldText: "   ", newText: "X" }] }, env),
+			).rejects.toThrow(/Could not find the exact text/);
+			expect(getOrThrow(await env.readTextFile("multi.txt", BACKGROUND_CONTEXT))).toBe("abc");
+
+			// Exact unique whitespace-only match still succeeds and counts exact occurrences accurately.
+			getOrThrow(await env.writeFile("exact.txt", "a   b", BACKGROUND_CONTEXT));
+			await run(tool, { path: "exact.txt", edits: [{ oldText: "   ", newText: "-" }] }, env);
+			expect(getOrThrow(await env.readTextFile("exact.txt", BACKGROUND_CONTEXT))).toBe("a-b");
+
+			getOrThrow(await env.writeFile("dup.txt", "a   b   c", BACKGROUND_CONTEXT));
+			await expect(
+				run(tool, { path: "dup.txt", edits: [{ oldText: "   ", newText: "-" }] }, env),
+			).rejects.toThrow(/Found 2 occurrences/);
+		});
+
 		it("keeps the mutation queue locked until an aborted edit write settles", async () => {
 			const env = new BlockingEditExecutionEnv({ cwd: createTempDir() });
 			getOrThrow(await env.writeFile("file.txt", "alpha\nbeta\n", BACKGROUND_CONTEXT));
