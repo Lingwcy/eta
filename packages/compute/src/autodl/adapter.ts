@@ -100,13 +100,17 @@ function mapAutoDLStatus(raw: string | undefined): ComputeSessionStatus {
 function parseAutoDLHardware(snapshot: AutoDLSnapshotData): ComputeHardwareInfo {
   const usage = snapshot.usage_info;
   const memLimit = asFiniteNumber(usage?.mem_limit);
+  const rootTotal = asFiniteNumber(usage?.root_fs_total_size);
+  const rootUsed = asFiniteNumber(usage?.root_fs_used_size);
+  const dataTotal = asFiniteNumber(usage?.data_disk_total_size);
+  const dataUsed = asFiniteNumber(usage?.data_disk_used_size);
   const rootFree =
-    usage?.root_fs_total_size !== undefined && usage?.root_fs_used_size !== undefined
-      ? Math.max(0, usage.root_fs_total_size - usage.root_fs_used_size)
+    rootTotal !== undefined && rootUsed !== undefined
+      ? Math.max(0, rootTotal - rootUsed)
       : undefined;
   const dataFree =
-    usage?.data_disk_total_size !== undefined && usage?.data_disk_used_size !== undefined
-      ? Math.max(0, usage.data_disk_total_size - usage.data_disk_used_size)
+    dataTotal !== undefined && dataUsed !== undefined
+      ? Math.max(0, dataTotal - dataUsed)
       : undefined;
   const diskFreeBytes =
     rootFree !== undefined || dataFree !== undefined
@@ -125,9 +129,25 @@ function normalizeJupyterUrl(domain: string | undefined, token?: string): string
   const trimmed = domain?.trim();
   if (!trimmed) return undefined;
   const base = /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
-  if (!token?.trim()) return base;
-  const separator = base.includes("?") ? "&" : "?";
-  return `${base}${separator}token=${encodeURIComponent(token.trim())}`;
+  let parsed: URL;
+  try {
+    parsed = new URL(base);
+  } catch {
+    return undefined;
+  }
+  if (
+    (parsed.protocol !== "http:" && parsed.protocol !== "https:") ||
+    parsed.username ||
+    parsed.password
+  ) {
+    return undefined;
+  }
+  if (token?.trim()) {
+    parsed.searchParams.set("token", token.trim());
+  }
+  const hadExplicitPath = /^https?:\/\/[^/?#]+\//i.test(base);
+  const pathname = !hadExplicitPath && parsed.pathname === "/" ? "" : parsed.pathname;
+  return `${parsed.origin}${pathname}${parsed.search}${parsed.hash}`;
 }
 
 export class AutoDLAdapter implements ComputeProviderAdapter {
@@ -325,8 +345,8 @@ export class AutoDLAdapter implements ComputeProviderAdapter {
       );
     }
     const gpuSpecUuid = input.gpu?.trim() || "v-48g";
-    const gpuCount = Math.min(Math.max(1, Math.floor(input.gpuCount ?? 1)), 4);
-    const expandDiskGb = Math.min(Math.max(0, Math.floor(input.diskGb ?? 0)), 500);
+    const gpuCount = Math.min(Math.max(1, Math.floor(asFiniteNumber(input.gpuCount) ?? 1)), 4);
+    const expandDiskGb = Math.min(Math.max(0, Math.floor(asFiniteNumber(input.diskGb) ?? 0)), 500);
     const region = input.region?.trim() || account.defaultRegion?.trim();
 
     const uuid = await this.call<string>(

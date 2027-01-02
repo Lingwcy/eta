@@ -555,4 +555,88 @@ describe("Multi-provider ComputeManager, security, and tunnels", () => {
     expect(adapter.capabilities.supportsTunnels).toBe(true);
     return run();
   });
+
+  it("normalizes non-finite numeric create/exec inputs and safely parses AutoDL Jupyter URLs and hardware fields", async () => {
+    const bodies: unknown[] = [];
+    const autodl = new AutoDLAdapter({
+      transport: async (req) => {
+        bodies.push(req.body);
+        if (req.url.endsWith("/create")) return json({ code: "Success", data: "pro-nan" });
+        if (req.url.endsWith("/snapshot")) {
+          const instanceUuid = (req.body as { instance_uuid?: string })?.instance_uuid;
+          if (instanceUuid === "frag") {
+            return json({
+              code: "Success",
+              data: {
+                jupyter_domain: "https://lab.autodl.com:8443/lab#section",
+                jupyter_token: "tok-1",
+                usage_info: {
+                  root_fs_total_size: Number.NaN,
+                  root_fs_used_size: 0,
+                },
+              },
+            });
+          }
+          return json({
+            code: "Success",
+            data: {
+              jupyter_domain: "https://user:secret@evil.example/lab",
+              jupyter_token: "tok-2",
+            },
+          });
+        }
+        return json({ code: "Success", data: null });
+      },
+    });
+
+    await autodl.createSession(autodlAccount({ defaultImage: "base-img" }), {
+      gpu: "v-48g",
+      gpuCount: Number.NaN,
+      diskGb: Number.POSITIVE_INFINITY,
+    });
+    expect(bodies[0]).toMatchObject({ req_gpu_amount: 1, expand_system_disk_by_gb: 0 });
+
+    const fragUrl = await autodl.getSessionUrl(autodlAccount(), "frag");
+    expect(fragUrl).toBe("https://lab.autodl.com:8443/lab?token=tok-1#section");
+    const hw = await autodl.inspectHardware(autodlAccount(), "frag");
+    expect(hw.diskFreeGb).toBeUndefined();
+    const credFallback = await autodl.getSessionUrl(autodlAccount(), "bad-cred");
+    expect(credFallback).toBe("https://www.autodl.com/console/instance/list");
+
+    let runpodBody: unknown;
+    let execBody: unknown;
+    const runpod = new RunPodAdapter({
+      transport: async (req) => {
+        if (req.url.endsWith("/pods")) {
+          runpodBody = req.body;
+          return json({ id: "pod-1", status: "RUNNING" });
+        }
+        execBody = req.body;
+        return json({ stdout: "", stderr: "", exitCode: 0, durationMs: 5 });
+      },
+    });
+    await runpod.createSession(runpodAccount(), {
+      gpuCount: Number.NaN,
+      diskGb: Number.NaN,
+    });
+    expect(runpodBody).toMatchObject({ disk: 50, gpu: { count: 1 } });
+    await runpod.execCode(runpodAccount(), "pod-1", "print(1)", { timeoutMs: Number.NaN });
+    expect(execBody).toMatchObject({ timeoutSeconds: 20 });
+
+    let vastBundleBody: unknown;
+    let vastAskBody: unknown;
+    const vast = new VastAdapter({
+      transport: async (req) => {
+        if (req.url.endsWith("/bundles/")) {
+          vastBundleBody = req.body;
+          return json({ offers: [{ id: 99, gpu_name: "RTX 4090", dph_total: 0.5 }] });
+        }
+        vastAskBody = req.body;
+        return json({ success: true, new_contract: 123 });
+      },
+    });
+    await vast.createSession(vastAccount(), { gpuCount: Number.NaN, diskGb: Number.NaN });
+    expect(vastBundleBody).toMatchObject({ num_gpus: { eq: 1 } });
+    expect(vastAskBody).toMatchObject({ disk: 32 });
+  });
 });
