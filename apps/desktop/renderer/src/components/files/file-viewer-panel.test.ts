@@ -482,6 +482,14 @@ test("FileViewerPanel supports in-file find via toolbar button and keyboard shor
   expect(document.activeElement).toBe(clearedInput);
   expect(registry.size).toBe(0);
 
+  // Escape during IME composition must not close the find bar.
+  await act(async () => {
+    clearedInput.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Escape", isComposing: true, bubbles: true }),
+    );
+  });
+  expect(container.querySelector("[data-file-find-bar]")).not.toBeNull();
+
   // Escape closes the find bar and clears highlights.
   await act(async () => {
     clearedInput.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));

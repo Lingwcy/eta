@@ -79,6 +79,7 @@ export function ChatFindBar({
             if (event.nativeEvent.isComposing || event.keyCode === 229) return;
             if (total > 0) onStep(event.shiftKey ? -1 : 1);
           } else if (event.key === "Escape") {
+            if (event.nativeEvent.isComposing || event.keyCode === 229) return;
             event.preventDefault();
             event.stopPropagation();
             onClose();

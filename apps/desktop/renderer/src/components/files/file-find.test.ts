@@ -44,6 +44,11 @@ describe("findFileMatches", () => {
     const capped = findFileMatches(lines, "answer", { maxMatches: 2 });
     expect(capped.truncated).toBe(true);
     expect(capped.matches).toHaveLength(2);
+
+    // Non-finite maxMatches must fall back to MAX_FILE_FIND_MATCHES instead of disabling the cap.
+    const nanCapped = findFileMatches(["a".repeat(5005)], "a", { maxMatches: Number.NaN });
+    expect(nanCapped.truncated).toBe(true);
+    expect(nanCapped.matches).toHaveLength(5000);
   });
 
   test("maps Unicode case-folding offset expansions accurately", () => {
