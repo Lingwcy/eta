@@ -767,4 +767,46 @@ describe("TerminalRegistry", () => {
       await rm(dir, { recursive: true, force: true });
     }
   });
+
+  it("reaps the spawned PTY and disposes listeners if post-spawn listener registration throws", async () => {
+    const basePty = createFakePty(0);
+    const dataDisposed = vi.fn();
+    const killSpy = vi.fn((signal?: string) => {
+      basePty.kill(signal);
+    });
+    const failingPty = {
+      ...basePty,
+      onData: () => ({ dispose: dataDisposed }),
+      onExit: () => {
+        throw new Error("onExit registration failed");
+      },
+      kill: killSpy,
+    };
+
+    const registry = new TerminalRegistry({
+      resolveContext: async () => ({ kind: "local", cwd: homedir() }),
+      loadPty: () => ({ spawn: () => failingPty }),
+      killEscalationMs: 25,
+    });
+    const sender = createFakeSender(82);
+
+    try {
+      await expect(
+        registry.command(sender, {
+          type: "create",
+          terminalId: "post-spawn-fail",
+          tabId: "tab-fail",
+          cols: 80,
+          rows: 24,
+          target: { kind: "local-home" },
+        }),
+      ).rejects.toThrow("onExit registration failed");
+
+      expect(registry.activeCount(sender.id)).toBe(0);
+      expect(killSpy).toHaveBeenCalled();
+    } finally {
+      await registry.dispose();
+    }
+    expect(dataDisposed).toHaveBeenCalledOnce();
+  });
 });

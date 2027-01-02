@@ -439,7 +439,23 @@ export class TerminalRegistry {
         }
       }
       entry.cancelled = true;
-      if (!entry.pty) {
+      if (entry.pty) {
+        if (!entry.onExitDisposable) {
+          try {
+            entry.onExitDisposable = entry.pty.onExit(() => {
+              entry.exited = true;
+              entry.onExitDisposable?.dispose();
+              entry.onExitDisposable = undefined;
+              entry.resolveExit();
+            });
+          } catch {
+            // PTY may reject listener attachment; terminateEntry still kills and settles via timer.
+          }
+        }
+        if (!entry.terminatePromise) {
+          void this.trackTermination(this.terminateEntry(entry));
+        }
+      } else {
         entry.resolveExit();
       }
       throw error;
