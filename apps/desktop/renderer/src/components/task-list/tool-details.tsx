@@ -254,18 +254,18 @@ export function ToolDetails({
               type="button"
               onClick={() => setPreviewIndex(index)}
               aria-label={t("chat:imageLightbox.previewImage", { label: imageAlt })}
-              className="group relative mt-2 block max-w-full cursor-zoom-in overflow-hidden rounded-lg p-0 text-left outline-none focus-visible:ring-2 focus-visible:ring-focus-ring-400 focus-visible:ring-offset-2 focus-visible:ring-offset-surface"
+              className="group relative mt-2 block max-w-full cursor-zoom-in overflow-hidden rounded-[10px] bg-contrast/[0.03] p-0 text-left ring-1 ring-contrast/[0.08] outline-none transition-shadow duration-(--eta-duration-fast) hover:shadow-popup focus-visible:ring-2 focus-visible:ring-focus-ring-400 focus-visible:ring-offset-2 focus-visible:ring-offset-surface motion-reduce:transition-none"
             >
               <img
                 src={`data:${image.mimeType};base64,${image.data}`}
                 alt={imageAlt}
-                className="block max-h-64 max-w-full rounded-lg object-contain"
+                className="block max-h-64 max-w-full object-contain"
               />
               <span
                 aria-hidden="true"
-                className="pointer-events-none absolute top-2 right-2 flex size-6 items-center justify-center rounded-md bg-black/55 text-white opacity-0 backdrop-blur-xs transition-opacity duration-(--eta-duration-fast) group-hover:opacity-100 group-focus-visible:opacity-100 motion-reduce:transition-none"
+                className="pointer-events-none absolute top-2 right-2 flex size-6 items-center justify-center rounded-full bg-black/55 text-white opacity-0 ring-1 ring-white/15 backdrop-blur-md transition-opacity duration-(--eta-duration-fast) group-hover:opacity-100 group-focus-visible:opacity-100 motion-reduce:transition-none"
               >
-                <Maximize2 size={12} />
+                <Maximize2 size={11.5} />
               </span>
             </button>
           ))}

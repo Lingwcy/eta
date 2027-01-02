@@ -774,3 +774,82 @@ test("switching model and thinking level keeps sidebar entries and toolbar contr
     for (const gate of pendingConfigures) gate.resolve();
   }
 });
+
+test("quoting selected assistant text appends a blockquote into the composer and focuses the textarea", async () => {
+  await i18n.changeLanguage("en");
+  const { session, publish, openExisting } = await setup();
+  vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(600);
+  vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(900);
+  vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockReturnValue(100);
+  vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockReturnValue(900);
+  vi.spyOn(HTMLElement.prototype, "scrollHeight", "get").mockReturnValue(600);
+  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (
+    this: HTMLElement,
+  ) {
+    if (this.hasAttribute("data-chat-selection-toolbar")) {
+      return new DOMRect(0, 0, 84, 32);
+    }
+    return new DOMRect(0, 0, 900, 600);
+  });
+
+  session.snapshot = {
+    ...session.snapshot,
+    operation: null,
+    transcript: [
+      {
+        id: "u1",
+        type: "message",
+        message: { role: "user", content: "Any advice?", timestamp: 1 },
+      },
+      {
+        id: "a1",
+        type: "message",
+        message: fauxAssistantMessage("Verify token refresh before retrying.", { timestamp: 2 }),
+      },
+    ],
+  };
+
+  await act(async () => openExisting());
+  await act(async () => publish());
+  await expect.poll(() => document.body.textContent).toContain("Verify token refresh");
+
+  // Type an existing draft first so we verify clean paragraph separation.
+  await type("Regarding this:");
+  input().blur();
+
+  const quoteSource = document.querySelector<HTMLElement>("[data-quote-source]")!;
+  const walker = document.createTreeWalker(quoteSource, NodeFilter.SHOW_TEXT);
+  const replyNode = walker.nextNode()!;
+  const range = document.createRange();
+  range.setStart(replyNode, 0);
+  range.setEnd(replyNode, replyNode.textContent!.length);
+  const selectionRect = new DOMRect(200, 220, 240, 20);
+  Object.defineProperty(range, "getBoundingClientRect", {
+    configurable: true,
+    value: () => selectionRect,
+  });
+  Object.defineProperty(range, "getClientRects", {
+    configurable: true,
+    value: () => [selectionRect] as unknown as DOMRectList,
+  });
+  const selection = window.getSelection()!;
+  selection.removeAllRanges();
+  selection.addRange(range);
+
+  await act(async () => {
+    document.dispatchEvent(new Event("selectionchange"));
+  });
+
+  const quoteButton = document.querySelector<HTMLButtonElement>("[data-quote-selection-action]");
+  expect(quoteButton).not.toBeNull();
+
+  await act(async () => {
+    quoteButton!.click();
+    await new Promise((resolve) => requestAnimationFrame(resolve));
+  });
+
+  expect(input().value).toBe("Regarding this:\n\n> Verify token refresh before retrying.\n\n");
+  expect(document.activeElement).toBe(input());
+  expect(input().selectionStart).toBe(input().value.length);
+  expect(document.querySelector("[data-chat-selection-toolbar]")).toBeNull();
+});
