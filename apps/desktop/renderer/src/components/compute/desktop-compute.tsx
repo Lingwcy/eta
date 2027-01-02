@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { CircleAlert, Cpu, CreditCard, Plus, RefreshCw, Trash2 } from "lucide-react";
+import { Cpu, CreditCard, Plus, RefreshCw, Trash2 } from "lucide-react";
 import { getOwn, type ComputeSnapshot, type ComputeSwitchImpact } from "@eta/compute/types";
 import { t } from "@/i18n";
 import { localizedMessage, type Message } from "@/i18n/messages";
 import { DesktopLayout } from "@/components/desktop-layout";
 import { NavigationRail } from "@/components/sidebar/navigation-rail";
+import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { MenuItem, MenuSeparator } from "@/components/ui/menu";
 import { Dialog, DialogContent, DialogFooter, DialogHeader } from "@/components/ui/dialog";
@@ -215,7 +216,7 @@ export function DesktopCompute({
       <ToastScope active={active}>
         <ToastNotice message={error} title={localizedMessage("compute:action.failed")} />
         <ScrollArea className="flex-1">
-          <div className="mx-auto w-full max-w-[790px] px-6 pt-8 pb-14 min-[901px]:px-8 min-[901px]:pt-14">
+          <div className="mx-auto w-full max-w-[790px] px-6 pt-6 pb-12 min-[901px]:px-8 min-[901px]:pt-10">
             {account ? (
               <>
                 <header className="flex items-center justify-between gap-4">
@@ -234,7 +235,7 @@ export function DesktopCompute({
                       disabled={busy || loading}
                       onClick={() => void apply(() => window.eta.computeRefresh())}
                     >
-                      {loading ? <Spinner size="sm" /> : <RefreshCw size={14} />}
+                      {loading ? <Spinner size="xs" /> : <RefreshCw size={13.5} />}
                     </Button>
                     <ActionMenu label={t("compute:account.actions")}>
                       <MenuItem
@@ -279,13 +280,11 @@ export function DesktopCompute({
                 </div>
 
                 {problem && (
-                  <p
-                    className="mt-3 flex items-start gap-2 rounded-xl bg-danger-tint-50/75 px-3 py-2 text-xs text-danger-text-600"
-                    title={problem}
-                  >
-                    <CircleAlert size={13.5} className="mt-0.5 shrink-0" aria-hidden="true" />
-                    <span className="line-clamp-2 min-w-0 break-words">{problem}</span>
-                  </p>
+                  <div className="mt-3" title={problem}>
+                    <Alert size="compact">
+                      <span className="line-clamp-2 min-w-0 break-words">{problem}</span>
+                    </Alert>
+                  </div>
                 )}
 
                 <div className="mt-5">

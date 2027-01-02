@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { ComputeCostGuardPolicy, ComputeGuardEvent } from "@eta/compute/types";
-import { t } from "@/i18n";
+import { currentFormatLocale, t } from "@/i18n";
 import { SettingsRow } from "@/components/settings/settings-section";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -84,58 +84,60 @@ export function CostGuardPanel({
     });
 
   return (
-    <div className="flex flex-col gap-6">
-      <Card>
-        <SettingsRow
-          title={t("compute:guard.enabled")}
-          description={t("compute:guard.enabledDescription")}
-        >
-          <Switch
-            aria-label={t("compute:guard.enabled")}
-            checked={policy.enabled}
-            disabled={busy}
-            onCheckedChange={(enabled) => void onSave({ enabled })}
-          />
-        </SettingsRow>
-        {limits.map((limit) => (
-          <SettingsRow key={limit.key} title={limit.title} description={limit.description}>
-            <LimitInput
-              label={limit.title}
-              unit={limit.unit}
-              value={draft[limit.key]}
-              placeholder={t("compute:guard.off")}
-              onChange={(value) => setDraft((current) => ({ ...current, [limit.key]: value }))}
+    <div className="flex flex-col gap-5">
+      <div>
+        <Card>
+          <SettingsRow
+            title={t("compute:guard.enabled")}
+            description={t("compute:guard.enabledDescription")}
+          >
+            <Switch
+              aria-label={t("compute:guard.enabled")}
+              checked={policy.enabled}
+              disabled={busy}
+              onCheckedChange={(enabled) => void onSave({ enabled })}
             />
           </SettingsRow>
-        ))}
-        <SettingsRow title={t("compute:guard.pollInterval")}>
-          <LimitInput
-            label={t("compute:guard.pollInterval")}
-            unit={t("compute:unit.seconds")}
-            value={draft.pollIntervalSec}
-            min={15}
-            onChange={(value) => setDraft((current) => ({ ...current, pollIntervalSec: value }))}
-          />
-        </SettingsRow>
-      </Card>
+          {limits.map((limit) => (
+            <SettingsRow key={limit.key} title={limit.title} description={limit.description}>
+              <LimitInput
+                label={limit.title}
+                unit={limit.unit}
+                value={draft[limit.key]}
+                placeholder={t("compute:guard.off")}
+                onChange={(value) => setDraft((current) => ({ ...current, [limit.key]: value }))}
+              />
+            </SettingsRow>
+          ))}
+          <SettingsRow title={t("compute:guard.pollInterval")}>
+            <LimitInput
+              label={t("compute:guard.pollInterval")}
+              unit={t("compute:unit.seconds")}
+              value={draft.pollIntervalSec}
+              min={15}
+              onChange={(value) => setDraft((current) => ({ ...current, pollIntervalSec: value }))}
+            />
+          </SettingsRow>
+        </Card>
 
-      <div className="flex justify-end gap-1.5">
-        <Button
-          variant="secondary"
-          size="compact"
-          disabled={busy}
-          onClick={() => void onCheckNow()}
-        >
-          {t("compute:guard.checkNow")}
-        </Button>
-        <Button size="compact" disabled={busy || !dirty} onClick={() => void save()}>
-          {t("compute:action.save")}
-        </Button>
+        <div className="mt-2.5 flex justify-end gap-1.5">
+          <Button
+            variant="secondary"
+            size="compact"
+            disabled={busy}
+            onClick={() => void onCheckNow()}
+          >
+            {t("compute:guard.checkNow")}
+          </Button>
+          <Button size="compact" disabled={busy || !dirty} onClick={() => void save()}>
+            {t("compute:action.save")}
+          </Button>
+        </div>
       </div>
 
       {accountEvents.length > 0 && (
         <section>
-          <h3 className="mb-2 px-1 text-xs font-medium text-subtle">
+          <h3 className="mb-1.5 px-1 text-[11px] font-medium text-muted">
             {t("compute:guard.activity")}
           </h3>
           <Card>
@@ -152,7 +154,7 @@ export function CostGuardPanel({
                   {event.sessionName && <span className="text-subtle"> · {event.sessionName}</span>}
                 </span>
                 <span className="shrink-0 tabular-nums text-subtle">
-                  {new Date(event.timestamp).toLocaleTimeString()}
+                  {new Date(event.timestamp).toLocaleTimeString(currentFormatLocale())}
                 </span>
               </div>
             ))}
@@ -182,7 +184,7 @@ function LimitInput({
     <span className="flex items-center gap-2">
       <span className="w-20">
         <Input
-          variant="compact"
+          variant="tonal-compact"
           type="number"
           min={min}
           aria-label={label}

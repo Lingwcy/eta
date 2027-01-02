@@ -400,10 +400,10 @@ export function TerminalPanel({
             </Tooltip>
             <PopoverContent variant="menu" side="bottom">
               {showMenuSearch && (
-                <div className="mb-1 flex items-center gap-1.5 border-b border-contrast/[0.06] px-2 pb-1">
-                  <Search size={12} className="shrink-0 text-subtle" aria-hidden="true" />
+                <div className="mb-1 flex items-center gap-1 border-b border-contrast/[0.06] px-1.5 pb-1">
+                  <Search size={12.5} className="ml-0.5 shrink-0 text-muted" aria-hidden="true" />
                   <Input
-                    variant="embedded-compact"
+                    variant="menu"
                     value={query}
                     onChange={(event) => setQuery(event.target.value)}
                     placeholder={t("terminal:sidebar.filterTargets")}
@@ -430,7 +430,7 @@ export function TerminalPanel({
 
                   {workspaceItems.length > 0 && (
                     <>
-                      <div className="px-2 pt-2 pb-0.5 text-[11px] font-medium text-subtle">
+                      <div className="px-2 pt-2 pb-0.5 text-[11px] font-medium text-muted">
                         {t("terminal:sidebar.sectionWorkspaces")}
                       </div>
                       {workspaceItems.map((item) => (
@@ -458,7 +458,7 @@ export function TerminalPanel({
 
                   {(sshItems.length > 0 || sshLoading) && (
                     <>
-                      <div className="flex items-center justify-between px-2 pt-2 pb-0.5 text-[11px] font-medium text-subtle">
+                      <div className="flex items-center justify-between px-2 pt-2 pb-0.5 text-[11px] font-medium text-muted">
                         <span>{t("terminal:sidebar.sectionSsh")}</span>
                         {sshLoading && <Spinner size="xs" active={menuOpen} />}
                       </div>

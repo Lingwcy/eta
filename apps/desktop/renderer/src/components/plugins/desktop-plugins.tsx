@@ -14,7 +14,6 @@ import {
   Power,
   PowerOff,
   RefreshCw,
-  Search,
   Trash2,
   Wrench,
   X,
@@ -32,8 +31,8 @@ import { MessageMarkdown } from "@/components/chat/message-markdown";
 import { NavigationRail } from "@/components/sidebar/navigation-rail";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogFooter, DialogHeader } from "@/components/ui/dialog";
-import { Input } from "@/components/ui/input";
 import { ScrollArea } from "@/components/ui/scroll-area";
+import { SearchInput } from "@/components/ui/search-input";
 import { Spinner } from "@/components/ui/spinner";
 import { ToastNotice, ToastScope } from "@/components/ui/toast";
 import { cn } from "@/lib/utils";
@@ -205,21 +204,21 @@ function SidebarPluginRow({
 
   return (
     <div
-      className={`flex items-center gap-1.5 rounded-md px-2 py-1.5 transition-colors ${
-        selected ? "bg-contrast/[0.07] text-heading" : "hover:bg-contrast/[0.045]"
+      className={`flex items-center gap-1.5 rounded-[6px] px-2 py-1.5 transition-colors duration-(--eta-duration-fast) ${
+        selected ? "bg-contrast/[0.075] text-heading" : "hover:bg-contrast/[0.045]"
       }`}
     >
       <button
         type="button"
         onClick={onSelect}
-        className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 text-left outline-none"
+        className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-[4px] text-left outline-none focus-visible:ring-2 focus-visible:ring-focus-ring-400"
       >
         <PluginIcon icon={plugin.icon} size="sm" />
         <div className="min-w-0 flex-1">
           <div className="truncate text-[13px]/snug font-medium text-heading">{title}</div>
           <div className="mt-0.5 flex items-center gap-1.5 text-[11px] leading-none text-subtle">
             {plugin.task ? (
-              <Spinner size="sm" />
+              <Spinner size="xs" />
             ) : (
               <span
                 aria-hidden="true"
@@ -270,7 +269,7 @@ function SidebarSectionHeader({
       type="button"
       aria-expanded={open}
       onClick={onToggle}
-      className="flex w-full cursor-pointer items-center justify-between rounded px-1.5 py-1 text-[11px] font-medium text-subtle outline-none transition-colors hover:text-heading focus-visible:ring-2 focus-visible:ring-focus-ring-400"
+      className="flex w-full cursor-pointer items-center justify-between rounded px-1.5 py-1 text-[11px] font-medium text-muted outline-none transition-colors duration-(--eta-duration-fast) hover:text-heading focus-visible:ring-2 focus-visible:ring-focus-ring-400"
     >
       <span className="flex items-center gap-1">
         <ChevronRight
@@ -519,10 +518,10 @@ export function DesktopPlugins({
           />
           <aside
             aria-label={t("plugins:sidebar.label")}
-            className="flex w-[var(--sidebar-width)] shrink-0 flex-col py-2"
+            className="flex w-[var(--sidebar-width)] shrink-0 flex-col px-2 py-2"
           >
-            <div className="flex items-center justify-between py-1 pr-3 pl-4">
-              <h1 className="text-[15px] font-semibold text-heading">
+            <div className="flex items-center justify-between pb-1.5">
+              <h1 className="px-2 text-[14px] font-semibold tracking-tight text-heading">
                 {t("plugins:sidebar.title")}
               </h1>
               <Button
@@ -534,38 +533,25 @@ export function DesktopPlugins({
                 onClick={() => void refreshPlugins()}
               >
                 {loading ? (
-                  <Spinner size="sm" />
+                  <Spinner size="xs" />
                 ) : (
-                  <RefreshCw size={12} className={cn(busy && "motion-safe:animate-spin")} />
+                  <RefreshCw size={13.5} className={cn(busy && "motion-safe:animate-spin")} />
                 )}
               </Button>
             </div>
 
-            <div className="px-2 pb-2">
-              <div className="flex items-center gap-1 rounded-lg bg-contrast/5 px-2 focus-within:ring-2 focus-within:ring-focus-ring-400">
-                <Search size={12} className="shrink-0 text-subtle" aria-hidden="true" />
-                <Input
-                  variant="embedded-compact"
-                  value={query}
-                  onChange={(event) => setQuery(event.target.value)}
-                  placeholder={t("plugins:sidebar.searchPlaceholder")}
-                  aria-label={t("plugins:sidebar.searchPlaceholder")}
-                />
-                {query && (
-                  <Button
-                    variant="ghost-muted"
-                    size="icon-tiny"
-                    aria-label={t("plugins:sidebar.clearSearch")}
-                    onClick={() => setQuery("")}
-                  >
-                    <X size={11} />
-                  </Button>
-                )}
-              </div>
+            <div className="mb-2">
+              <SearchInput
+                value={query}
+                onValueChange={setQuery}
+                clearLabel={t("plugins:sidebar.clearSearch")}
+                placeholder={t("plugins:sidebar.searchPlaceholder")}
+                aria-label={t("plugins:sidebar.searchPlaceholder")}
+              />
             </div>
 
-            <ScrollArea className="flex-1" gutter="overlay">
-              <nav className="flex flex-col gap-2 px-1.5 pb-4">
+            <ScrollArea className="-mr-2 flex-1" gutter="overlay">
+              <nav className="flex flex-col gap-2 pr-2 pb-4">
                 {installedPlugins.length > 0 && (
                   <div className="space-y-0.5">
                     <SidebarSectionHeader
@@ -722,7 +708,7 @@ export function DesktopPlugins({
                             onClick={() => void checkHealth(selected.id)}
                           >
                             {checkingId === selected.id ? (
-                              <Spinner size="sm" />
+                              <Spinner size="xs" />
                             ) : (
                               <HeartPulse size={13} />
                             )}
@@ -761,7 +747,7 @@ export function DesktopPlugins({
                   <div className="mb-4 space-y-2 rounded-xl bg-contrast/[0.04] px-3.5 py-3 text-xs">
                     <div className="flex items-center justify-between gap-3">
                       <div className="flex items-center gap-2 font-medium text-heading">
-                        <Spinner size="sm" />
+                        <Spinner size="xs" />
                         <span>{taskPhaseLabel(selectedTask)}</span>
                       </div>
                       <span className="font-mono text-[11px] text-subtle tabular-nums">
@@ -867,9 +853,9 @@ export function DesktopPlugins({
                         role="tab"
                         aria-selected={isActive}
                         onClick={() => setActiveTab(tab.id)}
-                        className={`relative flex cursor-pointer items-center gap-1.5 pb-2.5 transition-colors ${
+                        className={`relative flex cursor-pointer items-center gap-1.5 pb-2.5 outline-none transition-colors duration-(--eta-duration-fast) focus-visible:rounded-sm focus-visible:ring-2 focus-visible:ring-focus-ring-400 ${
                           isActive
-                            ? "text-heading after:absolute after:right-0 after:bottom-[-1px] after:left-0 after:h-[1.5px] after:bg-heading"
+                            ? "text-heading after:absolute after:right-0 after:bottom-[-1px] after:left-0 after:h-[1.5px] after:rounded-full after:bg-heading"
                             : "text-subtle hover:text-strong"
                         }`}
                       >

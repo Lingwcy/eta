@@ -353,7 +353,7 @@ export function DesktopSidebar(props: Props) {
                     aria-haspopup="dialog"
                     onClick={() => props.onSearch?.(true)}
                   >
-                    <Search size={16} aria-hidden="true" />
+                    <Search size={14.5} aria-hidden="true" />
                   </Button>
                 }
                 onNew={() => props.onNew()}
@@ -379,7 +379,7 @@ export function DesktopSidebar(props: Props) {
                     {[false, true].map((cloud) => (
                       <div key={String(cloud)}>
                         {projectGroups.some((group) => isCloudId(group.workspace.id) === cloud) && (
-                          <p className="px-2 pt-2 pb-1 text-xs font-medium text-subtle">
+                          <p className="px-2 pt-2 pb-1 text-[11px] font-medium text-muted">
                             {cloud
                               ? t("navigation:desktopSidebar.cloudProjects", {
                                   value1:
@@ -424,7 +424,7 @@ export function DesktopSidebar(props: Props) {
                     ))}
                     {ungrouped.length > 0 && (
                       <>
-                        <p className="px-2 pt-2 pb-1 text-xs font-medium text-subtle">
+                        <p className="px-2 pt-2 pb-1 text-[11px] font-medium text-muted">
                           {t("navigation:desktopSidebar.ungrouped")}
                         </p>
                         {ungrouped.map((thread) => (

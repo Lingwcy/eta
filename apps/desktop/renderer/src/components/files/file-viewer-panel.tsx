@@ -445,7 +445,7 @@ export function FileViewerPanel({
                   className={cn(
                     "flex items-start px-3",
                     isHighlighted &&
-                      "border-l-2 border-info-border-500 bg-info-tint-100/60 pl-[10px]",
+                      "bg-info-tint-100/65 shadow-[inset_2px_0_0_0_var(--color-info-border-500)]",
                   )}
                 >
                   <span className="mr-4 inline-block w-10 shrink-0 select-none text-right tabular-nums text-muted">

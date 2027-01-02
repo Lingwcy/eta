@@ -30,7 +30,7 @@ export function SegmentedControl<Value extends string>({
       {selectedIndex >= 0 && (
         <span
           aria-hidden="true"
-          className="pointer-events-none absolute inset-y-[3px] left-[3px] rounded-[6px] bg-surface shadow-xs ring-1 ring-black/[0.04] transition-transform duration-[280ms] ease-(--eta-ease-spring-fast) dark:bg-contrast/14 dark:ring-white/[0.08] motion-reduce:transition-none"
+          className="pointer-events-none absolute inset-y-[3px] left-[3px] rounded-[6px] bg-surface shadow-xs ring-1 ring-contrast/[0.05] transition-transform duration-(--eta-duration-panel) ease-(--eta-ease-spring-fast) dark:bg-contrast/14 dark:ring-contrast/[0.09] motion-reduce:transition-none"
           style={{
             width: `calc((100% - 6px) / ${options.length})`,
             transform: `translateX(${selectedIndex * 100}%)`,
@@ -41,7 +41,7 @@ export function SegmentedControl<Value extends string>({
         <Radio.Root
           key={option.value}
           value={option.value}
-          className="relative flex h-[26px] cursor-pointer items-center justify-center rounded-[6px] px-2.5 text-xs font-medium whitespace-nowrap text-subtle outline-none transition-colors duration-(--eta-duration-fast) ease-(--eta-ease-in-out) hover:text-heading focus-visible:ring-2 focus-visible:ring-focus-ring-400 data-[checked]:text-foreground data-[disabled]:cursor-not-allowed"
+          className="relative flex h-[26px] cursor-pointer items-center justify-center rounded-[6px] px-2.5 text-xs font-medium whitespace-nowrap text-subtle outline-none transition-colors duration-(--eta-duration-fast) ease-(--eta-ease-in-out) hover:text-heading focus-visible:ring-2 focus-visible:ring-focus-ring-400 data-[checked]:text-heading data-[disabled]:cursor-not-allowed"
           {...rippleHandlers}
         >
           {option.label}
