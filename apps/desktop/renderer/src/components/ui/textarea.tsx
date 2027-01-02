@@ -18,7 +18,7 @@ export function Textarea({
           "block max-h-50 min-h-12 w-full resize-none border-0 bg-transparent p-0 text-sm/6 text-heading caret-brand outline-none [field-sizing:content] placeholder:text-subtle disabled:cursor-not-allowed disabled:opacity-50",
           variant === "compact" && "h-16 min-h-16 max-h-16 [field-sizing:fixed]",
           variant === "field" &&
-            "min-h-[72px] max-h-36 rounded-lg border border-border bg-surface px-2.5 py-2 text-xs/5 transition-[color,background-color,border-color,box-shadow] duration-(--eta-duration-fast) ease-(--eta-ease-in-out) hover:border-border-strong focus:border-focus focus:ring-2 focus:ring-focus/20",
+            "min-h-[72px] max-h-36 rounded-xl bg-contrast/[0.04] px-3 py-2 text-xs/5 ring-1 ring-inset ring-contrast/[0.06] transition-[color,background-color,box-shadow] duration-(--eta-duration-fast) ease-(--eta-ease-in-out) hover:bg-contrast/[0.055] focus:bg-surface focus:ring-2 focus:ring-focus-ring-400/50",
           className,
         ),
       },

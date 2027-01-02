@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { createModels, type Context } from "@earendil-works/pi-ai";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 import { agyFixture } from "./agy-fixture.ts";
+import { createModelCache } from "../src/acp/model-cache.ts";
 import { createAntigravityAdapter } from "../src/adapters/antigravity.ts";
 import { buildHarnessPrompt } from "../src/handoff.ts";
 import { ExternalHarnessRegistry } from "../src/registry.ts";
@@ -73,6 +74,30 @@ describe("ExternalHarnessSessionStore", () => {
 
     const reopened = new ExternalHarnessSessionStore(dir);
     expect(await reopened.get("thread-1", "codex")).toBe("sess-1");
+  });
+
+  it("cleans up temp files when ACP model cache rename fails", async () => {
+    const dir = await makeTempDir();
+    const cache = createModelCache(dir);
+    const targetPath = join(dir, "harnesses", "models.json");
+    await mkdir(targetPath, { recursive: true });
+
+    await expect(
+      cache.write("antigravity", [
+        {
+          id: "neon",
+          name: "Neon",
+          contextWindow: 200_000,
+          maxTokens: 32_768,
+          input: ["text"],
+          reasoning: false,
+          thinkingLevels: [],
+        },
+      ]),
+    ).rejects.toThrow();
+
+    const entries = await readdir(join(dir, "harnesses"));
+    expect(entries.filter((name) => name.endsWith(".tmp"))).toEqual([]);
   });
 });
 
