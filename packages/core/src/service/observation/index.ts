@@ -23,6 +23,7 @@ interface HistoryDerived {
   readonly sources: ReadonlySet<HistoryEntry["conversationId"]>;
   readonly systemMessages: readonly Message[];
   readonly baseToolIntents: Record<string, string>;
+  readonly toolCallArgs: ReadonlyMap<string, Record<string, unknown>>;
   readonly contextTokens: number;
 }
 
@@ -39,6 +40,7 @@ function buildHistoryDerived(
   const sources = new Set<HistoryEntry["conversationId"]>([conversationId]);
   const allMessages: Message[] = [];
   const systemMessages: Message[] = [];
+  const toolCallArgs = new Map<string, Record<string, unknown>>();
   let head: HistoryEntry | undefined;
 
   for (const entry of history) {
@@ -46,9 +48,17 @@ function buildHistoryDerived(
     sources.add(entry.conversationId);
     if (entry.head !== undefined) head = entry;
     if (entry.model) {
+      const visibleEntry = !CompactionEntry.is(entry) && !SubagentEventEntry.is(entry);
       for (const message of entry.model) {
         allMessages.push(message);
         if (message.role === "system") systemMessages.push(message);
+        else if (visibleEntry && message.role === "assistant") {
+          for (const part of message.content) {
+            if (part.type === "toolCall" && !toolCallArgs.has(part.id)) {
+              toolCallArgs.set(part.id, part.arguments);
+            }
+          }
+        }
       }
     }
   }
@@ -74,6 +84,7 @@ function buildHistoryDerived(
     sources,
     systemMessages,
     baseToolIntents: toolIntents(allMessages),
+    toolCallArgs,
     contextTokens: estimateContextTokens(activeMessages).tokens,
   };
 }
@@ -280,7 +291,19 @@ async function project(
     (id === undefined ? undefined : derived.byId.get(id)?.model?.[0]?.timestamp) ??
     runtime.ref.metadata.createdAt;
   const answerTimings = new Map<number, { durationMs: number; completedAt: number }>();
-  for (const record of inputMetadata) {
+  const inputById = new Map<number, { record: (typeof inputMetadata)[number]; index: number }>();
+  const inputByRequestId = new Map<
+    string,
+    { record: (typeof inputMetadata)[number]; index: number }
+  >();
+  for (let i = 0; i < inputMetadata.length; i++) {
+    const record = inputMetadata[i]!;
+    if (record.id !== undefined && !inputById.has(record.id)) {
+      inputById.set(record.id, { record, index: i });
+    }
+    if (!inputByRequestId.has(record.requestId)) {
+      inputByRequestId.set(record.requestId, { record, index: i });
+    }
     if (record.answerEntryId !== undefined && record.completedAt !== undefined) {
       answerTimings.set(record.answerEntryId, {
         durationMs: Math.max(0, record.completedAt - record.submittedAt),
@@ -288,13 +311,19 @@ async function project(
       });
     }
   }
+  const findInputRecord = (receipt: SubmissionRecord | undefined) => {
+    if (!receipt) return undefined;
+    const byId = inputById.get(receipt.id);
+    const byRequest =
+      receipt.requestId !== undefined ? inputByRequestId.get(receipt.requestId) : undefined;
+    if (byId && byRequest) return byId.index <= byRequest.index ? byId.record : byRequest.record;
+    return (byId ?? byRequest)?.record;
+  };
   for (const receipt of receipts) {
     if (receipt.type !== "input" || receipt.status !== "done" || receipt.answer === undefined)
       continue;
     if (answerTimings.has(receipt.answer)) continue;
-    const matched = inputMetadata.find(
-      (input) => input.id === receipt.id || input.requestId === receipt.requestId,
-    );
+    const matched = findInputRecord(receipt);
     const startedAt = matched?.submittedAt ?? entryTime(receipt.entry);
     const answerTimestamp = derived.byId.get(receipt.answer)?.model?.[0]?.timestamp;
     const rawCompletedAt = matched?.completedAt ?? answerTimestamp;
@@ -307,52 +336,57 @@ async function project(
     }
   }
   // Automatic reports remain model context, but are not messages authored by the user.
-  const transcript = history
-    .filter(
-      (entry) =>
-        !CompactionEntry.is(entry) &&
-        !SubagentEventEntry.is(entry) &&
-        !reports.has(entry.id) &&
-        !(UserEntry.is(entry) && entry.byTaskId !== undefined && !inputs.has(entry.id)),
-    )
-    .flatMap((entry) =>
-      (entry.model ?? [])
-        .map((message, index) => {
-          const timing = message.role === "assistant" ? answerTimings.get(entry.id) : undefined;
-          return {
-            id: `${entry.id}:${index}`,
-            type: "message" as const,
-            ...(message.role === "user" && requestIds.has(entry.id)
-              ? { requestId: requestIds.get(entry.id) }
-              : {}),
-            ...(timing ? { durationMs: timing.durationMs, completedAt: timing.completedAt } : {}),
-            message:
-              message.role === "toolResult" &&
-              message.toolName === "edit" &&
-              !message.isError &&
-              Predicate.isObject(message.details) &&
-              typeof message.details.patch === "string" &&
-              !Predicate.isObject(message.details.fileChange)
-                ? {
-                    ...message,
-                    details: {
-                      fileChange: {
-                        id: `legacy:${entry.id}:${index}`,
-                        path: "",
-                        status: "recorded",
-                      },
-                    },
-                  }
-                : message,
-            ...(message.role === "toolResult" &&
-            ToolResultEntry.is(entry) &&
-            entry.data?.diagnostics.some((diagnostic) => diagnostic.code === "aborted")
-              ? { toolStatus: "stopped" as const }
-              : {}),
-          };
-        })
-        .filter(({ message }) => message.role !== "system"),
-    );
+  const transcript: SnapshotResponse["snapshot"]["transcript"] = [];
+  for (const entry of history) {
+    if (
+      CompactionEntry.is(entry) ||
+      SubagentEventEntry.is(entry) ||
+      reports.has(entry.id) ||
+      (UserEntry.is(entry) && entry.byTaskId !== undefined && !inputs.has(entry.id))
+    ) {
+      continue;
+    }
+    const model = entry.model;
+    if (!model) continue;
+    const abortedToolResult =
+      ToolResultEntry.is(entry) &&
+      entry.data?.diagnostics.some((diagnostic) => diagnostic.code === "aborted");
+    const requestId = requestIds.get(entry.id);
+    const timing = answerTimings.get(entry.id);
+    for (let index = 0; index < model.length; index++) {
+      const message = model[index]!;
+      if (message.role === "system") continue;
+      transcript.push({
+        id: `${entry.id}:${index}`,
+        type: "message" as const,
+        ...(message.role === "user" && requestId !== undefined ? { requestId } : {}),
+        ...(message.role === "assistant" && timing
+          ? { durationMs: timing.durationMs, completedAt: timing.completedAt }
+          : {}),
+        message:
+          message.role === "toolResult" &&
+          message.toolName === "edit" &&
+          !message.isError &&
+          Predicate.isObject(message.details) &&
+          typeof message.details.patch === "string" &&
+          !Predicate.isObject(message.details.fileChange)
+            ? {
+                ...message,
+                details: {
+                  fileChange: {
+                    id: `legacy:${entry.id}:${index}`,
+                    path: "",
+                    status: "recorded",
+                  },
+                },
+              }
+            : message,
+        ...(message.role === "toolResult" && abortedToolResult
+          ? { toolStatus: "stopped" as const }
+          : {}),
+      });
+    }
+  }
   const failed = terminal?.status === "unanswered" && terminal.reason !== "aborted";
   // 1.0 receipts do not contain wall-clock times; use persisted transcript timestamps, not reload time.
   const timestamp =
@@ -360,11 +394,7 @@ async function project(
     runtime.ref.metadata.createdAt;
   const active = receipts.find((receipt) => receipt.id === live.run?.inputs[0]);
   const inputTime = (receipt: SubmissionRecord | undefined) =>
-    (receipt &&
-      inputMetadata.find(
-        (input) => input.id === receipt.id || input.requestId === receipt.requestId,
-      )?.submittedAt) ??
-    entryTime(receipt?.entry);
+    findInputRecord(receipt)?.submittedAt ?? entryTime(receipt?.entry);
   const subagents = await runtime.harness.snapshot(SubagentsDoc, BACKGROUND_CONTEXT);
   const waiting = subagents?.waiters?.some(
     (waiter) =>
@@ -378,18 +408,9 @@ async function project(
         (tool) => tool.status !== "done" || "parentCallId" in tool,
       )
     : [];
-  let toolCallArgs: Map<string, Record<string, unknown>> | undefined;
-  if (activeTools.some((tool) => !("arguments" in tool))) {
-    toolCallArgs = new Map();
-    for (const { message } of transcript) {
-      if (message.role !== "assistant") continue;
-      for (const part of message.content) {
-        if (part.type === "toolCall" && !toolCallArgs.has(part.id)) {
-          toolCallArgs.set(part.id, part.arguments);
-        }
-      }
-    }
-  }
+  const toolCallArgs = activeTools.some((tool) => !("arguments" in tool))
+    ? derived.toolCallArgs
+    : undefined;
   const snapshot: SnapshotResponse["snapshot"] = {
     inputQueueSupported: true,
     queuedInputs: projectQueuedInputs(
