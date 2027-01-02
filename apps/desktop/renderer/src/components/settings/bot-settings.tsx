@@ -7,17 +7,21 @@ import type { BotState } from "../../../../src/shared/bot.ts";
 import { SettingsRow, SettingsSection } from "./settings-section";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
+import { Spinner } from "@/components/ui/spinner";
 import { ToastNotice } from "@/components/ui/toast";
+
+type BotAction = "connect" | "reconnect" | "disconnect" | "import" | "remove";
 
 export function BotSettings({ bot, refresh }: { bot?: BotState; refresh: () => Promise<void> }) {
   useTranslation();
   const [url, setUrl] = useState(bot?.url ?? "");
   const [token, setToken] = useState("");
-  const [busy, setBusy] = useState(false);
+  const [pending, setPending] = useState<BotAction | null>(null);
   const [result, setResult] = useState<Message>();
   const [error, setError] = useState<Message>();
-  const act = async (action: () => Promise<unknown>) => {
-    setBusy(true);
+  const busy = pending !== null;
+  const act = async (kind: BotAction, action: () => Promise<unknown>) => {
+    setPending(kind);
     setError(undefined);
     setResult(undefined);
     try {
@@ -27,7 +31,7 @@ export function BotSettings({ bot, refresh }: { bot?: BotState; refresh: () => P
     } catch (error) {
       setError(describeError(error, localizedMessage("settings:botSettings.botConnectionFailed")));
     } finally {
-      setBusy(false);
+      setPending(null);
     }
   };
   return (
@@ -46,7 +50,9 @@ export function BotSettings({ bot, refresh }: { bot?: BotState; refresh: () => P
           className="divide-y divide-contrast/[0.06]"
           onSubmit={(event) => {
             event.preventDefault();
-            void act(() => window.eta.connectBot({ url: url.trim(), token: token.trim() }));
+            void act("connect", () =>
+              window.eta.connectBot({ url: url.trim(), token: token.trim() }),
+            );
           }}
         >
           <SettingsRow
@@ -114,22 +120,25 @@ export function BotSettings({ bot, refresh }: { bot?: BotState; refresh: () => P
                   variant="ghost-muted"
                   size="compact"
                   disabled={busy}
-                  onClick={() => void act(() => window.eta.reconnectBot())}
+                  onClick={() => void act("reconnect", () => window.eta.reconnectBot())}
                 >
+                  {pending === "reconnect" && <Spinner size="xs" />}
                   {t("settings:botSettings.reconnect")}
                 </Button>
                 <Button
                   variant="ghost-destructive"
                   size="compact"
                   disabled={busy}
-                  onClick={() => void act(() => window.eta.disconnectBot())}
+                  onClick={() => void act("disconnect", () => window.eta.disconnectBot())}
                 >
+                  {pending === "disconnect" && <Spinner size="xs" />}
                   {t("settings:botSettings.disconnect")}
                 </Button>
               </>
             )}
             <Button size="compact" type="submit" disabled={busy || !url.trim() || !token.trim()}>
-              {busy
+              {pending === "connect" && <Spinner size="xs" />}
+              {pending === "connect"
                 ? t("settings:botSettings.processing")
                 : t("settings:botSettings.saveAndConnect")}
             </Button>
@@ -145,7 +154,7 @@ export function BotSettings({ bot, refresh }: { bot?: BotState; refresh: () => P
             size="compact"
             disabled={busy || bot?.status !== "connected"}
             onClick={() =>
-              void act(async () => {
+              void act("import", async () => {
                 const value = await window.eta.importBotCredentials();
                 setResult(
                   localizedMessage("settings:botSettings.importedCredentialsForProviders", {
@@ -155,7 +164,8 @@ export function BotSettings({ bot, refresh }: { bot?: BotState; refresh: () => P
               })
             }
           >
-            {busy
+            {pending === "import" && <Spinner size="xs" />}
+            {pending === "import"
               ? t("settings:botSettings.processing")
               : t("settings:botSettings.importClientCredentials")}
           </Button>
@@ -170,7 +180,9 @@ export function BotSettings({ bot, refresh }: { bot?: BotState; refresh: () => P
               variant="ghost-muted"
               size="compact"
               disabled={busy || bot?.status !== "connected"}
-              onClick={() => void act(() => window.eta.removeBotCredential(credential.providerId))}
+              onClick={() =>
+                void act("remove", () => window.eta.removeBotCredential(credential.providerId))
+              }
             >
               {t("settings:botSettings.remove")}
             </Button>

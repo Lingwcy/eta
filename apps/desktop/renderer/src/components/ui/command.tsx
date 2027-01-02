@@ -1,6 +1,8 @@
 import { Autocomplete } from "@base-ui/react/autocomplete";
-import type { ComponentProps, ReactNode } from "react";
-import { Search } from "lucide-react";
+import { useRef, type ComponentProps, type ReactNode, type Ref } from "react";
+import { useTranslation } from "react-i18next";
+import { Search, X } from "lucide-react";
+import { t } from "@/i18n";
 import { cn } from "@/lib/utils";
 import {
   ScrollAreaRoot,
@@ -13,12 +15,27 @@ import { withRippleHandlers } from "./ripple";
 export const Command = Autocomplete.Root;
 export const CommandGroup = Autocomplete.Group;
 
+function assignRef<T>(ref: Ref<T> | undefined, value: T | null) {
+  if (typeof ref === "function") {
+    ref(value);
+  } else if (ref) {
+    ref.current = value;
+  }
+}
+
 export function CommandInput({
   variant = "default",
+  onClear,
+  clearLabel,
+  ref,
   ...props
 }: Omit<ComponentProps<typeof Autocomplete.Input>, "className"> & {
   variant?: "default" | "search" | "menu-search";
+  onClear?: () => void;
+  clearLabel?: string;
 }) {
+  useTranslation();
+  const inputRef = useRef<HTMLElement>(null);
   return (
     <div
       className={cn(
@@ -28,7 +45,7 @@ export function CommandInput({
     >
       {variant !== "default" && (
         <Search
-          size={variant === "menu-search" ? 14 : 15}
+          size={variant === "menu-search" ? 13.5 : 15}
           aria-hidden="true"
           className={cn(
             "pointer-events-none absolute top-1/2 -translate-y-1/2 text-muted",
@@ -37,13 +54,31 @@ export function CommandInput({
         />
       )}
       <Autocomplete.Input
+        ref={(node) => {
+          inputRef.current = node;
+          assignRef(ref, node);
+        }}
         className={cn(
           "w-full border-0 bg-transparent px-4 pt-4 pb-3 text-[15px] text-heading outline-none placeholder:text-subtle",
-          variant === "search" && "h-11 py-0 pr-4 pl-10 text-sm",
+          variant === "search" &&
+            (onClear ? "h-11 py-0 pr-9 pl-10 text-sm" : "h-11 py-0 pr-4 pl-10 text-sm"),
           variant === "menu-search" && "h-7 px-2 py-0 pl-7 text-xs",
         )}
         {...props}
       />
+      {variant === "search" && onClear && (
+        <button
+          type="button"
+          aria-label={clearLabel ?? t("common:searchInput.clear")}
+          onClick={() => {
+            onClear();
+            inputRef.current?.focus();
+          }}
+          className="absolute top-1/2 right-2.5 z-10 flex size-6 -translate-y-1/2 cursor-pointer items-center justify-center rounded-md text-muted outline-none transition-[color,background-color] duration-(--eta-duration-fast) hover:bg-contrast/[0.08] hover:text-heading focus-visible:ring-2 focus-visible:ring-focus-ring-400"
+        >
+          <X size={13} aria-hidden="true" />
+        </button>
+      )}
     </div>
   );
 }
@@ -68,7 +103,10 @@ export function CommandList({
         }
         render={<Autocomplete.List {...props} role="listbox" />}
       >
-        <ScrollAreaContent className={size === "menu" ? "pr-0" : "pb-3 pl-1.5"}>
+        <ScrollAreaContent
+          gutter={size === "menu" ? "reserved" : "overlay"}
+          className={size === "menu" ? "pr-0" : "px-1.5 pb-2"}
+        >
           {children}
         </ScrollAreaContent>
       </ScrollAreaViewport>
@@ -81,7 +119,7 @@ export function CommandGroupLabel(
 ) {
   return (
     <Autocomplete.GroupLabel
-      className="px-2.5 pt-2.5 pb-1 text-[11px] font-medium text-subtle"
+      className="px-2.5 pt-2.5 pb-1 text-[11px] font-medium text-muted"
       {...props}
     />
   );
@@ -115,8 +153,8 @@ export function CommandItem({
         variant === "menu" || variant === "menu-detail"
           ? "cursor-default gap-1.5 rounded-[5px] px-2 text-xs text-heading data-highlighted:bg-menu-selected data-highlighted:text-white data-disabled:opacity-35 [&_svg]:size-3.5 [&_svg]:stroke-[1.7]"
           : variant === "row"
-            ? "cursor-pointer gap-2 rounded-lg px-2.5 py-1.5 text-[13px] text-strong data-highlighted:bg-contrast/[0.07] data-highlighted:text-foreground data-disabled:opacity-40 [&_svg]:size-3.5 [&_svg]:stroke-[1.7]"
-            : "cursor-pointer gap-2 rounded-xl px-2.5 py-2 text-sm text-secondary data-highlighted:bg-contrast/7 data-highlighted:text-foreground data-disabled:opacity-40",
+            ? "cursor-pointer gap-2 rounded-lg px-2.5 py-1.5 text-[13px] text-strong data-highlighted:bg-contrast/[0.075] data-highlighted:text-heading data-disabled:opacity-40 [&_svg]:size-3.5 [&_svg]:stroke-[1.7] [&_svg]:transition-colors [&_svg]:duration-(--eta-duration-fast) data-highlighted:[&_svg]:text-heading"
+            : "cursor-pointer gap-2 rounded-xl px-2.5 py-2 text-sm text-secondary data-highlighted:bg-contrast/7 data-highlighted:text-heading data-disabled:opacity-40",
         variant === "menu" && "h-[26px]",
         variant === "menu-detail" && "min-h-[26px] py-1",
       )}
