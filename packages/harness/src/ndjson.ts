@@ -26,7 +26,12 @@ export class NdjsonLineSplitter {
   private discardedHead = "";
 
   constructor(options: NdjsonSplitterOptions) {
-    this.maxLineBytes = options.maxLineBytes ?? DEFAULT_MAX_LINE_BYTES;
+    this.maxLineBytes =
+      typeof options.maxLineBytes === "number" &&
+      Number.isFinite(options.maxLineBytes) &&
+      options.maxLineBytes >= 1
+        ? Math.floor(options.maxLineBytes)
+        : DEFAULT_MAX_LINE_BYTES;
     this.onLine = options.onLine;
     this.onOversizedLine = options.onOversizedLine;
   }
@@ -47,20 +52,24 @@ export class NdjsonLineSplitter {
         return;
       }
       const segment = buffer.subarray(offset, nlIndex);
+      const contentSegment =
+        segment.length > 0 && segment[segment.length - 1] === CR_BYTE
+          ? segment.subarray(0, segment.length - 1)
+          : segment;
       if (this.discarding) {
-        const total = this.discardedBytes + segment.length;
+        const total = this.discardedBytes + contentSegment.length;
         const head = this.discardedHead;
         this.discarding = false;
         this.discardedBytes = 0;
         this.discardedHead = "";
         this.onOversizedLine?.(total, head);
-      } else if (this.bufferedBytes + segment.length > this.maxLineBytes) {
-        const total = this.bufferedBytes + segment.length;
-        const head = this.head(segment);
+      } else if (this.bufferedBytes + contentSegment.length > this.maxLineBytes) {
+        const total = this.bufferedBytes + contentSegment.length;
+        const head = this.head(contentSegment);
         this.resetBuffer();
         this.onOversizedLine?.(total, head);
       } else {
-        this.emitLine(segment);
+        this.emitLine(contentSegment);
       }
       offset = nlIndex + 1;
     }

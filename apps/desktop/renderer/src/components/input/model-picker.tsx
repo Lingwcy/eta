@@ -3,7 +3,7 @@ import { t } from "@/i18n";
 import { useRef, useState } from "react";
 import { Popover } from "@base-ui/react/popover";
 import { Button as BaseButton } from "@base-ui/react/button";
-import { Brain, ChevronDown, ChevronRight, Gauge, Grid2X2, Search, Check } from "lucide-react";
+import { Brain, ChevronDown, ChevronRight, Gauge, Grid2X2, Search, Check, X } from "lucide-react";
 import type { ThinkingLevel } from "@eta/core/agent/protocol";
 import type { QuotaConnection } from "@eta/core/shared/subscription-quota";
 import { isExternalHarnessProvider } from "@eta/harness/types";
@@ -231,7 +231,7 @@ export function ModelPicker({
               />
             ) : (
               <div className="flex min-w-0 flex-1 flex-col pl-1.5">
-                <div className="mr-1 mb-1 flex h-7 shrink-0 items-center gap-1.5 rounded-[8px] bg-contrast/[0.045] px-2 transition-colors focus-within:bg-contrast/[0.07]">
+                <div className="mr-1 mb-1 flex h-7 shrink-0 items-center gap-1.5 rounded-[8px] bg-contrast/[0.045] pr-1 pl-2 transition-colors duration-(--eta-duration-fast) focus-within:bg-contrast/[0.075]">
                   <Search size={13} aria-hidden="true" className="shrink-0 text-muted" />
                   <input
                     ref={searchInput}
@@ -243,11 +243,24 @@ export function ModelPicker({
                       setQuery(event.target.value);
                       setUsageOpen(false);
                     }}
-                    className="h-full w-full min-w-0 bg-transparent text-xs text-foreground outline-none placeholder:text-subtle [&::-webkit-search-cancel-button]:hidden"
+                    className="h-full w-full min-w-0 bg-transparent text-xs text-heading outline-none placeholder:text-subtle [&::-webkit-search-cancel-button]:hidden"
                   />
+                  {query && (
+                    <button
+                      type="button"
+                      aria-label={t("common:searchInput.clear")}
+                      onClick={() => {
+                        setQuery("");
+                        searchInput.current?.focus();
+                      }}
+                      className="flex size-5 shrink-0 cursor-pointer items-center justify-center rounded-[5px] text-muted outline-none transition-[color,background-color] duration-(--eta-duration-fast) hover:bg-contrast/[0.08] hover:text-heading focus-visible:ring-2 focus-visible:ring-focus-ring-400"
+                    >
+                      <X size={11.5} aria-hidden="true" />
+                    </button>
+                  )}
                 </div>
-                <ScrollArea className="min-h-0 flex-1">
-                  <div className="space-y-0.5 pb-1">
+                <ScrollArea gutter="overlay" className="min-h-0 flex-1">
+                  <div className="space-y-0.5 pr-1 pb-1">
                     {defaultOption && (
                       <BaseButton
                         aria-pressed={defaultOption.selected}
@@ -286,7 +299,7 @@ export function ModelPicker({
                       return (
                         <div key={JSON.stringify([entry.provider, entry.id])}>
                           {recent.length > 0 && (index === 0 || index === recent.length) && (
-                            <p className="px-1.5 pt-2 pb-1 text-[11px] font-medium text-subtle">
+                            <p className="px-1.5 pt-2 pb-1 text-[11px] font-medium text-muted">
                               {index === 0
                                 ? t("chat:modelPicker.recentModels")
                                 : t("chat:modelPicker.models")}
@@ -294,7 +307,7 @@ export function ModelPicker({
                           )}
                           <div
                             className={cn(
-                              "relative min-h-8 rounded-[8px] transition-colors",
+                              "relative min-h-8 rounded-[8px] transition-colors duration-(--eta-duration-fast)",
                               selected && "bg-contrast/[0.07]",
                             )}
                           >
@@ -321,7 +334,7 @@ export function ModelPicker({
                                   if (!showThinking) setOpen(false);
                                 }
                               }}
-                              className="flex w-full min-w-0 cursor-pointer items-center gap-2 rounded-[8px] py-1.5 pr-2 pl-1.5 text-left outline-none transition-colors hover:bg-contrast/[0.045] focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-focus-ring-400 disabled:cursor-default"
+                              className="flex w-full min-w-0 cursor-pointer items-center gap-2 rounded-[8px] py-1.5 pr-2 pl-1.5 text-left outline-none transition-colors duration-(--eta-duration-fast) hover:bg-contrast/[0.045] focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-focus-ring-400 disabled:cursor-default"
                             >
                               <span aria-hidden="true" className="size-[18px] shrink-0">
                                 <ProviderMark id={entry.provider} modelId={entry.id} />
@@ -348,7 +361,7 @@ export function ModelPicker({
                                 <span
                                   aria-hidden="true"
                                   className={cn(
-                                    "flex size-3.5 shrink-0 items-center justify-center rounded-[4px] ring-1 ring-contrast/25 transition-colors",
+                                    "flex size-3.5 shrink-0 items-center justify-center rounded-[4px] ring-1 ring-contrast/20 transition-colors duration-(--eta-duration-fast)",
                                     selected && "bg-solid ring-transparent",
                                   )}
                                 >
@@ -389,10 +402,10 @@ export function ModelPicker({
                   </div>
                 </ScrollArea>
                 {activeQuotaConnection && (
-                  <div className="shrink-0 border-t border-contrast/[0.06] pt-1">
+                  <div className="mr-1 shrink-0 border-t border-contrast/[0.06] pt-1">
                     <BaseButton
                       onClick={() => setUsageOpen(true)}
-                      className="flex h-7 w-full cursor-pointer items-center gap-2 rounded-[8px] px-1.5 text-left text-xs text-foreground outline-none transition-colors hover:bg-contrast/[0.05] focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-focus-ring-400"
+                      className="flex h-7 w-full cursor-pointer items-center gap-2 rounded-[8px] px-1.5 text-left text-xs text-foreground outline-none transition-colors duration-(--eta-duration-fast) hover:bg-contrast/[0.05] focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-focus-ring-400"
                     >
                       <Gauge size={14} aria-hidden="true" className="shrink-0 text-subtle" />
                       <span className="min-w-0 flex-1 truncate">

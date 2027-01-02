@@ -70,6 +70,34 @@ describe("NdjsonLineSplitter", () => {
     splitter.flush();
     expect(lines).toEqual(['{"ok":true}']);
   });
+
+  it("normalizes non-positive/NaN maxLineBytes and accepts exact maxLineBytes CRLF lines", () => {
+    for (const badLimit of [0, -10, Number.NaN, Number.POSITIVE_INFINITY]) {
+      const received: string[] = [];
+      const splitter = new NdjsonLineSplitter({
+        maxLineBytes: badLimit,
+        onLine: (line) => received.push(line),
+      });
+      splitter.push(Buffer.from('{"ok":', "utf8"));
+      splitter.push(Buffer.from("true}\n", "utf8"));
+      expect(received).toEqual(['{"ok":true}']);
+    }
+
+    const lines: string[] = [];
+    const oversized: number[] = [];
+    const crlfSplitter = new NdjsonLineSplitter({
+      maxLineBytes: 10,
+      onLine: (line) => lines.push(line),
+      onOversizedLine: (bytes) => oversized.push(bytes),
+    });
+    // Single chunk exact-limit CRLF line
+    crlfSplitter.push(Buffer.from("0123456789\r\n", "utf8"));
+    // Split across chunks right before \r\n
+    crlfSplitter.push(Buffer.from("abcdefghij", "utf8"));
+    crlfSplitter.push(Buffer.from("\r\n", "utf8"));
+    expect(lines).toEqual(["0123456789", "abcdefghij"]);
+    expect(oversized).toEqual([]);
+  });
 });
 
 it("bounds fragment metadata for megabytes of one-byte ACP reads under a small heap", async () => {
