@@ -113,10 +113,20 @@ export class BotClient {
     if (signal?.aborted) controller.abort();
     const timer = setTimeout(abort, this.timeoutMs);
     try {
-      const value =
-        this.connection.desktop && this.channel
-          ? await this.channel(this.connection, path, body, controller.signal)
-          : await (await this.response(path, body, controller.signal)).json();
+      let value: unknown;
+      if (this.connection.desktop && this.channel) {
+        value = await this.channel(this.connection, path, body, controller.signal);
+      } else {
+        const response = await this.response(path, body, controller.signal);
+        try {
+          value = await response.json();
+        } catch (error) {
+          if (controller.signal.aborted) throw error;
+          if (error instanceof SyntaxError)
+            throw new BotError(getMessages().errors.invalidResponse, "InvalidResponse");
+          throw new BotError(getMessages().errors.networkError, "NetworkError");
+        }
+      }
       const parsed = schema.safeParse(value);
       if (!parsed.success)
         throw new BotError(getMessages().errors.invalidResponse, "InvalidResponse");

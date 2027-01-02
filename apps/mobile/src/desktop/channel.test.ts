@@ -106,3 +106,82 @@ test("pairDesktop deduplicates primary address and alternates", async () => {
   );
   expect(paired.desktop?.addresses).toEqual(["100.64.0.1", "192.168.1.5"]);
 });
+
+test("desktopChannel switches to the 45s stream heartbeat window once a winner is selected", async () => {
+  vi.useFakeTimers();
+  try {
+    const sockets: FakeSocket[] = [];
+    const channel = desktopChannel(makeCrypto(), () => {
+      const sock = new FakeSocket();
+      sockets.push(sock);
+      return sock as unknown as WebSocket;
+    });
+
+    const events: Array<{ event: string; data: string }> = [];
+    const controller = new AbortController();
+    const pending = channel(
+      baseConnection,
+      "/v1/library/events",
+      undefined,
+      controller.signal,
+      (e) => events.push(e),
+    );
+    const challenge = "33333333-3333-4333-8333-333333333333";
+    sockets[0]!.onmessage?.({ data: JSON.stringify(challenge) });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(sockets[0]!.sent).toHaveLength(1);
+
+    // Waiting 20s before the first heartbeat must NOT hit the 15s handshake timer.
+    await vi.advanceTimersByTimeAsync(20_000);
+    sockets[0]!.onmessage?.({ data: JSON.stringify({ event: "heartbeat", data: "{}" }) });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(events).toEqual([{ event: "heartbeat", data: "{}" }]);
+
+    controller.abort();
+    await expect(pending).rejects.toThrow();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+test("desktopChannel preserves receive callback errors and records 4001 close after onerror", async () => {
+  const sockets: FakeSocket[] = [];
+  const channel = desktopChannel(makeCrypto(), () => {
+    const sock = new FakeSocket();
+    sockets.push(sock);
+    return sock as unknown as WebSocket;
+  });
+
+  // 1. Custom error thrown by receive() must not be overwritten with invalidResponse.
+  const controller = new AbortController();
+  const streamPending = channel(
+    baseConnection,
+    "/v1/threads/t1/events",
+    undefined,
+    controller.signal,
+    () => {
+      throw new Error("Live connection lost, reconnecting");
+    },
+  );
+  const challenge = "33333333-3333-4333-8333-333333333333";
+  sockets[0]!.onmessage?.({ data: JSON.stringify(challenge) });
+  await vi.waitFor(() => expect(sockets[0]!.sent).toHaveLength(1));
+  sockets[0]!.onmessage?.({ data: JSON.stringify({ event: "snapshot-delta", data: "{}" }) });
+  await expect(streamPending).rejects.toThrow("Live connection lost, reconnecting");
+
+  // 2. If candidate 0 fires onerror before onclose(4001) while candidate 1 is still active,
+  // failing candidate 1 still reports Unauthorized rather than offline.
+  sockets.length = 0;
+  const authPending = channel(
+    baseConnection,
+    "/v1/library/events",
+    undefined,
+    controller.signal,
+    () => {},
+  );
+  expect(sockets).toHaveLength(2);
+  sockets[0]!.onerror?.();
+  sockets[0]!.onclose?.({ code: 4001 });
+  sockets[1]!.onclose?.({ code: 1006 });
+  await expect(authPending).rejects.toMatchObject({ code: "Unauthorized", status: 401 });
+});
