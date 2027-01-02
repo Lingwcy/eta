@@ -21,12 +21,28 @@ export interface GitHubAdapter {
 
 const GITHUB_API_ORIGIN = "https://api.github.com";
 const HTTP_STATUS_LINE = /^HTTP\/[\d.]+\s+(\d{3})\b/;
+const MAX_GITHUB_RESPONSE_BYTES = 8 * 1024 * 1024;
 const Login = Schema.Struct({ login: Schema.NonEmptyString });
 const exec = promisify(execFile);
 
+function hasControlChar(value: string): boolean {
+  for (let i = 0; i < value.length; i++) {
+    const code = value.charCodeAt(i);
+    if (code <= 0x1f || code === 0x7f) return true;
+  }
+  return false;
+}
+
 /** Resolve a GitHub API path strictly against https://api.github.com. */
 export function buildGitHubApiUrl(path: string): URL {
-  if (!path || path.startsWith("//") || /^[a-z][a-z0-9+.-]*:/i.test(path)) {
+  if (
+    !path ||
+    hasControlChar(path) ||
+    path.startsWith("//") ||
+    path.startsWith("/\\") ||
+    path.startsWith("\\") ||
+    /^[a-z][a-z0-9+.-]*:/i.test(path)
+  ) {
     throw new Error("Invalid GitHub API path");
   }
   const url = new URL(path, `${GITHUB_API_ORIGIN}/`);
@@ -34,6 +50,36 @@ export function buildGitHubApiUrl(path: string): URL {
     throw new Error("Invalid GitHub API path");
   }
   return url;
+}
+
+export async function readBoundedResponseText(
+  response: Response,
+  maxBytes = MAX_GITHUB_RESPONSE_BYTES,
+): Promise<string> {
+  const declared = Number(response.headers.get("content-length") ?? "");
+  if (Number.isFinite(declared) && declared > maxBytes) {
+    void response.body?.cancel().catch(() => {});
+    throw new Error("GitHub API response exceeded maximum allowed size");
+  }
+  if (!response.body) return "";
+  const reader = response.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  try {
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > maxBytes) {
+        throw new Error("GitHub API response exceeded maximum allowed size");
+      }
+      chunks.push(value);
+    }
+  } finally {
+    void reader.cancel().catch(() => {});
+    reader.releaseLock();
+  }
+  return Buffer.concat(chunks, total).toString("utf8");
 }
 
 /**
@@ -60,7 +106,14 @@ export function parseGhApiResponse(stdout: string): GitHubResponse {
     for (const line of headerLines) {
       const split = line.indexOf(":");
       if (split > 0) {
-        parsedHeaders[line.slice(0, split).toLowerCase()] = line.slice(split + 1).trim();
+        const key = line.slice(0, split).trim().toLowerCase();
+        if (!key) continue;
+        Object.defineProperty(parsedHeaders, key, {
+          value: line.slice(split + 1).trim(),
+          enumerable: true,
+          configurable: true,
+          writable: true,
+        });
       }
     }
     status = parsedStatus;
@@ -98,13 +151,15 @@ export const defaultGitHubAdapter: GitHubAdapter = {
       () => undefined,
     );
     const request = async (path: string): Promise<GitHubResponse> => {
+      const apiUrl = buildGitHubApiUrl(path);
       if (token) {
+        const normalizedPath = `${apiUrl.pathname.replace(/^\/+/, "")}${apiUrl.search}`;
         const stdout = await exec(
           "gh",
-          ["api", "--hostname", "github.com", "--include", "--", path],
+          ["api", "--hostname", "github.com", "--include", "--", normalizedPath],
           {
             timeout: 15000,
-            maxBuffer: 8 * 1024 * 1024,
+            maxBuffer: MAX_GITHUB_RESPONSE_BYTES,
             windowsHide: true,
             env: { ...process.env, GH_TOKEN: token, GH_HOST: "github.com" },
           },
@@ -123,7 +178,7 @@ export const defaultGitHubAdapter: GitHubAdapter = {
         );
         return parseGhApiResponse(stdout);
       }
-      const response = await fetch(buildGitHubApiUrl(path), {
+      const response = await fetch(apiUrl, {
         signal: AbortSignal.timeout(15000),
         headers: {
           Accept: "application/vnd.github+json",
@@ -131,7 +186,7 @@ export const defaultGitHubAdapter: GitHubAdapter = {
           "X-GitHub-Api-Version": "2022-11-28",
         },
       });
-      const text = await response.text();
+      const text = await readBoundedResponseText(response, MAX_GITHUB_RESPONSE_BYTES);
       let body: unknown = null;
       if (text.trim()) {
         try {
