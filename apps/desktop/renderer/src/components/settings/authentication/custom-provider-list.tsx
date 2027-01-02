@@ -86,7 +86,7 @@ export function CustomProviderList({
               </p>
             </div>
             <div className="flex shrink-0 items-center gap-1.5">
-              <Button variant="secondary" size="sm" disabled={busy} onClick={onAdd}>
+              <Button variant="secondary" size="compact" disabled={busy} onClick={onAdd}>
                 {t("settings:customProvider.configure")}
               </Button>
             </div>
@@ -100,7 +100,7 @@ export function CustomProviderList({
 
   return (
     <section className="mb-6">
-      <h3 className="mb-2.5 text-sm font-medium text-heading">
+      <h3 className="mb-2 px-1 text-xs font-medium text-subtle">
         {t("settings:customProvider.sectionTitle")}
       </h3>
       <Card>
@@ -147,11 +147,11 @@ export function CustomProviderList({
                   )}
                 </p>
               </div>
-              <div className="flex shrink-0 items-center gap-1.5">
+              <div className="flex shrink-0 items-center gap-1">
                 <Tooltip content={t("settings:customProvider.refreshModels")}>
                   <Button
                     variant="ghost-muted"
-                    size="icon-sm"
+                    size="icon-xs"
                     aria-label={t("settings:customProvider.refreshProviderModels", {
                       name: provider.name,
                     })}
@@ -159,7 +159,7 @@ export function CustomProviderList({
                     onClick={() => onRefresh(provider.id)}
                   >
                     <RefreshCw
-                      size={14}
+                      size={13.5}
                       aria-hidden="true"
                       className={isRefreshing ? "motion-safe:animate-spin" : undefined}
                     />
@@ -168,19 +168,19 @@ export function CustomProviderList({
                 <Tooltip content={t("settings:customProvider.delete")}>
                   <Button
                     variant="ghost-muted"
-                    size="icon-sm"
+                    size="icon-xs"
                     aria-label={t("settings:customProvider.deleteProvider", {
                       name: provider.name,
                     })}
                     disabled={rowBusy}
                     onClick={() => onDelete(provider)}
                   >
-                    <Trash2 size={14} aria-hidden="true" />
+                    <Trash2 size={13.5} aria-hidden="true" />
                   </Button>
                 </Tooltip>
                 <Button
                   variant="secondary"
-                  size="sm"
+                  size="compact"
                   disabled={rowBusy}
                   onClick={() => onEdit(provider)}
                 >

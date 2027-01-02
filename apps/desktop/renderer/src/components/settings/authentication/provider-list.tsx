@@ -89,18 +89,18 @@ export function ProviderList({
               {connected && (
                 <Button
                   variant="ghost-muted"
-                  size="icon-sm"
+                  size="icon-xs"
                   aria-label={t("settings:providerList.disconnect", { name: provider.name })}
                   title={t("settings:providerList.disconnect2")}
                   onClick={() => onRemove(provider.id)}
                   disabled={busy}
                 >
-                  <LogOut size={15} />
+                  <LogOut size={14} />
                 </Button>
               )}
               <Button
                 variant="secondary"
-                size="sm"
+                size="compact"
                 disabled={busy}
                 onClick={() => onLogin(provider.id)}
               >
