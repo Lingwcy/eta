@@ -1,7 +1,8 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
   Activity,
+  Check,
   Copy,
   ExternalLink,
   Network,
@@ -65,8 +66,16 @@ export function RuntimesPanel({
   useTranslation();
   const [pending, setPending] = useState<string | null>(null);
   const [copiedSsh, setCopiedSsh] = useState<string | null>(null);
+  const copyTimerRef = useRef<number | undefined>(undefined);
   const platform = computePlatform(provider);
   const capabilities = platform.capabilities;
+
+  useEffect(
+    () => () => {
+      if (copyTimerRef.current !== undefined) window.clearTimeout(copyTimerRef.current);
+    },
+    [],
+  );
 
   /** Tracks which runtime row owns the in-flight action so only it shows progress. */
   const act = async (key: string, action: () => Promise<unknown>) => {
@@ -80,8 +89,12 @@ export function RuntimesPanel({
 
   const copySsh = (sessionName: string, command: string) => {
     void navigator.clipboard?.writeText(command);
+    if (copyTimerRef.current !== undefined) window.clearTimeout(copyTimerRef.current);
     setCopiedSsh(sessionName);
-    setTimeout(() => setCopiedSsh((curr) => (curr === sessionName ? null : curr)), 1500);
+    copyTimerRef.current = window.setTimeout(() => {
+      setCopiedSsh((curr) => (curr === sessionName ? null : curr));
+      copyTimerRef.current = undefined;
+    }, 1500);
   };
 
   return (
@@ -95,7 +108,9 @@ export function RuntimesPanel({
       />
 
       {sessions.length === 0 ? (
-        <p className="py-6 text-center text-xs text-subtle">{t("compute:runtimes.empty")}</p>
+        <p className="rounded-xl bg-contrast/[0.025] py-7 text-center text-xs text-subtle">
+          {t("compute:runtimes.empty")}
+        </p>
       ) : (
         <Card>
           {sessions.map((session) => {
@@ -186,7 +201,11 @@ export function RuntimesPanel({
                   )}
                   {session.sshCommand && (
                     <MenuItem onClick={() => copySsh(session.name, session.sshCommand!)}>
-                      <Copy />
+                      {copiedSsh === session.name ? (
+                        <Check className="text-success-text-600" />
+                      ) : (
+                        <Copy />
+                      )}
                       {copiedSsh === session.name
                         ? t("compute:runtimes.sshCopied")
                         : t("compute:runtimes.copySsh")}
@@ -302,7 +321,7 @@ function LaunchBar({
 
   return (
     <form
-      className="flex items-center gap-1.5 rounded-xl bg-contrast/[0.035] p-1.5 transition-[background-color,box-shadow] duration-(--eta-duration-fast) focus-within:bg-surface focus-within:ring-2 focus-within:ring-focus-ring-400/50"
+      className="flex items-center gap-1.5 rounded-xl bg-contrast/[0.035] p-1.5 transition-colors duration-(--eta-duration-fast) focus-within:bg-contrast/[0.05]"
       onSubmit={(event) => {
         event.preventDefault();
         void launch();

@@ -11,8 +11,8 @@ import { Button } from "@/components/ui/button";
 import { MenuItem, MenuSeparator } from "@/components/ui/menu";
 import { Dialog, DialogContent, DialogFooter, DialogHeader } from "@/components/ui/dialog";
 import { ScrollArea } from "@/components/ui/scroll-area";
-import { SegmentedControl } from "@/components/ui/segmented-control";
 import { Spinner } from "@/components/ui/spinner";
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { ToastNotice, ToastScope } from "@/components/ui/toast";
 import { AddAccountDialog } from "./add-account-dialog";
 import { ComputeSidebar } from "./compute-sidebar";
@@ -216,7 +216,7 @@ export function DesktopCompute({
       <ToastScope active={active}>
         <ToastNotice message={error} title={localizedMessage("compute:action.failed")} />
         <ScrollArea className="flex-1">
-          <div className="mx-auto w-full max-w-[790px] px-6 pt-6 pb-12 min-[901px]:px-8 min-[901px]:pt-10">
+          <div className="mx-auto w-full max-w-[790px] px-6 pt-6 pb-12 min-[901px]:px-8 min-[901px]:pt-7">
             {account ? (
               <>
                 <header className="flex items-center justify-between gap-4">
@@ -287,13 +287,29 @@ export function DesktopCompute({
                   </div>
                 )}
 
-                <div className="mt-5">
-                  <SegmentedControl
-                    aria-label={t("compute:section.label")}
+                <div className="mt-4">
+                  <Tabs
                     value={visibleSection}
-                    options={sectionOptions}
-                    onValueChange={setSection}
-                  />
+                    onValueChange={(next) => {
+                      if (
+                        next === "runtimes" ||
+                        next === "guard" ||
+                        next === "tunnels" ||
+                        next === "plugins" ||
+                        next === "console"
+                      ) {
+                        setSection(next);
+                      }
+                    }}
+                  >
+                    <TabsList variant="segmented" aria-label={t("compute:section.label")}>
+                      {sectionOptions.map((option) => (
+                        <TabsTrigger key={option.value} variant="segmented" value={option.value}>
+                          {option.label}
+                        </TabsTrigger>
+                      ))}
+                    </TabsList>
+                  </Tabs>
                 </div>
 
                 <div className="mt-4">
