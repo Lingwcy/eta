@@ -130,7 +130,7 @@ function CreateProjectForm({
         <IconInput
           variant="compact"
           ref={nameInput}
-          icon={<FolderClosed size={16} />}
+          icon={<FolderClosed size={14.5} />}
           aria-label={t("navigation:createProjectDialog.projectName")}
           placeholder={t("navigation:createProjectDialog.projectName")}
           value={name}
@@ -145,14 +145,14 @@ function CreateProjectForm({
           </p>
         ) : (
           <section className="flex flex-col gap-1.5" aria-labelledby="project-source-label">
-            <h2 id="project-source-label" className="text-xs font-medium text-heading">
+            <h2 id="project-source-label" className="text-xs font-medium text-subtle">
               {t("navigation:createProjectDialog.sourceFolder")}
             </h2>
-            <div className="flex min-w-0 items-center gap-2 rounded-lg bg-contrast/[0.04] px-2.5 py-2">
+            <div className="flex min-w-0 items-center gap-2 rounded-xl bg-contrast/[0.035] px-3 py-2">
               {rootPath ? (
-                <div className="flex min-w-0 flex-1 items-center gap-1.5 text-xs text-strong">
-                  <FolderClosed size={16} className="shrink-0" aria-hidden="true" />
-                  <span className="truncate" title={rootPath}>
+                <div className="flex min-w-0 flex-1 items-center gap-1.5 text-strong">
+                  <FolderClosed size={14.5} className="shrink-0 text-subtle" aria-hidden="true" />
+                  <span className="truncate font-mono text-[11.5px]" title={rootPath}>
                     {rootPath}
                   </span>
                 </div>
@@ -167,7 +167,7 @@ function CreateProjectForm({
                 disabled={busy}
                 onClick={() => void addFolder()}
               >
-                <FolderPlus size={14} aria-hidden="true" />
+                <FolderPlus size={13.5} aria-hidden="true" />
                 {rootPath
                   ? t("navigation:createProjectDialog.changeFolder")
                   : t("navigation:createProjectDialog.add")}
@@ -175,7 +175,7 @@ function CreateProjectForm({
             </div>
           </section>
         )}
-        {error && <Alert>{renderMessage(error)}</Alert>}
+        {error && <Alert size="compact">{renderMessage(error)}</Alert>}
         <DialogFooter>
           <Button variant="ghost-muted" size="compact" disabled={busy} onClick={onClose}>
             {t("navigation:createProjectDialog.cancel")}

@@ -1,6 +1,7 @@
 import { useTranslation } from "react-i18next";
 import { t } from "@/i18n";
 import { Button } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
 import type { ContextIndicatorProps } from "./types";
 
 /**
@@ -19,6 +20,12 @@ export function ContextIndicator({
   const radius = 6;
   const circumference = 2 * Math.PI * radius;
   const strokeDashoffset = circumference - (clampedPercentage / 100) * circumference;
+  const ringTone =
+    clampedPercentage >= 90
+      ? "text-danger-text-500"
+      : clampedPercentage >= 75
+        ? "text-warning-text-500"
+        : "text-strong";
 
   return (
     <Button
@@ -34,11 +41,7 @@ export function ContextIndicator({
         clampedPercentage: clampedPercentage,
       })}
     >
-      <svg
-        className="size-3.5 sm:size-4 -rotate-90 text-secondary shrink-0"
-        viewBox="0 0 16 16"
-        aria-hidden="true"
-      >
+      <svg className="size-3.5 shrink-0 -rotate-90" viewBox="0 0 16 16" aria-hidden="true">
         <circle
           cx="8"
           cy="8"
@@ -46,7 +49,7 @@ export function ContextIndicator({
           fill="none"
           stroke="currentColor"
           strokeWidth="2"
-          className="text-disabled"
+          className="text-contrast/15"
         />
         <circle
           cx="8"
@@ -58,6 +61,10 @@ export function ContextIndicator({
           strokeDasharray={circumference}
           strokeDashoffset={strokeDashoffset}
           strokeLinecap="round"
+          className={cn(
+            "transition-[stroke-dashoffset,color] duration-(--eta-duration-normal) motion-reduce:transition-none",
+            ringTone,
+          )}
         />
       </svg>
       {!hideText && <span className="tabular-nums font-medium">{clampedPercentage}%</span>}

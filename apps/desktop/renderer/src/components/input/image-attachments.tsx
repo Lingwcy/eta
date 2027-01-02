@@ -1,10 +1,11 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { t } from "@/i18n";
-import { X, ImageIcon, LoaderCircle } from "lucide-react";
+import { X, ImageIcon } from "lucide-react";
 import type { ImageAttachment, ImageSource } from "@eta/core/images/types";
 import { renderMessage, type Message } from "@/i18n/messages";
 import { ImageLightbox, type LightboxImageItem } from "@/components/chat/image-lightbox";
+import { Spinner } from "@/components/ui/spinner";
 
 export interface AttachmentItem {
   id: string;
@@ -67,7 +68,7 @@ export function ImageAttachments({
                 {item.error ? (
                   <ImageIcon size={20} className="text-danger-text-500" />
                 ) : (
-                  <LoaderCircle size={18} className="text-muted motion-safe:animate-spin" />
+                  <Spinner size="sm" />
                 )}
               </div>
             )}

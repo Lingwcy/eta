@@ -224,7 +224,7 @@ export function ImageLightbox({
                   aria-label={t("chat:imageLightbox.resetZoom")}
                   title={t("chat:imageLightbox.resetZoom")}
                   onClick={resetZoom}
-                  className="inline-flex h-6 cursor-pointer items-center justify-center rounded-full px-1.5 text-[11px] font-medium tabular-nums text-subtle outline-none transition-colors hover:bg-contrast/[0.06] hover:text-heading focus-visible:ring-2 focus-visible:ring-focus-ring-400"
+                  className="inline-flex h-6 min-w-[42px] cursor-pointer items-center justify-center rounded-full px-1.5 text-[11px] font-medium tabular-nums text-subtle outline-none transition-colors hover:bg-contrast/[0.06] hover:text-heading focus-visible:ring-2 focus-visible:ring-focus-ring-400"
                 >
                   <span data-image-lightbox-zoom>{formatZoomPercent(zoom)}</span>
                 </button>
@@ -284,7 +284,7 @@ export function ImageLightbox({
           <div
             ref={setStageElement}
             data-image-lightbox-stage
-            className="flex max-h-[calc(90dvh-68px)] max-w-[calc(92vw-24px)] items-center justify-center overflow-auto overscroll-contain rounded-[10px] bg-contrast/[0.03] ring-1 ring-contrast/[0.06]"
+            className="flex max-h-[calc(90dvh-68px)] max-w-[calc(92vw-24px)] items-center justify-center overflow-auto overscroll-contain rounded-[10px] bg-contrast/[0.03]"
           >
             <img
               src={current.src}

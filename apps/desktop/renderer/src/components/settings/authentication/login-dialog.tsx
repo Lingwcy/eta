@@ -2,7 +2,7 @@ import { renderMessage } from "@/i18n/messages";
 import { useTranslation } from "react-i18next";
 import { t } from "@/i18n";
 import { useEffect, useRef, useState } from "react";
-import { Check, Copy, ExternalLink, LoaderCircle, KeyRound } from "lucide-react";
+import { Check, Copy, ExternalLink, KeyRound } from "lucide-react";
 import type { LoginPrompt } from "../../../../../src/authentication.ts";
 import type { useAuthentication } from "@/agent/use-authentication";
 import { Dialog, DialogContent, DialogFooter, DialogHeader } from "@/components/ui/dialog";
@@ -10,6 +10,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { Alert } from "@/components/ui/alert";
+import { Spinner } from "@/components/ui/spinner";
 import { ProviderLogo } from "./provider-logo";
 
 function LoginPromptForm({
@@ -127,7 +128,7 @@ export function LoginDialog({
         <div className="min-h-0 overflow-y-auto">
           {auth.error && (
             <div className="mb-3">
-              <Alert>{renderMessage(auth.error)}</Alert>
+              <Alert size="compact">{renderMessage(auth.error)}</Alert>
             </div>
           )}
           {login?.status === "completed" ? (
@@ -147,7 +148,7 @@ export function LoginDialog({
             </div>
           ) : login?.status === "failed" || login?.status === "cancelled" ? (
             <div className="flex flex-col gap-3">
-              <Alert>
+              <Alert size="compact">
                 {login.messageKey
                   ? t(login.messageKey, { defaultValue: login.message })
                   : login.message}
@@ -168,10 +169,7 @@ export function LoginDialog({
                   {login.prompt ? (
                     <KeyRound size={14} className="mt-0.5 shrink-0" />
                   ) : (
-                    <LoaderCircle
-                      size={14}
-                      className="mt-0.5 shrink-0 animate-spin motion-reduce:animate-none"
-                    />
+                    <Spinner size="xs" className="mt-1" />
                   )}
                   <span className="min-w-0 break-words">
                     {login.messageKey

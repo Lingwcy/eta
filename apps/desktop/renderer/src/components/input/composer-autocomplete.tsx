@@ -5,7 +5,6 @@ import {
   Eraser,
   FileDiff,
   Folder,
-  LoaderCircle,
   MessageSquarePlus,
   Minimize2,
   Sparkles,
@@ -15,6 +14,7 @@ import {
 import { t } from "@/i18n";
 import { cn } from "@/lib/utils";
 import { FileTypeIcon } from "@/components/files/file-type-icon";
+import { Spinner } from "@/components/ui/spinner";
 import type { BuiltinSlashCommandId } from "./slash-commands";
 
 export type AutocompleteRowIcon =
@@ -133,7 +133,7 @@ export function ComposerAutocomplete({
     <div
       role="listbox"
       aria-label={ariaLabel}
-      className="absolute inset-x-0 bottom-full z-30 mb-1.5 max-h-[260px] overflow-y-auto rounded-[10px] bg-raised/94 p-1 text-xs font-normal text-heading ring-1 ring-contrast/[0.08] shadow-popup backdrop-blur-xl select-none"
+      className="absolute inset-x-0 bottom-full z-30 mb-1.5 max-h-[260px] overflow-y-auto rounded-[10px] bg-raised/94 p-1 text-xs font-normal text-heading ring-1 ring-contrast/[0.08] shadow-popup backdrop-blur-xl select-none motion-safe:transition-[opacity,translate] motion-safe:duration-(--eta-duration-fast) motion-safe:ease-(--eta-ease-out) motion-safe:starting:translate-y-1 motion-safe:starting:opacity-0"
     >
       {sections.length > 0 ? (
         sections.map((section, sectionIndex) => (
@@ -141,16 +141,11 @@ export function ComposerAutocomplete({
             <div
               className={cn(
                 "flex items-center justify-between px-2 pb-0.5 text-[11px] font-medium text-subtle",
-                sectionIndex === 0 ? "pt-1" : "mt-1 border-t border-contrast/8 pt-1.5",
+                sectionIndex === 0 ? "pt-1" : "mt-1 border-t border-contrast/[0.06] pt-1.5",
               )}
             >
               <span className="truncate">{section.title}</span>
-              {loading && sectionIndex === sections.length - 1 && (
-                <LoaderCircle
-                  className="size-3 shrink-0 text-subtle motion-safe:animate-spin"
-                  aria-hidden="true"
-                />
-              )}
+              {loading && sectionIndex === sections.length - 1 && <Spinner size="xs" />}
             </div>
             {section.entries.map(({ row, index }) => {
               const active = index === clampedActive;
@@ -217,7 +212,7 @@ export function ComposerAutocomplete({
         ))
       ) : loading ? (
         <div role="status" className="flex h-[26px] items-center gap-1.5 px-2 text-xs text-subtle">
-          <LoaderCircle className="size-3.5 shrink-0 motion-safe:animate-spin" aria-hidden="true" />
+          <Spinner size="xs" />
           <span>{t("chat:composerAutocomplete.searching")}</span>
         </div>
       ) : (

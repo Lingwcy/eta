@@ -91,7 +91,7 @@ export function RecentThreads({
             >
               {threadTitle(thread)}
             </span>
-            <span className="max-w-20 truncate text-[11px] text-subtle">
+            <span className="max-w-20 truncate text-[11px] text-muted">
               {thread.ssh
                 ? `SSH · ${thread.ssh.label ?? thread.ssh.target}`
                 : (projects.get(threadProjectId(thread, library!) ?? "") ??
@@ -107,7 +107,7 @@ export function RecentThreads({
             />
           </span>
           {(previews?.get(thread.id) || visit) && (
-            <span className="line-clamp-2 text-[11.5px]/4 text-subtle">
+            <span className="line-clamp-2 text-[11.5px]/4 text-subtle tabular-nums">
               {previews?.get(thread.id) || scheduleTime(visit!.visitedAt)}
             </span>
           )}
@@ -119,7 +119,7 @@ export function RecentThreads({
     <div>
       {pinnedRows.length > 0 && (
         <section>
-          <p className="flex items-center gap-1 px-2 pt-2.5 pb-1 text-[11px] font-medium text-subtle">
+          <p className="flex items-center gap-1 px-2 pt-2.5 pb-1 text-[11px] font-medium text-muted">
             <Pin size={11} className="shrink-0" aria-hidden="true" />
             <span>{t("navigation:recentThreads.pinned")}</span>
           </p>
@@ -137,7 +137,7 @@ export function RecentThreads({
         if (!group.length) return null;
         return (
           <section key={index}>
-            <p className="px-2 pt-2.5 pb-1 text-[11px] font-medium text-subtle">{day}</p>
+            <p className="px-2 pt-2.5 pb-1 text-[11px] font-medium text-muted">{day}</p>
             <div className="flex flex-col gap-0.5">
               {group.map(({ visit, thread }) => renderRow(thread, visit))}
             </div>

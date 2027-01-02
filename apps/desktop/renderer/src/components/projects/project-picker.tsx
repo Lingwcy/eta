@@ -4,7 +4,7 @@ import { isCloudId } from "../../../../src/shared/bot.ts";
 import { useEffect, useState } from "react";
 import { Check, FolderClosed, Plus, X } from "lucide-react";
 import type { DesktopLibrary } from "../../../../src/bridge.ts";
-import { Popover, PopoverTrigger, PopoverContent } from "@/components/ui/popover";
+import { Popover, PopoverTrigger, PopoverContent, PopoverSeparator } from "@/components/ui/popover";
 import { Button } from "@/components/ui/button";
 import { Command, CommandInput, CommandItem, CommandList } from "@/components/ui/command";
 import { CreateProjectDialog } from "./create-project-dialog";
@@ -101,11 +101,11 @@ export function ProjectPicker({
               <span
                 className={
                   workspaceId
-                    ? "group-hover/project:opacity-0 group-focus-within/project:opacity-0"
+                    ? "transition-opacity duration-(--eta-duration-fast) group-hover/project:opacity-0 group-focus-within/project:opacity-0"
                     : undefined
                 }
               >
-                <FolderClosed size={17} aria-hidden="true" />
+                <FolderClosed size={15.5} aria-hidden="true" />
               </span>
               <span className="max-w-28 truncate min-[901px]:max-w-40">
                 {projectName ?? t("navigation:projectPicker.chooseAProject")}
@@ -128,7 +128,7 @@ export function ProjectPicker({
                 aria-label={t("navigation:projectPicker.searchProjects")}
                 placeholder={t("navigation:projectPicker.searchProjects")}
               />
-              <div className="mx-1.5 my-1 h-px shrink-0 bg-contrast/10" />
+              <PopoverSeparator />
               <CommandList size="menu">
                 {options.map((option) => (
                   <CommandItem
@@ -158,7 +158,7 @@ export function ProjectPicker({
                 )}
               </CommandList>
             </Command>
-            <div className="mx-1.5 my-1 h-px shrink-0 bg-contrast/10" />
+            <PopoverSeparator />
             <div className="shrink-0">
               <Button
                 variant="menu"
@@ -192,7 +192,7 @@ export function ProjectPicker({
           </PopoverContent>
         </Popover>
         {workspaceId && (
-          <span className="absolute top-1 left-1 opacity-0 group-hover/project:opacity-100 group-focus-within/project:opacity-100">
+          <span className="absolute top-1 left-1 opacity-0 transition-opacity duration-(--eta-duration-fast) group-hover/project:opacity-100 group-focus-within/project:opacity-100">
             <Tooltip content={t("navigation:projectPicker.workWithoutProject")}>
               <Button
                 variant="ghost-muted"
@@ -205,7 +205,7 @@ export function ProjectPicker({
                   setQuery("");
                 }}
               >
-                <span className="flex size-4 items-center justify-center rounded-full bg-control-mid text-white">
+                <span className="flex size-4 items-center justify-center rounded-full bg-solid/80 text-on-solid">
                   <X size={11} aria-hidden="true" />
                 </span>
               </Button>

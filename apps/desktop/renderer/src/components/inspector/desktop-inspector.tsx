@@ -123,9 +123,7 @@ export function DesktopInspector({
             aria-hidden="true"
             className={cn(
               "h-full w-[2px] transition-colors duration-(--eta-duration-fast) group-focus-visible/resize:bg-sky-border-500",
-              resize.dragging
-                ? "bg-focus/75"
-                : "bg-transparent group-hover/resize:bg-border-strong/80",
+              resize.dragging ? "bg-focus/75" : "bg-transparent group-hover/resize:bg-contrast/20",
             )}
           />
         </div>

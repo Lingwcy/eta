@@ -77,7 +77,7 @@ export function ActionToolbar({
             aria-label={t("chat:actionToolbar.attachFiles")}
             title={t("chat:actionToolbar.attachFiles")}
           >
-            <Paperclip size={17} aria-hidden="true" />
+            <Paperclip size={15} aria-hidden="true" />
           </Button>
         )}
         {sandboxMode && (
@@ -123,15 +123,15 @@ export function ActionToolbar({
         >
           {showStop ? (
             <Square
-              size={14}
+              size={11.5}
               fill="currentColor"
               aria-hidden="true"
               className="motion-safe:transition-transform duration-(--eta-duration-fast) ease-(--eta-ease-out) motion-safe:starting:scale-75"
             />
           ) : (
             <ArrowUp
-              size={20}
-              strokeWidth={2}
+              size={16.5}
+              strokeWidth={2.2}
               aria-hidden="true"
               className={cn(
                 "motion-safe:transition-transform duration-(--eta-duration-fast) ease-(--eta-ease-out) motion-safe:starting:scale-75",

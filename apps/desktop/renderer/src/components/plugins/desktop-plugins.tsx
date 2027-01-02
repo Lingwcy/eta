@@ -924,14 +924,14 @@ export function DesktopPlugins({
                         )}
 
                         <section className="space-y-2.5">
-                          <div className="flex items-center gap-2 text-xs font-medium text-heading">
-                            <Wrench size={13} className="text-subtle" aria-hidden="true" />
+                          <div className="flex items-center gap-1.5 text-xs font-medium text-subtle">
+                            <Wrench size={13} aria-hidden="true" />
                             <span>
                               {t("plugins:detail.toolsTitle", { count: displayTools.length })}
                             </span>
                           </div>
                           {displayTools.length > 0 ? (
-                            <div className="divide-y divide-border-soft rounded-xl bg-contrast/[0.035]">
+                            <div className="divide-y divide-contrast/[0.06] rounded-xl bg-contrast/[0.03]">
                               {displayTools.map((tool) => (
                                 <div key={tool.name} className="px-3.5 py-2.5">
                                   <div className="flex flex-wrap items-center gap-2">
@@ -963,11 +963,11 @@ export function DesktopPlugins({
 
                         {selected.skillCount > 0 && (
                           <section className="space-y-2">
-                            <div className="flex items-center gap-2 text-xs font-medium text-heading">
-                              <BookOpen size={13} className="text-subtle" aria-hidden="true" />
+                            <div className="flex items-center gap-1.5 text-xs font-medium text-subtle">
+                              <BookOpen size={13} aria-hidden="true" />
                               <span>{t("plugins:detail.skillsTitle")}</span>
                             </div>
-                            <p className="rounded-xl bg-contrast/[0.035] px-3.5 py-2.5 text-xs text-muted">
+                            <p className="rounded-xl bg-contrast/[0.03] px-3.5 py-2.5 text-xs text-muted">
                               {t("plugins:detail.skillsSummary", { count: selected.skillCount })}
                             </p>
                           </section>
@@ -977,12 +977,18 @@ export function DesktopPlugins({
 
                     {effectiveTab === "runtime" && selected.runtime && (
                       <section className="space-y-4">
-                        <div className="rounded-xl bg-contrast/[0.035] p-4">
+                        <div className="rounded-xl bg-contrast/[0.03] p-4">
                           <div className="flex flex-wrap items-center justify-between gap-3">
                             <div className="space-y-1">
                               <div className="flex items-center gap-2 text-sm font-medium text-heading">
                                 <span>{t("plugins:detail.runtimeTitle")}</span>
-                                <span className="rounded-full bg-contrast/[0.06] px-2 py-0.5 text-[11px] font-normal text-muted">
+                                <span
+                                  className={`rounded-full px-2 py-0.5 text-[11px] font-medium ${
+                                    selected.runtime.installed
+                                      ? "bg-success-tint-50 text-success-text-700"
+                                      : "bg-contrast/[0.06] text-muted"
+                                  }`}
+                                >
                                   {selected.runtime.installed
                                     ? t("plugins:detail.runtimeInstalled")
                                     : t("plugins:detail.runtimeMissing")}
@@ -1016,7 +1022,7 @@ export function DesktopPlugins({
                                   onClick={() => void checkHealth(selected.id)}
                                 >
                                   {checkingId === selected.id ? (
-                                    <Spinner size="sm" />
+                                    <Spinner size="xs" />
                                   ) : (
                                     <HeartPulse size={13} />
                                   )}

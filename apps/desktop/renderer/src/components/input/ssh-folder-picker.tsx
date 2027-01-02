@@ -15,6 +15,7 @@ import {
 } from "lucide-react";
 import type { SshBinding, SshRemoteDirListing } from "@eta/core/shared/ssh";
 import { t } from "@/i18n";
+import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
@@ -24,6 +25,7 @@ import {
   ScrollAreaScrollbar,
   ScrollAreaViewport,
 } from "@/components/ui/scroll-area";
+import { Spinner } from "@/components/ui/spinner";
 
 function formatFolderTrigger(remoteCwd: string | undefined, homeDir: string | undefined): string {
   const path = remoteCwd?.trim();
@@ -268,7 +270,7 @@ export function SshFolderPicker({
 
           <nav
             aria-label={t("chat:sshFolder.dialogTitle")}
-            className="mt-2.5 flex items-center gap-0.5 overflow-x-auto rounded-lg bg-contrast/[0.04] px-2 py-0.5 text-xs [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+            className="mt-2.5 flex items-center gap-0.5 overflow-x-auto rounded-xl bg-contrast/[0.035] px-2 py-0.5 text-xs [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
           >
             <Button
               variant="ghost-muted"
@@ -300,12 +302,15 @@ export function SshFolderPicker({
 
           <div className="mt-2.5 overflow-hidden rounded-xl bg-contrast/[0.03]">
             {loading && !listing ? (
-              <div className="flex h-[300px] items-center justify-center text-xs text-muted">
-                {t("chat:sshFolder.loading")}
+              <div className="flex h-[300px] items-center justify-center gap-2 text-xs text-muted">
+                <Spinner size="xs" />
+                <span>{t("chat:sshFolder.loading")}</span>
               </div>
             ) : error ? (
-              <div className="flex h-[300px] flex-col items-center justify-center gap-2 px-4 text-center">
-                <p className="text-xs text-danger-text-600">{error}</p>
+              <div className="flex h-[300px] flex-col items-center justify-center gap-3 px-4 text-center">
+                <div className="max-w-sm">
+                  <Alert size="compact">{error}</Alert>
+                </div>
                 <Button
                   variant="secondary"
                   size="compact"
