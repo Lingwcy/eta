@@ -45,10 +45,8 @@ export function Select<T extends string>({
       <BaseSelect.Trigger
         aria-label={label}
         className={cn(
-          "group/select eta-press-motion relative flex w-full min-w-0 cursor-pointer items-center justify-between gap-2 rounded-lg border border-border bg-surface px-3 py-2 text-left text-sm text-heading outline-none hover:border-border-strong hover:bg-contrast/[0.03] focus-visible:ring-2 focus-visible:ring-focus-ring-400 disabled:opacity-50",
-          size === "compact" && "h-7 w-auto rounded-lg px-2.5 py-0 text-xs",
-          variant === "menu" &&
-            "border-transparent bg-contrast/[0.055] hover:border-transparent hover:bg-contrast/[0.09]",
+          "group/select eta-press-motion relative flex h-8 w-full min-w-0 cursor-pointer items-center justify-between gap-2 rounded-lg bg-contrast/[0.055] px-2.5 text-left text-[13px] text-heading outline-none transition-[color,background-color] duration-(--eta-duration-fast) hover:bg-contrast/[0.09] focus-visible:ring-2 focus-visible:ring-focus-ring-400 disabled:opacity-50 forced-colors:border forced-colors:border-[ButtonText]",
+          size === "compact" && "h-7 w-auto px-2.5 text-xs",
           className,
         )}
         {...triggerRipple}
@@ -79,7 +77,7 @@ export function Select<T extends string>({
           >
             <BaseSelect.Group>
               {panelTitle && (
-                <BaseSelect.GroupLabel className="mx-1.5 mb-1 border-b border-contrast/10 px-0.5 py-1 text-[11px] font-medium text-subtle">
+                <BaseSelect.GroupLabel className="mx-1.5 mb-1 border-b border-contrast/[0.07] px-0.5 py-1 text-[11px] font-medium text-subtle">
                   {panelTitle}
                 </BaseSelect.GroupLabel>
               )}
