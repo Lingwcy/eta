@@ -1,6 +1,13 @@
+import { execFile } from "node:child_process";
+import { fileURLToPath } from "node:url";
+import { promisify } from "node:util";
 import { expect, test } from "vite-plus/test";
 import type { SnapshotResponse } from "../src/agent/protocol.ts";
-import { SnapshotDeltaDecoder, SnapshotDeltaEncoder } from "../src/shared/snapshot-delta.ts";
+import {
+  sameSnapshotValue,
+  SnapshotDeltaDecoder,
+  SnapshotDeltaEncoder,
+} from "../src/shared/snapshot-delta.ts";
 
 function snapshot(texts = ["one", "two", "three"]): SnapshotResponse {
   return {
@@ -88,3 +95,48 @@ test.each(["no-base", "gap", "duplicate", "negative", "overlap", "fraction"])(
     expect(decoder.decode(replacement.event, replacement.data)).toEqual(snapshot(["recovered"]));
   },
 );
+
+test("sameSnapshotValue handles omitted undefined properties and prototype keys safely", () => {
+  expect(sameSnapshotValue({ a: 1, b: undefined }, { a: 1 })).toBe(true);
+  expect(sameSnapshotValue({ a: 1, b: undefined }, { a: 1, b: null })).toBe(false);
+  expect(
+    sameSnapshotValue(
+      JSON.parse('{"__proto__":"v1","constructor":"c"}'),
+      JSON.parse('{"__proto__":"v1","constructor":"c"}'),
+    ),
+  ).toBe(true);
+  expect(
+    sameSnapshotValue(JSON.parse('{"__proto__":"v1"}'), JSON.parse('{"__proto__":"v2"}')),
+  ).toBe(false);
+});
+
+test("decoder reuses unchanged transcript array reference on pure streaming deltas", () => {
+  const encoder = new SnapshotDeltaEncoder();
+  const decoder = new SnapshotDeltaDecoder();
+  const first = snapshot(["one", "two"]);
+  const full = encoder.encode(first);
+  const decodedFirst = decoder.decode(full.event, full.data)!;
+
+  const liveUpdate: SnapshotResponse = {
+    ...first,
+    contextTokens: 10,
+    snapshot: { ...first.snapshot, compacting: true },
+  };
+  const delta = encoder.encode(liveUpdate);
+  const decodedLive = decoder.decode(delta.event, delta.data)!;
+  expect(decodedLive.snapshot.transcript).toBe(decodedFirst.snapshot.transcript);
+});
+
+test("streaming deltas with a large image fit a bounded heap without re-serializing unchanged entries", async () => {
+  const result = await promisify(execFile)(
+    process.execPath,
+    [
+      "--max-old-space-size=64",
+      fileURLToPath(new URL("./snapshot-delta-memory-worker.ts", import.meta.url)),
+    ],
+    { timeout: 20_000, maxBuffer: 16 * 1024 },
+  );
+  expect(result.stdout).toContain(
+    "snapshot delta encoder stayed within heap budget without serializing unchanged images",
+  );
+}, 25_000);
