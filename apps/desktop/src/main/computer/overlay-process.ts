@@ -19,6 +19,7 @@ export function createComputerOverlayProcess(
         child: Child;
         ready: boolean;
         queued: OverlayActivity[];
+        startup?: ReturnType<typeof setTimeout>;
         send(event: OverlayActivity): void;
       }
     | undefined;
@@ -26,9 +27,22 @@ export function createComputerOverlayProcess(
     const previous = current;
     current = undefined;
     if (!previous) return;
-    if (previous.child.connected) previous.child.disconnect();
+    if (previous.startup) clearTimeout(previous.startup);
+    if (previous.child.connected) {
+      try {
+        previous.child.disconnect();
+      } catch {
+        // IPC channel may have closed concurrently.
+      }
+    }
     if (previous.child.exitCode !== null || previous.child.signalCode !== null) return;
-    const deadline = setTimeout(() => previous.child.kill("SIGTERM"), 2000);
+    const deadline = setTimeout(() => {
+      try {
+        previous.child.kill("SIGTERM");
+      } catch {
+        // Child may have exited before SIGTERM escalation.
+      }
+    }, 2000);
     deadline.unref();
     previous.child.once("exit", () => clearTimeout(deadline));
   };
@@ -40,25 +54,39 @@ export function createComputerOverlayProcess(
     if (event.type === "start") {
       retire();
       const data = mkdtempSync(join(tmpdir(), "eta-computer-overlay-"));
-      const child = spawn(
-        process.execPath,
-        [
-          ...(process.defaultApp ? [join(directory, "computer-overlay-host.cjs")] : []),
-          "--eta-computer-overlay",
-          `--eta-computer-overlay-data=${data}`,
-        ],
-        { stdio: ["ignore", "ignore", "pipe", "ipc"] },
-      );
+      let child: Child;
+      try {
+        child = spawn(
+          process.execPath,
+          [
+            ...(process.defaultApp ? [join(directory, "computer-overlay-host.cjs")] : []),
+            "--eta-computer-overlay",
+            `--eta-computer-overlay-data=${data}`,
+          ],
+          { stdio: ["ignore", "ignore", "pipe", "ipc"] },
+        );
+      } catch {
+        void rm(data, { recursive: true, force: true }).catch(() => {});
+        void stop(event.id, "failed").catch((error) =>
+          console.error("Computer presentation cleanup failed", error),
+        );
+        return;
+      }
       const admission = {
         id: event.id,
         child,
         ready: false,
         queued: [] as OverlayActivity[],
+        startup: undefined as ReturnType<typeof setTimeout> | undefined,
         send(activity: OverlayActivity) {
           if (current !== admission || !child.connected) return;
-          child.send({ event: activity, locale: mainI18n.language }, (error) => {
-            if (error) fail();
-          });
+          try {
+            child.send({ event: activity, locale: mainI18n.language }, (error) => {
+              if (error) fail();
+            });
+          } catch {
+            fail();
+          }
         },
       };
       current = admission;
@@ -72,6 +100,7 @@ export function createComputerOverlayProcess(
       };
       const startup = setTimeout(() => fail(), 8000);
       startup.unref();
+      admission.startup = startup;
       child.once("exit", () => clearTimeout(startup));
       child.on("message", (message) => {
         if (current !== admission) return;
