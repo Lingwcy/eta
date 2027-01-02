@@ -8,6 +8,7 @@ import { Popover, PopoverContent, PopoverSeparator, PopoverTrigger } from "@/com
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 import { Input } from "@/components/ui/input";
+import { Spinner } from "@/components/ui/spinner";
 import {
   Command,
   CommandInput,
@@ -200,7 +201,7 @@ export function WorktreePicker({
         <Settings size={15} aria-hidden="true" />
       </PopoverTrigger>
       <PopoverContent variant="menu" aria-label={t("chat:worktreePicker.workspaceAndBranch")}>
-        <p className="px-2 py-1 text-xs text-muted">
+        <p className="px-2 py-1 text-[11px] font-medium text-muted">
           {t("chat:worktreePicker.configureWorkspace")}
         </p>
         <label className="flex h-[26px] items-center gap-1.5 px-2 text-xs text-heading">
@@ -303,11 +304,14 @@ export function WorktreePicker({
                       {group("local", t("chat:worktreePicker.localBranches"))}
                       {group("remote", t("chat:worktreePicker.remoteTrackingBranches"))}
                       {!filtered.length && (
-                        <p className="px-2 py-3 text-xs text-muted">
-                          {info
-                            ? t("chat:worktreePicker.noMatchingBranches")
-                            : t("chat:worktreePicker.readingBranches")}
-                        </p>
+                        <div className="flex items-center gap-1.5 px-2 py-3 text-xs text-muted">
+                          {!info && <Spinner size="xs" />}
+                          <span>
+                            {info
+                              ? t("chat:worktreePicker.noMatchingBranches")
+                              : t("chat:worktreePicker.readingBranches")}
+                          </span>
+                        </div>
                       )}
                     </CommandList>
                   </Command>
