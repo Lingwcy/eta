@@ -3,6 +3,29 @@ import { request as httpsRequest } from "node:https";
 import { ComputeError } from "./types.ts";
 
 export const MAX_HTTP_RESPONSE_BYTES = 16 * 1024 * 1024;
+const DEFAULT_HTTP_TIMEOUT_MS = 20_000;
+const MAX_TIMER_MS = 2_147_483_647;
+
+function normalizeTimeoutMs(value: number | undefined, fallback: number): number {
+  if (typeof value !== "number" || !Number.isFinite(value) || value <= 0) return fallback;
+  return Math.min(MAX_TIMER_MS, Math.max(1, Math.floor(value)));
+}
+
+function sliceUtf16Safe(value: string, maxUnits: number): string {
+  if (value.length <= maxUnits) return value;
+  let end = maxUnits;
+  if (
+    end > 0 &&
+    end < value.length &&
+    value.charCodeAt(end - 1) >= 0xd800 &&
+    value.charCodeAt(end - 1) <= 0xdbff &&
+    value.charCodeAt(end) >= 0xdc00 &&
+    value.charCodeAt(end) <= 0xdfff
+  ) {
+    end -= 1;
+  }
+  return value.slice(0, end);
+}
 
 export interface HttpJsonRequest {
   method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
@@ -111,7 +134,7 @@ export const nodeHttpTransport: HttpTransport = (req) =>
     );
 
     const transport = url.protocol === "https:" ? httpsRequest : httpRequest;
-    const timeoutMs = req.timeoutMs ?? 20_000;
+    const timeoutMs = normalizeTimeoutMs(req.timeoutMs, DEFAULT_HTTP_TIMEOUT_MS);
     const maxBytes =
       req.maxResponseBytes !== undefined &&
       Number.isSafeInteger(req.maxResponseBytes) &&
@@ -225,7 +248,7 @@ export const nodeHttpTransport: HttpTransport = (req) =>
   });
 
 function snippet(text: string): string {
-  return text.trim().replace(/\s+/g, " ").slice(0, 400);
+  return sliceUtf16Safe(text.trim().replace(/\s+/g, " "), 400);
 }
 
 /** Execute a JSON request and fail with a sanitized diagnostic on HTTP or parse errors. */
