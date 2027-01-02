@@ -50,6 +50,7 @@ const ALL_THINKING_LEVELS: readonly HarnessThinkingLevel[] = [
 ];
 
 const DEFAULT_DISCOVER_TIMEOUT_MS = 8_000;
+const MAX_TIMER_MS = 2_147_483_647;
 const DEFAULT_MODEL_CACHE_TTL_MS = 5 * 60_000;
 const HARNESS_API_PREFIX = "external-harness-";
 const MAX_TOOL_OUTPUT_CHARS = 32_768;
@@ -102,7 +103,11 @@ function toPiModel(adapter: HarnessAdapter, spec: HarnessModelSpec): Model<Api> 
 }
 
 function combineSignalWithTimeout(signal: AbortSignal | undefined, timeoutMs: number): AbortSignal {
-  const timeout = AbortSignal.timeout(timeoutMs);
+  const safeTimeoutMs =
+    typeof timeoutMs === "number" && Number.isFinite(timeoutMs) && timeoutMs > 0
+      ? Math.min(MAX_TIMER_MS, Math.max(1, Math.floor(timeoutMs)))
+      : DEFAULT_DISCOVER_TIMEOUT_MS;
+  const timeout = AbortSignal.timeout(safeTimeoutMs);
   return signal ? AbortSignal.any([signal, timeout]) : timeout;
 }
 
@@ -127,7 +132,14 @@ function toJsonValue(value: unknown, depth = 0): JsonValue {
 
 function truncateToolOutput(output: string): string {
   if (output.length <= MAX_TOOL_OUTPUT_CHARS) return output;
-  return `${output.slice(0, MAX_TOOL_OUTPUT_CHARS)}\n… [truncated]`;
+  let end = MAX_TOOL_OUTPUT_CHARS;
+  if (end > 0) {
+    const code = output.charCodeAt(end - 1);
+    if (code >= 0xd800 && code <= 0xdbff) {
+      end -= 1;
+    }
+  }
+  return `${output.slice(0, end)}\n… [truncated]`;
 }
 
 function buildToolCallArguments(tool: HarnessToolCallUpdate): JsonObject {
@@ -160,11 +172,15 @@ function emptyUsage(): AssistantMessage["usage"] {
   };
 }
 
+function safeTokenCount(value: number): number {
+  return Number.isFinite(value) && value >= 0 ? value : 0;
+}
+
 function applyUsage(target: AssistantMessage["usage"], usage: HarnessUsage): void {
-  target.input = Math.max(target.input, usage.input);
-  target.output = Math.max(target.output, usage.output);
-  target.cacheRead = Math.max(target.cacheRead, usage.cacheRead);
-  target.cacheWrite = Math.max(target.cacheWrite, usage.cacheWrite);
+  target.input = Math.max(target.input, safeTokenCount(usage.input));
+  target.output = Math.max(target.output, safeTokenCount(usage.output));
+  target.cacheRead = Math.max(target.cacheRead, safeTokenCount(usage.cacheRead));
+  target.cacheWrite = Math.max(target.cacheWrite, safeTokenCount(usage.cacheWrite));
   target.totalTokens = target.input + target.output + target.cacheRead + target.cacheWrite;
 }
 
@@ -180,6 +196,7 @@ export class ExternalHarnessRegistry {
   private readonly modelCacheTtlMs: number;
   private readonly sessions: ExternalHarnessSessionStore;
   private readonly threadContexts = new Map<string, HarnessThreadContext>();
+  private readonly threadDeleteEpoch = new Map<string, number>();
   private detectedList: DetectedHarness[] = [];
   private detectedById = new Map<ExternalHarnessId, DetectedHarness>();
 
@@ -204,6 +221,9 @@ export class ExternalHarnessRegistry {
       this.detectedList = [];
       this.detectedById = new Map();
       return [];
+    }
+    if (signal?.aborted) {
+      return this.detectedList;
     }
     const results = await Promise.all(
       this.adapters.map(async (adapter): Promise<DetectedHarness | undefined> => {
@@ -230,6 +250,10 @@ export class ExternalHarnessRegistry {
         }
       }),
     );
+
+    if (signal?.aborted) {
+      return this.detectedList;
+    }
 
     const nextList = results.filter((item): item is DetectedHarness => item !== undefined);
     const nextMap = new Map<ExternalHarnessId, DetectedHarness>();
@@ -303,6 +327,7 @@ export class ExternalHarnessRegistry {
 
   /** Delete persisted external harness session bindings for a removed Eta thread. */
   async deleteThread(threadId: string): Promise<void> {
+    this.threadDeleteEpoch.set(threadId, (this.threadDeleteEpoch.get(threadId) ?? 0) + 1);
     await this.closeSessions(threadId);
     await this.sessions.deleteThread(threadId);
   }
@@ -537,6 +562,14 @@ export class ExternalHarnessRegistry {
             throw new Error(`No user prompt provided for ${adapter.name} harness`);
           }
 
+          const deleteEpoch = threadId ? (this.threadDeleteEpoch.get(threadId) ?? 0) : 0;
+          const canPersistSession = () =>
+            !ephemeral &&
+            Boolean(sessionKey) &&
+            threadId !== undefined &&
+            this.threadContexts.get(threadId) === threadContext &&
+            (this.threadDeleteEpoch.get(threadId) ?? 0) === deleteEpoch;
+
           let latestSessionId = nativeSessionId;
           let streamError: string | undefined;
 
@@ -561,13 +594,13 @@ export class ExternalHarnessRegistry {
               switch (event.type) {
                 case "session":
                   latestSessionId = event.sessionId;
-                  if (!ephemeral && sessionKey && event.sessionId) {
+                  if (canPersistSession() && sessionKey && event.sessionId) {
                     void this.sessions.set(sessionKey, adapter.id, event.sessionId).catch(() => {});
                   }
                   break;
                 case "session_reset":
                   latestSessionId = undefined;
-                  if (!ephemeral && sessionKey)
+                  if (canPersistSession() && sessionKey)
                     void this.sessions.delete(sessionKey, adapter.id).catch(() => {});
                   break;
                 case "thinking_delta":
@@ -592,7 +625,7 @@ export class ExternalHarnessRegistry {
           if (result.nativeSessionId && result.nativeSessionId !== latestSessionId) {
             latestSessionId = result.nativeSessionId;
           }
-          if (!ephemeral && sessionKey && latestSessionId) {
+          if (canPersistSession() && sessionKey && latestSessionId) {
             await this.sessions.set(sessionKey, adapter.id, latestSessionId).catch(() => {});
           }
           if (result.usage) applyUsage(partial.usage, result.usage);
@@ -678,7 +711,7 @@ export class ExternalHarnessRegistry {
           name: adapter.name,
           binaryPath,
           models: specs,
-          supportsQuota: initial.supportsQuota,
+          supportsQuota: this.detectedById.get(adapter.id)?.supportsQuota ?? initial.supportsQuota,
         };
         this.detectedById.set(adapter.id, nextDetected);
         this.detectedList = this.detectedList.map((item) =>
