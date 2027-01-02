@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { homedir, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -700,6 +700,71 @@ describe("TerminalRegistry", () => {
       );
     } finally {
       await registry.dispose();
+    }
+  });
+
+  it("resolves Windows ComSpec case-insensitively, unquotes PATH entries, and ignores directory name collisions", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "eta-win-shell-resolve-"));
+    const dirWithFakeDir = join(dir, "bad-dir");
+    const dirWithRealExe = join(dir, "quoted-bin");
+    await mkdir(join(dirWithFakeDir, "pwsh.exe"), { recursive: true });
+    await mkdir(dirWithRealExe, { recursive: true });
+    const realPwsh = join(dirWithRealExe, "pwsh.exe");
+    await writeFile(realPwsh, "", "utf8");
+
+    const spawned: Array<{ file: string; args: string[] }> = [];
+    const loadPty = (): NodePtyModule => ({
+      spawn: (file, args) => {
+        spawned.push({ file, args: [...args] });
+        return createFakePty(101);
+      },
+    });
+
+    const sender = createFakeSender(81);
+    const regWithQuotedPath = new TerminalRegistry({
+      platform: "win32",
+      env: {
+        path: `${dirWithFakeDir};"${dirWithRealExe}"`,
+        ComSpec: "C:\\Custom\\cmd.exe",
+      },
+      resolveContext: async () => ({ kind: "local", cwd: dir }),
+      loadPty,
+    });
+    const regWithComSpecFallback = new TerminalRegistry({
+      platform: "win32",
+      env: {
+        Path: dirWithFakeDir,
+        SystemRoot: join(dir, "missing-windows"),
+        ComSpec: "C:\\Custom\\cmd.exe",
+      },
+      resolveContext: async () => ({ kind: "local", cwd: dir }),
+      loadPty,
+    });
+
+    try {
+      await regWithQuotedPath.command(sender, {
+        type: "create",
+        terminalId: "win-1",
+        tabId: "tab-win",
+        cols: 80,
+        rows: 24,
+        target: { kind: "local-home" },
+      });
+      expect(spawned[0]?.file).toBe(realPwsh);
+
+      await regWithComSpecFallback.command(sender, {
+        type: "create",
+        terminalId: "win-2",
+        tabId: "tab-win",
+        cols: 80,
+        rows: 24,
+        target: { kind: "local-home" },
+      });
+      expect(spawned[1]?.file).toBe("C:\\Custom\\cmd.exe");
+    } finally {
+      await regWithQuotedPath.dispose();
+      await regWithComSpecFallback.dispose();
+      await rm(dir, { recursive: true, force: true });
     }
   });
 });

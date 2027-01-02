@@ -43,7 +43,7 @@ export function ImageAttachments({
         {items.map((item) => (
           <li
             key={item.id}
-            className="group/thumb relative size-16 overflow-hidden rounded-xl bg-contrast/[0.04] ring-1 ring-inset ring-contrast/[0.08]"
+            className="group/thumb relative size-16 overflow-hidden rounded-xl bg-contrast/[0.04] ring-1 ring-contrast/[0.08]"
             title={renderMessage(item.error) ?? item.name}
           >
             {item.image ? (

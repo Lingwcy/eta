@@ -20,21 +20,26 @@ export function CommandInput({
   variant?: "default" | "search" | "menu-search";
 }) {
   return (
-    <div className="relative w-full shrink-0">
+    <div
+      className={cn(
+        "relative w-full shrink-0",
+        variant === "search" && "border-b border-contrast/[0.06]",
+      )}
+    >
       {variant !== "default" && (
         <Search
           size={variant === "menu-search" ? 14 : 15}
           aria-hidden="true"
           className={cn(
             "pointer-events-none absolute top-1/2 -translate-y-1/2 text-muted",
-            variant === "menu-search" ? "left-2 stroke-[1.7]" : "left-3",
+            variant === "menu-search" ? "left-2 stroke-[1.7]" : "left-3.5",
           )}
         />
       )}
       <Autocomplete.Input
         className={cn(
           "w-full border-0 bg-transparent px-4 pt-4 pb-3 text-[15px] text-heading outline-none placeholder:text-subtle",
-          variant === "search" && "h-11 py-0 pl-9 text-sm",
+          variant === "search" && "h-11 py-0 pr-4 pl-10 text-sm",
           variant === "menu-search" && "h-7 px-2 py-0 pl-7 text-xs",
         )}
         {...props}
@@ -74,7 +79,12 @@ export function CommandList({
 export function CommandGroupLabel(
   props: Omit<ComponentProps<typeof Autocomplete.GroupLabel>, "className">,
 ) {
-  return <Autocomplete.GroupLabel className="px-2 pt-2.5 pb-1 text-xs text-subtle" {...props} />;
+  return (
+    <Autocomplete.GroupLabel
+      className="px-2.5 pt-2.5 pb-1 text-[11px] font-medium text-subtle"
+      {...props}
+    />
+  );
 }
 export function CommandItem({
   variant = "default",
@@ -105,7 +115,7 @@ export function CommandItem({
         variant === "menu" || variant === "menu-detail"
           ? "cursor-default gap-1.5 rounded-[5px] px-2 text-xs text-heading data-highlighted:bg-menu-selected data-highlighted:text-white data-disabled:opacity-35 [&_svg]:size-3.5 [&_svg]:stroke-[1.7]"
           : variant === "row"
-            ? "cursor-pointer gap-2 rounded-md px-2 py-1 text-[13px] text-strong data-highlighted:bg-contrast/7 data-highlighted:text-foreground data-disabled:opacity-40 [&_svg]:size-3.5 [&_svg]:stroke-[1.7]"
+            ? "cursor-pointer gap-2 rounded-lg px-2.5 py-1.5 text-[13px] text-strong data-highlighted:bg-contrast/[0.07] data-highlighted:text-foreground data-disabled:opacity-40 [&_svg]:size-3.5 [&_svg]:stroke-[1.7]"
             : "cursor-pointer gap-2 rounded-xl px-2.5 py-2 text-sm text-secondary data-highlighted:bg-contrast/7 data-highlighted:text-foreground data-disabled:opacity-40",
         variant === "menu" && "h-[26px]",
         variant === "menu-detail" && "min-h-[26px] py-1",
