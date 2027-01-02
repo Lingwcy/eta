@@ -108,6 +108,7 @@ export function selectRingWindows(
 }
 
 const colors = ["text-success-text-500", "text-info-text-500", "text-warning-text-500"];
+const dotColors = ["bg-success-text-500", "bg-info-text-500", "bg-warning-text-500"];
 
 /** Each window owns a fixed arc; its filled fraction represents the remaining allowance. */
 export function QuotaRing({
@@ -211,19 +212,29 @@ export function SubscriptionQuota({
       content={
         <div className="flex flex-col gap-1.5">
           {groups.map((section, sectionIndex) => (
-            <div key={section.group ?? sectionIndex} className="flex flex-col gap-0.5">
+            <div key={section.group ?? sectionIndex} className="flex flex-col gap-1">
               {section.group && (
                 <span className="text-[10.5px] font-medium text-subtle">{section.group}</span>
               )}
-              {section.windows.map((window, index) => (
-                <div key={window.id} className="flex items-baseline gap-2 font-normal tabular-nums">
-                  <span className={colors[index % colors.length]}>{quotaWindowName(window)}</span>
-                  <span className="font-medium text-heading">{quotaRemainingText(window)}</span>
-                  {window.resetsAt !== undefined && (
-                    <span className="text-subtle">{quotaResetText(window.resetsAt, now)}</span>
-                  )}
-                </div>
-              ))}
+              <div className="grid grid-cols-[minmax(0,1fr)_auto_auto] items-baseline gap-x-3 gap-y-1 font-normal tabular-nums">
+                {section.windows.map((window, index) => (
+                  <div key={window.id} className="contents">
+                    <span className="flex items-center gap-1.5 text-subtle">
+                      <span
+                        aria-hidden="true"
+                        className={`size-1.5 shrink-0 rounded-full ${dotColors[index % dotColors.length]}`}
+                      />
+                      <span className="truncate">{quotaWindowName(window)}</span>
+                    </span>
+                    <span className="text-right font-medium text-heading">
+                      {quotaRemainingText(window)}
+                    </span>
+                    <span className="text-right text-subtle">
+                      {window.resetsAt !== undefined ? quotaResetText(window.resetsAt, now) : ""}
+                    </span>
+                  </div>
+                ))}
+              </div>
             </div>
           ))}
           {loading && !windows.length && <span>{t("settings:subscriptionQuota.loading")}</span>}

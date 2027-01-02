@@ -12,6 +12,7 @@ import { Dialog, DialogContent, DialogFooter, DialogHeader } from "@/components/
 import { Input } from "@/components/ui/input";
 import { SegmentedControl } from "@/components/ui/segmented-control";
 import { Select } from "@/components/ui/select";
+import { Spinner } from "@/components/ui/spinner";
 import { computePlatform, computePlatforms, PlatformIcon } from "./platforms";
 
 interface Props {
@@ -157,6 +158,7 @@ function AddAccountForm({
             {t("compute:action.cancel")}
           </Button>
           <Button size="compact" type="submit" disabled={busy || !canSubmit}>
+            {busy && <Spinner size="xs" />}
             {t("compute:add.submit")}
           </Button>
         </DialogFooter>
