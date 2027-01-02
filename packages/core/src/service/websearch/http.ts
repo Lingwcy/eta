@@ -39,11 +39,17 @@ export class McpToolError extends Error {
   }
 }
 
+const MAX_TIMER_MS = 2_147_483_647;
+
 export function combineAbortSignals(
   signal: AbortSignal | undefined,
   timeoutMs: number,
 ): AbortSignal {
-  const timeout = AbortSignal.timeout(Math.max(1, Math.floor(timeoutMs)));
+  const safeTimeoutMs =
+    typeof timeoutMs === "number" && Number.isFinite(timeoutMs) && timeoutMs > 0
+      ? Math.min(MAX_TIMER_MS, Math.max(1, Math.floor(timeoutMs)))
+      : DEFAULT_FETCH_TIMEOUT_MS;
+  const timeout = AbortSignal.timeout(safeTimeoutMs);
   return signal ? AbortSignal.any([signal, timeout]) : timeout;
 }
 
@@ -144,9 +150,15 @@ export function normalizeDomainFilters(domains?: readonly string[]): string[] {
       .toLowerCase()
       .replace(/^https?:\/\//u, "")
       .replace(/^www\./u, "")
-      .split(/[/?#\s]/u)[0]
+      .split(/[/?#\s:]/u)[0]
       ?.replace(/^\.+|\.+$/gu, "");
-    if (!cleaned || !/^[a-z0-9.-]+\.[a-z]{2,}$/u.test(cleaned)) continue;
+    if (
+      !cleaned ||
+      !/^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)*\.[a-z]{2,}$/u.test(
+        cleaned,
+      )
+    )
+      continue;
     if (seen.has(cleaned)) continue;
     seen.add(cleaned);
     normalized.push(cleaned);
@@ -178,17 +190,21 @@ export async function readBoundedBytes(
   maxBytes: number,
   label: string,
 ): Promise<Uint8Array> {
+  const limit =
+    typeof maxBytes === "number" && Number.isFinite(maxBytes)
+      ? Math.max(0, Math.floor(maxBytes))
+      : MAX_FETCH_RESPONSE_BYTES;
   const headerLength = response.headers.get("content-length")?.trim();
   if (headerLength && /^\d+$/u.test(headerLength)) {
     const declared = Number(headerLength);
-    if (declared > maxBytes) {
+    if (declared > limit) {
       await response.body?.cancel().catch(() => {});
-      throw new BoundedResponseError(label, maxBytes);
+      throw new BoundedResponseError(label, limit);
     }
   }
   if (!response.body) {
     const bytes = new Uint8Array(await response.arrayBuffer());
-    if (bytes.byteLength > maxBytes) throw new BoundedResponseError(label, maxBytes);
+    if (bytes.byteLength > limit) throw new BoundedResponseError(label, limit);
     return bytes;
   }
   const reader = response.body.getReader();
@@ -204,8 +220,9 @@ export async function readBoundedBytes(
       }
       if (!value || value.byteLength === 0) continue;
       total += value.byteLength;
-      if (total > maxBytes) {
-        throw new BoundedResponseError(label, maxBytes);
+      if (total > limit) {
+        chunks.length = 0;
+        throw new BoundedResponseError(label, limit);
       }
       chunks.push(value);
     }
@@ -285,7 +302,10 @@ export async function fetchWithSafeRedirects(
   },
 ): Promise<{ readonly response: Response; readonly finalUrl: string }> {
   const fetchImpl = options.fetchImpl ?? globalThis.fetch;
-  const maxRedirects = options.maxRedirects ?? MAX_REDIRECTS;
+  const maxRedirects =
+    typeof options.maxRedirects === "number" && Number.isFinite(options.maxRedirects)
+      ? Math.max(0, Math.floor(options.maxRedirects))
+      : MAX_REDIRECTS;
   const signal = combineAbortSignals(options.signal, options.timeoutMs);
 
   const runOnce = async (startUrl: URL, startInit: RequestInit) => {
@@ -372,7 +392,7 @@ function extractJsonRpcPayload(
 export function parseMcpToolResult(body: string, toolName: string): unknown {
   let extracted = extractJsonRpcPayload(body);
   if (!extracted) {
-    const normalized = body.replace(/\r\n/gu, "\n");
+    const normalized = body.replace(/\r\n|\r/gu, "\n");
     const events = normalized.split("\n\n");
     for (const block of events) {
       if (!block.trim()) continue;
