@@ -4,6 +4,7 @@ import {
   McpToolError,
   applyDomainOperators,
   canonicalizeResultUrl,
+  combineAbortSignals,
   fetchWithSafeRedirects,
   normalizeDomainFilters,
   parseMcpToolResult,
@@ -210,6 +211,34 @@ describe("websearch http & url hygiene", () => {
     expect(normalizeSearxngUrl("http://localhost:8080/")).toBe("http://localhost:8080");
     expect(normalizeSearxngUrl("http://user:pass@localhost:8080")).toBeUndefined();
     expect(normalizeSearxngUrl("file:///tmp/searxng")).toBeUndefined();
+  });
+
+  test("normalizes non-finite/overflow timeouts, strips domain ports while rejecting malformed labels, and parses CR-delimited SSE", async () => {
+    expect(() => combineAbortSignals(undefined, Number.NaN)).not.toThrow();
+    expect(() => combineAbortSignals(undefined, Number.POSITIVE_INFINITY)).not.toThrow();
+    expect(() => combineAbortSignals(undefined, 1e12)).not.toThrow();
+
+    expect(
+      normalizeDomainFilters([
+        "https://docs.example.com:8443/path",
+        "a..b.com",
+        "-leading.com",
+        "trailing-.com",
+        "valid-sub.example.org",
+      ]),
+    ).toEqual(["docs.example.com", "valid-sub.example.org"]);
+
+    const crSse = [
+      `event: message\rdata: {"jsonrpc":"2.0","id":2,"result":{"content":[{"type":"text","text":"cr-ok"}]}}`,
+      "",
+    ].join("\r");
+    expect(parseMcpToolResult(crSse, "tool")).toEqual({
+      content: [{ type: "text", text: "cr-ok" }],
+    });
+
+    await expect(
+      readBoundedBytes(new Response("hello"), Number.NaN, "test"),
+    ).resolves.toBeInstanceOf(Uint8Array);
   });
 });
 
