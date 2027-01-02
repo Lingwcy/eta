@@ -6,6 +6,12 @@ import type { QuestionRequest, UserAnswer, UserQuestion } from "@eta/core/shared
 import { t } from "@/i18n";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import {
+  ScrollAreaContent,
+  ScrollAreaRoot,
+  ScrollAreaScrollbar,
+  ScrollAreaViewport,
+} from "@/components/ui/scroll-area";
 import { Spinner } from "@/components/ui/spinner";
 import { cn } from "@/lib/utils";
 
@@ -93,8 +99,9 @@ function Question({
         })
       }
       onKeyDown={(event) => {
-        if (event.key !== "Enter" || event.nativeEvent.isComposing) return;
+        if (event.key !== "Enter") return;
         event.preventDefault();
+        if (event.nativeEvent.isComposing || event.keyCode === 229) return;
         onEnter();
       }}
     />
@@ -131,7 +138,7 @@ function Question({
       })}
       {question.options.length ? (
         input && (
-          <div className="flex items-center rounded-[5px] pl-2 focus-within:bg-contrast/[0.06] hover:bg-contrast/[0.06]">
+          <div className="flex items-center rounded-[5px] pl-2 transition-colors duration-(--eta-duration-fast) hover:bg-contrast/[0.06] focus-within:bg-contrast/[0.06]">
             <ChoiceMark chosen={typed} multiple={question.multiple} />
             {input}
           </div>
@@ -181,28 +188,33 @@ function QuestionCard({
     : t("chat:questionNotice.question");
   return (
     <section aria-label={title}>
-      <div
-        ref={body}
-        role="group"
-        aria-label={question.question}
-        tabIndex={-1}
-        className="max-h-[min(320px,40vh)] overflow-y-auto overscroll-contain px-1.5 pt-3 pb-1.5 outline-none"
-      >
-        <Question
-          key={question.id}
-          question={question}
-          answer={answers[index]!}
-          disabled={busy}
-          onChange={(answer) =>
-            setAnswers((current) => current.map((item, at) => (at === index ? answer : item)))
-          }
-          onChosen={() => {
-            if (!last) go(index + 1);
-          }}
-          onEnter={advance}
-        />
-      </div>
-      <div className="flex items-center gap-1.5 border-t border-contrast/[0.06] px-3 pt-2 pb-2">
+      <ScrollAreaRoot>
+        <ScrollAreaViewport
+          ref={body}
+          role="group"
+          aria-label={question.question}
+          tabIndex={-1}
+          className="h-auto max-h-[min(320px,40vh)] px-1.5 pt-3 pb-1.5 outline-none"
+        >
+          <ScrollAreaContent gutter="overlay">
+            <Question
+              key={question.id}
+              question={question}
+              answer={answers[index]!}
+              disabled={busy}
+              onChange={(answer) =>
+                setAnswers((current) => current.map((item, at) => (at === index ? answer : item)))
+              }
+              onChosen={() => {
+                if (!last) go(index + 1);
+              }}
+              onEnter={advance}
+            />
+          </ScrollAreaContent>
+        </ScrollAreaViewport>
+        <ScrollAreaScrollbar />
+      </ScrollAreaRoot>
+      <div className="flex items-center gap-1.5 bg-contrast/[0.025] px-3 py-2">
         <span className="min-w-0 truncate text-[11px] text-subtle">{title}</span>
         {questions.length > 1 && (
           <span className="flex shrink-0 items-center rounded-full bg-contrast/[0.05] px-0.5 text-[11px] text-subtle tabular-nums">

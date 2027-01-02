@@ -2,9 +2,11 @@ import { describeError, localizedMessage, type Message } from "@/i18n/messages";
 import { useTranslation } from "react-i18next";
 import { t } from "@/i18n";
 import { useEffect, useState } from "react";
+import { CircleAlert } from "lucide-react";
 import type { DesktopLibrary } from "../../../../src/bridge.ts";
 import type { SkillCatalog } from "@eta/core/skills/types";
 import type { DesktopSettings } from "../../../../src/shared/settings.ts";
+import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Select } from "@/components/ui/select";
 import { Spinner } from "@/components/ui/spinner";
@@ -135,7 +137,7 @@ export function SkillSettings({
         {catalog?.directories.map(({ path, source, configuredPaths }) => (
           <SettingsRow
             key={path}
-            title={path}
+            title={<span className="font-mono text-xs">{path}</span>}
             description={
               {
                 user: t("settings:skillSettings.userDirectory"),
@@ -254,20 +256,37 @@ export function SkillSettings({
         {!catalog?.skills.length && (
           <SettingsRow
             title={
-              loading
-                ? t("settings:skillSettings.discoveringSkills")
-                : t("settings:skillSettings.noSkillsFound")
+              loading ? (
+                <span className="inline-flex items-center gap-1.5">
+                  <Spinner size="xs" />
+                  <span>{t("settings:skillSettings.discoveringSkills")}</span>
+                </span>
+              ) : (
+                t("settings:skillSettings.noSkillsFound")
+              )
             }
             description={t("settings:skillSettings.placeSkillFoldersContainingSkillMdIn")}
           >
             {null}
           </SettingsRow>
         )}
-        {catalog?.issues.map((issue) => (
-          <SettingsRow key={issue.path} title={issue.path} description={issue.message}>
-            {null}
-          </SettingsRow>
-        ))}
+        {Boolean(catalog?.issues.length) && (
+          <div className="space-y-2 py-2.5">
+            {catalog?.issues.map((issue) => (
+              <Alert key={issue.path} tone="warning" size="compact">
+                <div className="flex items-start gap-2">
+                  <CircleAlert size={13.5} className="mt-0.5 shrink-0" aria-hidden="true" />
+                  <div className="min-w-0 flex-1 space-y-0.5">
+                    <p className="truncate font-mono text-[11px] font-medium" title={issue.path}>
+                      {issue.path}
+                    </p>
+                    <p className="text-xs/4.5 opacity-90">{issue.message}</p>
+                  </div>
+                </div>
+              </Alert>
+            ))}
+          </div>
+        )}
       </SettingsSection>
     </>
   );

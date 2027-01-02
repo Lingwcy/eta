@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
   ArrowUp,
@@ -69,6 +69,7 @@ export function SshFolderPicker({
   const [error, setError] = useState<string>();
   const requestIdRef = useRef(0);
   const currentPathRef = useRef<string | undefined>(undefined);
+  const breadcrumbNavRef = useRef<HTMLElement>(null);
 
   const loadDirectory = useCallback(
     async (targetPath: string | undefined, options?: { pushHistory?: boolean }) => {
@@ -142,6 +143,11 @@ export function SshFolderPicker({
   }, [allEntries, showHidden, filter]);
 
   const crumbs = useMemo(() => (listing ? buildBreadcrumbs(listing.path) : []), [listing]);
+  useLayoutEffect(() => {
+    const nav = breadcrumbNavRef.current;
+    if (!nav) return;
+    nav.scrollLeft = nav.scrollWidth;
+  }, [listing?.path]);
   const triggerLabel = formatFolderTrigger(binding.remoteCwd, homeDir);
   const fullPath = binding.remoteCwd ?? homeDir ?? "~";
   const isAtHome = Boolean(listing && homeDir && listing.path === homeDir);
@@ -269,6 +275,7 @@ export function SshFolderPicker({
           </div>
 
           <nav
+            ref={breadcrumbNavRef}
             aria-label={t("chat:sshFolder.dialogTitle")}
             className="mt-2.5 flex items-center gap-0.5 overflow-x-auto rounded-xl bg-contrast/[0.035] px-2 py-0.5 text-xs [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
           >
@@ -302,12 +309,12 @@ export function SshFolderPicker({
 
           <div className="mt-2.5 overflow-hidden rounded-xl bg-contrast/[0.03]">
             {loading && !listing ? (
-              <div className="flex h-[300px] items-center justify-center gap-2 text-xs text-muted">
+              <div className="flex h-[280px] items-center justify-center gap-2 text-xs text-muted">
                 <Spinner size="xs" />
                 <span>{t("chat:sshFolder.loading")}</span>
               </div>
             ) : error ? (
-              <div className="flex h-[300px] flex-col items-center justify-center gap-3 px-4 text-center">
+              <div className="flex h-[280px] flex-col items-center justify-center gap-3 px-4 text-center">
                 <div className="max-w-sm">
                   <Alert size="compact">{error}</Alert>
                 </div>
@@ -321,7 +328,7 @@ export function SshFolderPicker({
                 </Button>
               </div>
             ) : visibleEntries.length === 0 ? (
-              <div className="flex h-[300px] flex-col items-center justify-center gap-2.5 px-4 text-center">
+              <div className="flex h-[280px] flex-col items-center justify-center gap-2.5 px-4 text-center">
                 <p className="text-xs text-muted">
                   {filter.trim() ? t("chat:sshFolder.noMatches") : t("chat:sshFolder.empty")}
                 </p>
@@ -395,7 +402,7 @@ export function SshFolderPicker({
             )}
           </div>
 
-          <div className="mt-3 flex items-center justify-between gap-3 border-t border-contrast/[0.06] pt-3">
+          <div className="mt-3 flex items-center justify-between gap-3">
             <span
               className="min-w-0 flex-1 truncate font-mono text-[11px] text-subtle"
               title={listing?.path ?? fullPath}
