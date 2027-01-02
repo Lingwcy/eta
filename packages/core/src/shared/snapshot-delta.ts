@@ -11,31 +11,77 @@ export interface SnapshotDelta {
   transcript: { prefix: number; suffix: number; insert: Transcript };
 }
 
+/**
+ * Structural equality for JSON-like snapshot values without JSON.stringify allocation.
+ * Preserved large string references (e.g. 24 MiB base64 images) short-circuit via === in O(1),
+ * and omitted undefined object fields match JSON.stringify semantics.
+ */
+export function sameSnapshotValue(a: unknown, b: unknown): boolean {
+  if (a === b) return true;
+  if (a === null || b === null || typeof a !== "object" || typeof b !== "object") return false;
+  if (Array.isArray(a) || Array.isArray(b)) {
+    if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length) return false;
+    for (let i = 0; i < a.length; i++) {
+      if (!sameSnapshotValue(a[i], b[i])) return false;
+    }
+    return true;
+  }
+  if (
+    typeof (a as { toJSON?: unknown }).toJSON === "function" ||
+    typeof (b as { toJSON?: unknown }).toJSON === "function"
+  ) {
+    return JSON.stringify(a) === JSON.stringify(b);
+  }
+  const recordA = a as Record<string, unknown>;
+  const recordB = b as Record<string, unknown>;
+  const keysA = Object.keys(recordA);
+  const keysB = Object.keys(recordB);
+  let countA = 0;
+  for (const key of keysA) {
+    const valA = recordA[key];
+    if (valA === undefined) continue;
+    countA++;
+    if (!Object.hasOwn(recordB, key)) return false;
+    if (!sameSnapshotValue(valA, recordB[key])) return false;
+  }
+  let countB = 0;
+  for (const key of keysB) {
+    if (recordB[key] !== undefined) countB++;
+  }
+  return countA === countB;
+}
+
 /** Each SSE connection starts with a full snapshot, then replaces only changed transcript entries. */
 export class SnapshotDeltaEncoder {
-  private previous?: string[];
+  private previous?: Transcript;
   private revision = 0;
 
   encode(value: SnapshotResponse) {
     const { transcript, ...snapshot } = value.snapshot;
-    const serialized = transcript.map((entry) => JSON.stringify(entry));
     const previous = this.previous;
-    this.previous = serialized;
+    this.previous = transcript;
     if (!previous) return { event: "snapshot", data: JSON.stringify(value) };
     let prefix = 0;
-    while (
-      prefix < previous.length &&
-      prefix < serialized.length &&
-      previous[prefix] === serialized[prefix]
-    )
-      prefix++;
     let suffix = 0;
-    while (
-      suffix < previous.length - prefix &&
-      suffix < serialized.length - prefix &&
-      previous[previous.length - suffix - 1] === serialized[serialized.length - suffix - 1]
-    )
-      suffix++;
+    if (previous === transcript) {
+      prefix = transcript.length;
+    } else {
+      while (
+        prefix < previous.length &&
+        prefix < transcript.length &&
+        sameSnapshotValue(previous[prefix], transcript[prefix])
+      )
+        prefix++;
+      while (
+        suffix < previous.length - prefix &&
+        suffix < transcript.length - prefix &&
+        sameSnapshotValue(
+          previous[previous.length - suffix - 1],
+          transcript[transcript.length - suffix - 1],
+        )
+      )
+        suffix++;
+    }
     const delta: SnapshotDelta = {
       version: 1,
       base: this.revision,
@@ -82,15 +128,19 @@ export class SnapshotDeltaDecoder {
       !Array.isArray(change.insert)
     )
       throw new Error("Bot snapshot sequence is incomplete; reconnecting.");
+    const unchangedTranscript =
+      change.insert.length === 0 && change.prefix + change.suffix === previous.length;
     this.value = {
       contextTokens: delta.contextTokens,
       snapshot: {
         ...delta.snapshot,
-        transcript: [
-          ...previous.slice(0, change.prefix),
-          ...change.insert,
-          ...previous.slice(previous.length - change.suffix),
-        ],
+        transcript: unchangedTranscript
+          ? previous
+          : [
+              ...previous.slice(0, change.prefix),
+              ...change.insert,
+              ...previous.slice(previous.length - change.suffix),
+            ],
       },
     };
     this.revision = delta.revision;
