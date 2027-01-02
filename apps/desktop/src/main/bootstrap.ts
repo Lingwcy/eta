@@ -421,6 +421,7 @@ async function createLocalDesktopApplication(
           quotaConnections: await quotas.list(),
         };
       },
+      runningSessionCount: () => runs.runningSessionIds().size,
       registerProject: (rootPath: string, name?: string) =>
         run(projects.register({ rootPath, ...(name === undefined ? {} : { name }) })),
       createThread: (

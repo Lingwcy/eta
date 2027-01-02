@@ -139,6 +139,10 @@ export default {
     "后台对话完成、需要你审批或回答、或运行出错时发送系统通知；点击通知可直接打开对应对话。",
   "conversationSettings.notificationSound": "通知声音",
   "conversationSettings.notificationSoundDescription": "收到桌面通知时播放系统提示音。",
+  "conversationSettings.quitSafeguard": "退出保护",
+  "conversationSettings.confirmQuitWhileRunning": "运行中退出前确认",
+  "conversationSettings.confirmQuitWhileRunningDescription":
+    "当本地对话仍在运行时，退出 Eta 前先弹出确认提示。",
   "permissionSettings.approvalForAccessOutsideTheSandbox": "越界请求审批",
   "permissionSettings.approver": "审批人",
   "permissionSettings.whoDecidesWhenTheAgentRequestsAccess":

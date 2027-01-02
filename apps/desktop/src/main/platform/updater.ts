@@ -20,6 +20,7 @@ export function createUpdater(options: {
   backend: Backend | undefined;
   autoCheck: boolean;
   broadcast: (state: UpdateState) => void;
+  onBeforeInstall?: () => void;
 }) {
   const { backend, broadcast } = options;
   let state: UpdateState = backend ? { status: "idle" } : { status: "unsupported" };
@@ -129,6 +130,7 @@ export function createUpdater(options: {
     install() {
       if (disposed || !backend || state.status !== "downloaded")
         throw new LocalizedError("errors:updater.thereIsNoUpdateToInstall");
+      options.onBeforeInstall?.();
       backend.quitAndInstall();
     },
     setAutoCheck: (enabled: boolean) => schedule(Boolean(backend) && enabled),

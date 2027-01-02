@@ -26,6 +26,7 @@ import {
   type DesktopNotificationRequest,
 } from "../../shared/notifications.ts";
 import type { DesktopNotificationsController } from "../platform/notifications.ts";
+import type { QuitGuard } from "../platform/quit-guard.ts";
 import { TerminalCommandSchema, type TerminalCommand } from "../../shared/terminal.ts";
 import {
   clampTerminalCols,
@@ -99,6 +100,7 @@ export function registerDesktopIpc({
   appearance,
   terminals,
   notifications,
+  quitGuard,
 }: {
   service: () => DesktopApplication;
   updater: () => Updater | undefined;
@@ -107,6 +109,7 @@ export function registerDesktopIpc({
   appearance: ReturnType<typeof createAppearanceController>;
   terminals: TerminalRegistry;
   notifications?: DesktopNotificationsController;
+  quitGuard?: Pick<QuitGuard, "configure">;
 }) {
   const openWindow = windows.open;
   ipcMain.handle("eta:appearance", () => commandReply(async () => appearance.snapshot()));
@@ -127,6 +130,7 @@ export function registerDesktopIpc({
           enabled: updated.desktopNotifications !== false,
           sound: updated.desktopNotificationSound !== false,
         });
+        quitGuard?.configure(updated.confirmQuitWhileRunning !== false);
         await mainI18n.changeLanguage(updated.locale ?? defaultLocale);
         notifyLibrary();
       }

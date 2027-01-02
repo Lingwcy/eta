@@ -12,12 +12,14 @@ export function ConversationSettings({
   onTitleModelChange,
   onDesktopNotificationsChange,
   onDesktopNotificationSoundChange,
+  onConfirmQuitWhileRunningChange,
 }: {
   library: DesktopLibrary;
   busy: boolean;
   onTitleModelChange: (model: DesktopSettings["titleModel"]) => void;
   onDesktopNotificationsChange: (enabled: boolean) => void;
   onDesktopNotificationSoundChange: (enabled: boolean) => void;
+  onConfirmQuitWhileRunningChange: (enabled: boolean) => void;
 }) {
   useTranslation();
   const selected = library.settings.titleModel;
@@ -26,6 +28,7 @@ export function ConversationSettings({
   );
   const notificationsEnabled = library.settings.desktopNotifications !== false;
   const notificationSoundEnabled = library.settings.desktopNotificationSound !== false;
+  const confirmQuitWhileRunning = library.settings.confirmQuitWhileRunning !== false;
   return (
     <>
       <SettingsSection title={t("settings:conversationSettings.chatTitles")}>
@@ -86,6 +89,19 @@ export function ConversationSettings({
             />
           </SettingsRow>
         )}
+      </SettingsSection>
+      <SettingsSection title={t("settings:conversationSettings.quitSafeguard")}>
+        <SettingsRow
+          title={t("settings:conversationSettings.confirmQuitWhileRunning")}
+          description={t("settings:conversationSettings.confirmQuitWhileRunningDescription")}
+        >
+          <Switch
+            checked={confirmQuitWhileRunning}
+            disabled={busy}
+            aria-label={t("settings:conversationSettings.confirmQuitWhileRunning")}
+            onCheckedChange={onConfirmQuitWhileRunningChange}
+          />
+        </SettingsRow>
       </SettingsSection>
     </>
   );

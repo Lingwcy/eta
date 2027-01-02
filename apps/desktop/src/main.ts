@@ -1,6 +1,7 @@
 import { createAppearanceController } from "./main/platform/appearance.ts";
 import { LocalizedError } from "./shared/i18n/messages.ts";
 import { createBackgroundResidence } from "./main/platform/background.ts";
+import { createQuitGuard } from "./main/platform/quit-guard.ts";
 import { resolve } from "node:path";
 import {
   app,
@@ -34,12 +35,11 @@ import { createElectronBrowser } from "./main/browser/control.ts";
 
 let agentService: DesktopApplication | undefined;
 let updater: Updater | undefined;
-let quitting = false;
 let ready = false;
 let startup: Promise<void> | undefined;
 
 function service() {
-  if (quitting) throw new LocalizedError("errors:main.etaIsShuttingDown");
+  if (quitGuard.isQuitting()) throw new LocalizedError("errors:main.etaIsShuttingDown");
   if (!agentService) throw new LocalizedError("errors:main.theAgentIsNotReadyYet");
   return agentService;
 }
@@ -71,7 +71,7 @@ const windows = createDesktopWindows(
     subscriptions.disposeWindow(contentsId);
     notifications.clearWindow(contentsId);
   },
-  () => quitting,
+  () => quitGuard.isQuitting(),
   appearance.snapshot,
   (contentsId) => {
     void terminals.disposeWindow(contentsId);
@@ -85,7 +85,7 @@ const openWindow = windows.open;
 const background = createBackgroundResidence({
   platform: process.platform,
   open: () => {
-    if (ready && !quitting) openWindow();
+    if (ready && !quitGuard.isQuitting()) openWindow();
   },
   quit: () => app.quit(),
   windowCount: () => BrowserWindow.getAllWindows().length,
@@ -114,7 +114,7 @@ function refreshBackground() {
   void agentService
     ?.library()
     .then(({ settings }) => {
-      if (!quitting && revision === backgroundRevision) {
+      if (!quitGuard.isQuitting() && revision === backgroundRevision) {
         void mainI18n.changeLanguage(settings.locale ?? defaultLocale);
         background.configure(settings.backgroundOnClose === true);
         background.refresh();
@@ -139,6 +139,52 @@ function notifyLibrary(reason?: "credentials") {
   }
 }
 
+const quitGuard = createQuitGuard({
+  runningCount: () => agentService?.runningSessionCount?.() ?? 0,
+  confirm: async (count) => {
+    const parent =
+      BrowserWindow.getFocusedWindow() ??
+      BrowserWindow.getAllWindows().find((candidate) => !candidate.isDestroyed());
+    const options = {
+      type: "warning" as const,
+      buttons: [t("native:quitGuard.keepRunning"), t("native:quitGuard.quit")],
+      defaultId: 0,
+      cancelId: 0,
+      noLink: true,
+      title: t("native:quitGuard.title"),
+      message: t("native:quitGuard.message", { count }),
+      detail: t("native:quitGuard.detail"),
+    };
+    const result = parent
+      ? await dialog.showMessageBox(parent, options)
+      : await dialog.showMessageBox(options);
+    return result.response === 1;
+  },
+  shutdown: async () => {
+    background.dispose();
+    stopSettingsSubscription?.();
+    notifications.dispose();
+    appearance.dispose();
+    updater?.dispose();
+    windows.dispose();
+    subscriptions.dispose();
+    const terminalShutdown = terminals.dispose();
+    const results = await Promise.allSettled([
+      terminalShutdown,
+      (startup ?? Promise.resolve()).then(() => agentService?.close()),
+    ]);
+    for (const result of results) {
+      if (result.status === "rejected") console.error("Eta shutdown failed", result.reason);
+    }
+  },
+  quit: () => app.quit(),
+  onCancel: () => {
+    if (ready && !background.keepRunning() && BrowserWindow.getAllWindows().length === 0) {
+      openWindow();
+    }
+  },
+});
+
 registerDesktopIpc({
   service,
   updater: () => updater,
@@ -147,6 +193,7 @@ registerDesktopIpc({
   appearance,
   terminals,
   notifications,
+  quitGuard,
 });
 
 if (process.argv.includes("--eta-computer-overlay")) {
@@ -163,30 +210,10 @@ if (process.argv.includes("--eta-computer-overlay")) {
   app.on("window-all-closed", () => {
     if (!background.keepRunning()) app.quit();
   });
+  // 推迟到下一个宏任务：清理很快完成时，微任务里的 app.quit() 会重入仍在执行的 Browser::Quit，
+  // 外层随后把 is_quitting_ 覆盖回 false，窗口全部关闭后进程却不退出（SIGTERM 和 quitAndInstall 都会触发）
   app.on("before-quit", (event) => {
-    if (quitting) return;
-    event.preventDefault();
-    quitting = true;
-    background.dispose();
-    stopSettingsSubscription?.();
-    notifications.dispose();
-    appearance.dispose();
-    updater?.dispose();
-    windows.dispose();
-    subscriptions.dispose();
-    const terminalShutdown = terminals.dispose();
-    void Promise.allSettled([
-      terminalShutdown,
-      (startup ?? Promise.resolve()).then(() => agentService?.close()),
-    ])
-      .then((results) => {
-        for (const result of results) {
-          if (result.status === "rejected") console.error("Eta shutdown failed", result.reason);
-        }
-      })
-      // 推迟到下一个宏任务：清理很快完成时，微任务里的 app.quit() 会重入仍在执行的 Browser::Quit，
-      // 外层随后把 is_quitting_ 覆盖回 false，窗口全部关闭后进程却不退出（SIGTERM 和 quitAndInstall 都会触发）
-      .finally(() => setImmediate(() => app.quit()));
+    quitGuard.handleBeforeQuit(event);
   });
 
   // 记录启动 Promise，用于在 before-quit 钩子中等待启动完成后再安全关闭服务
@@ -198,7 +225,7 @@ if (process.argv.includes("--eta-computer-overlay")) {
       // 导致缺少 node/git/brew 等路径。开发模式下从终端启动已继承完整 PATH，改为后台补全不阻塞窗口弹出。
       if (!app.isPackaged && process.env.ETA_WEB_URL) {
         void resolveShellPath().then((shellPath) => {
-          if (shellPath && !quitting) process.env.PATH = shellPath;
+          if (shellPath && !quitGuard.isQuitting()) process.env.PATH = shellPath;
         });
       } else {
         const shellPath = await resolveShellPath();
@@ -254,28 +281,31 @@ if (process.argv.includes("--eta-computer-overlay")) {
         backend: app.isPackaged ? (await import("electron-updater")).autoUpdater : undefined,
         autoCheck: false,
         broadcast: notifyUpdate,
+        onBeforeInstall: () => quitGuard.bypassConfirmation(),
       });
 
       // 7. 标记就绪状态；若启动过程中未收到退出信号，则打开初始窗口
       const initialSettings = (await agentService.library()).settings;
       await mainI18n.changeLanguage(initialSettings.locale ?? defaultLocale);
       background.configure(initialSettings.backgroundOnClose === true);
-      if (!quitting) {
+      if (!quitGuard.isQuitting()) {
         appearance.configure(initialSettings.theme ?? "system");
         notifications.configure({
           enabled: initialSettings.desktopNotifications !== false,
           sound: initialSettings.desktopNotificationSound !== false,
         });
+        quitGuard.configure(initialSettings.confirmQuitWhileRunning !== false);
         stopSettingsSubscription = agentService.subscribeSettings((settings) => {
           appearance.configure(settings.theme ?? "system");
           notifications.configure({
             enabled: settings.desktopNotifications !== false,
             sound: settings.desktopNotificationSound !== false,
           });
+          quitGuard.configure(settings.confirmQuitWhileRunning !== false);
         });
       }
       ready = true;
-      if (!quitting) openWindow();
+      if (!quitGuard.isQuitting()) openWindow();
 
       // 8. 读取设置后再开启自动检查；更新器出错不能阻断启动
       void agentService.library().then(
@@ -286,6 +316,7 @@ if (process.argv.includes("--eta-computer-overlay")) {
     .catch((error: unknown) => {
       // 启动阶段致命异常兜底：弹窗提示用户并退出应用，防止出现僵尸进程
       dialog.showErrorBox(t("native:startup.failed"), errorMessage(error));
+      quitGuard.bypassConfirmation();
       app.quit();
     });
 }

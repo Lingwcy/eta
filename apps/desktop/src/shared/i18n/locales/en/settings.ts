@@ -149,6 +149,10 @@ export default {
   "conversationSettings.notificationSound": "Notification sound",
   "conversationSettings.notificationSoundDescription":
     "Play the system notification sound when an alert arrives.",
+  "conversationSettings.quitSafeguard": "Quit safeguard",
+  "conversationSettings.confirmQuitWhileRunning": "Confirm before quitting",
+  "conversationSettings.confirmQuitWhileRunningDescription":
+    "Ask for confirmation before quitting Eta while local chats are still running.",
   "permissionSettings.approvalForAccessOutsideTheSandbox":
     "Approval for access outside the sandbox",
   "permissionSettings.approver": "Approver",

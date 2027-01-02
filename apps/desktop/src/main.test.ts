@@ -21,12 +21,18 @@ const state = vi.hoisted(() => ({
     threadFile: vi.fn(),
     resolveWorkspaceFilePath: vi.fn(),
     renameThread: vi.fn(),
+    updateSettings: vi.fn(async (patch: Record<string, unknown>) => patch),
+    runningSessionCount: vi.fn(() => 0),
+    close: vi.fn(async () => {}),
     subscribeLibrary: vi.fn(),
     subscribeSettings: vi.fn(() => () => {}),
     subscribeSchedules: vi.fn(),
     openSkillsDirectory: vi.fn(),
     library: vi.fn(async () => ({ settings: {} })),
   },
+  appListeners: new Map<string, (...args: unknown[]) => void>(),
+  appQuit: vi.fn(),
+  showMessageBox: vi.fn(async () => ({ response: 0 })),
   openDirectory: undefined as ((path: string) => Promise<void>) | undefined,
   shell: { openPath: vi.fn(), showItemInFolder: vi.fn(), openExternal: vi.fn() },
 }));
@@ -75,6 +81,9 @@ vi.mock("electron", async () => {
     static getAllWindows() {
       return state.windows.filter((window) => !(window as Window).destroyed);
     }
+    static getFocusedWindow() {
+      return this.getAllWindows()[0] ?? null;
+    }
     static fromWebContents(contents: { id: number }) {
       return this.getAllWindows().find((window) => window.webContents.id === contents.id);
     }
@@ -91,15 +100,18 @@ vi.mock("electron", async () => {
       whenReady: async () => {},
       getAppPath: () => "/eta",
       getPath: () => "/eta/data",
-      on: vi.fn(),
-      quit: vi.fn(),
+      on: vi.fn((event: string, listener: (...args: unknown[]) => void) => {
+        state.appListeners.set(event, listener);
+      }),
+      quit: state.appQuit,
     },
     shell: state.shell,
-    dialog: { showErrorBox: vi.fn() },
+    dialog: { showErrorBox: vi.fn(), showMessageBox: state.showMessageBox },
     ipcMain: {
       handle: (channel: string, handler: (...args: unknown[]) => Promise<unknown>) =>
         state.handlers.set(channel, handler),
       on: vi.fn(),
+      off: vi.fn(),
     },
   };
 });
@@ -110,6 +122,14 @@ beforeEach(async () => {
   state.windows.length = 0;
   state.handlers.clear();
   state.managers.clear();
+  state.appListeners.clear();
+  state.appQuit.mockReset();
+  state.showMessageBox.mockReset().mockResolvedValue({ response: 0 });
+  state.service.runningSessionCount.mockReset().mockReturnValue(0);
+  state.service.close.mockReset().mockResolvedValue(undefined);
+  state.service.updateSettings
+    .mockReset()
+    .mockImplementation(async (patch: Record<string, unknown>) => patch);
   state.service.threadFile.mockReset().mockResolvedValue("/eta/data/sessions/one/main.jsonl");
   state.service.resolveWorkspaceFilePath.mockReset().mockResolvedValue("/eta/workspace/main.ts");
   state.shell.showItemInFolder.mockReset();
@@ -350,4 +370,35 @@ test("eta:open-file-target validates inputs, checks existence, and invokes revea
   } finally {
     await rm(dir, { recursive: true, force: true });
   }
+});
+
+test("before-quit confirms when local chats are running and honors settings toggle", async () => {
+  const window = state.windows[0]!;
+  const beforeQuit = state.appListeners.get("before-quit");
+  expect(beforeQuit).toBeTypeOf("function");
+
+  state.service.runningSessionCount.mockReturnValue(2);
+  state.showMessageBox.mockResolvedValueOnce({ response: 0 });
+
+  const canceledEvent = { preventDefault: vi.fn() };
+  beforeQuit!(canceledEvent);
+  expect(canceledEvent.preventDefault).toHaveBeenCalledOnce();
+  await vi.waitFor(() => expect(state.showMessageBox).toHaveBeenCalledOnce());
+  expect(state.service.close).not.toHaveBeenCalled();
+  expect(state.appQuit).not.toHaveBeenCalled();
+
+  // Disabling confirmQuitWhileRunning through IPC allows quitting without a confirmation dialog.
+  expect(
+    await call("eta:command", window, {
+      type: "settings",
+      patch: { confirmQuitWhileRunning: false },
+    }),
+  ).toMatchObject({ ok: true });
+
+  const confirmedEvent = { preventDefault: vi.fn() };
+  beforeQuit!(confirmedEvent);
+  expect(confirmedEvent.preventDefault).toHaveBeenCalledOnce();
+  await vi.waitFor(() => expect(state.appQuit).toHaveBeenCalledOnce());
+  expect(state.service.close).toHaveBeenCalledOnce();
+  expect(state.showMessageBox).toHaveBeenCalledOnce();
 });

@@ -84,6 +84,9 @@ export const settingsPanels = {
       onDesktopNotificationSoundChange={(desktopNotificationSound) =>
         update(props, { desktopNotificationSound })
       }
+      onConfirmQuitWhileRunningChange={(confirmQuitWhileRunning) =>
+        update(props, { confirmQuitWhileRunning })
+      }
     />
   ),
   permissions: (props) => (

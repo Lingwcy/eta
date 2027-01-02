@@ -157,3 +157,25 @@ test("recovers from checkForUpdates rejection when backend does not emit an erro
   expect(await updater.check()).toEqual({ status: "not-available" });
   expect(backend.checkForUpdates).toHaveBeenCalledTimes(2);
 });
+
+test("invokes onBeforeInstall only when an update is downloaded and about to install", () => {
+  const backend = new FakeBackend();
+  const onBeforeInstall = vi.fn();
+  const updater = createUpdater({
+    backend: backend as unknown as Parameters<typeof createUpdater>[0]["backend"],
+    autoCheck: false,
+    broadcast: () => {},
+    onBeforeInstall,
+  });
+
+  expect(() => updater.install()).toThrow();
+  expect(onBeforeInstall).not.toHaveBeenCalled();
+
+  backend.emit("update-downloaded", { version: "0.0.5" });
+  updater.install();
+  expect(onBeforeInstall).toHaveBeenCalledOnce();
+  expect(backend.quitAndInstall).toHaveBeenCalledOnce();
+  expect(onBeforeInstall.mock.invocationCallOrder[0]).toBeLessThan(
+    backend.quitAndInstall.mock.invocationCallOrder[0]!,
+  );
+});

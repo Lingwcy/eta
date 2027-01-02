@@ -74,6 +74,8 @@ Eta sends a system notification when a background chat finishes responding, enco
 
 Turn desktop notifications or notification sounds on or off in **Settings → Conversations**.
 
+Eta also asks for confirmation before quitting while local chats are still running; you can turn this safeguard off in **Settings → Conversations**.
+
 ## Context mentions, slash commands, and attachments
 
 Type **@** at the start of a message or after a space to attach workspace context without copying paths manually:
