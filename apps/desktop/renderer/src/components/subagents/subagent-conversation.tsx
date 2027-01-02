@@ -13,9 +13,29 @@ import { appendQuoteToDraft, focusComposerTextarea } from "@/components/chat/cha
 import { CompositeInput } from "@/components/input";
 import { Button } from "@/components/ui/button";
 import { Alert } from "@/components/ui/alert";
+import { RunningIndicator } from "@/components/ui/running-indicator";
 import { ToastNotice } from "@/components/ui/toast";
+import { cn } from "@/lib/utils";
 import { subagentStatus } from "./subagent-status";
 import { ApprovalNotice } from "@/components/chat/approval-notice";
+
+const statusDots: Record<SubagentSummary["status"], string> = {
+  running: "bg-brand",
+  queued: "bg-contrast/30",
+  paused: "bg-warning-500",
+  completed: "bg-success-500",
+  failed: "bg-danger-500",
+  stopped: "bg-contrast/25",
+};
+
+const statusBadgeText: Record<SubagentSummary["status"], string> = {
+  running: "text-heading",
+  queued: "text-subtle",
+  paused: "text-warning-text-600",
+  completed: "text-success-text-600",
+  failed: "text-danger-text-600",
+  stopped: "text-muted",
+};
 
 export function SubagentConversation({
   threadId,
@@ -143,15 +163,40 @@ export function SubagentConversation({
           "inspector:subagentConversation.theSubagentActionCouldNotBeCompleted",
         )}
       />
-      <div className="flex shrink-0 flex-wrap items-center justify-between gap-1 border-b border-border-soft px-3 py-2">
-        <Button variant="ghost" size="compact" onClick={onBack}>
-          <ArrowLeft size={14} />
+      <div className="flex h-10 shrink-0 items-center justify-between gap-2 border-b border-contrast/[0.06] px-2.5">
+        <Button variant="ghost-muted" size="compact" onClick={onBack}>
+          <ArrowLeft size={13.5} aria-hidden="true" />
           {t("inspector:subagentConversation.mainChat")}
         </Button>
-        <span className="min-w-0 flex-1 truncate text-xs text-secondary" title={child.path}>
-          {child.path}
+        <span className="min-w-0 flex-1 truncate text-xs" title={child.path}>
+          {child.path.includes("/") ? (
+            <>
+              <span className="text-muted">
+                {child.path.slice(0, child.path.lastIndexOf("/") + 1)}
+              </span>
+              <span className="font-medium text-heading">
+                {child.path.slice(child.path.lastIndexOf("/") + 1)}
+              </span>
+            </>
+          ) : (
+            <span className="font-medium text-heading">{child.path}</span>
+          )}
         </span>
-        <span role="status" className="shrink-0 text-xs text-subtle">
+        <span
+          role="status"
+          className={cn(
+            "inline-flex shrink-0 items-center gap-1.5 rounded-full bg-contrast/[0.045] px-2 py-0.5 text-[11px] font-medium",
+            statusBadgeText[child.status],
+          )}
+        >
+          {running ? (
+            <RunningIndicator active={active} />
+          ) : (
+            <span
+              className={cn("size-1.5 shrink-0 rounded-full", statusDots[child.status])}
+              aria-hidden="true"
+            />
+          )}
           {subagentStatus()[child.status]}
         </span>
       </div>

@@ -34,16 +34,8 @@ import { InspectorToolbar } from "@/components/inspector/inspector-tabs";
 import { ToastNotice } from "@/components/ui/toast";
 import { cn } from "@/lib/utils";
 
-/** Row treatment matches the rest of Eta: compact type, one meta line, hover surface. */
-function GitHubRow({
-  kind,
-  item,
-  separated,
-}: {
-  kind: GitHubKind;
-  item: GitHubItem;
-  separated: boolean;
-}) {
+/** Row treatment matches the rest of Eta: compact type, one meta line, flat tonal hover. */
+function GitHubRow({ kind, item }: { kind: GitHubKind; item: GitHubItem }) {
   useTranslation();
   const merged = item.state === "merged";
   const closed = item.state === "closed";
@@ -68,12 +60,7 @@ function GitHubRow({
         : "text-success-text-600";
   const state = t(`inspector:githubPanel.state.${item.state}`);
   return (
-    <article
-      className={cn(
-        "group flex items-start gap-2 rounded-lg px-1.5 py-1.5 transition-colors hover:bg-surface-subtle/70",
-        separated && "border-t border-border-soft",
-      )}
-    >
+    <article className="group flex items-start gap-2 rounded-lg px-2 py-2 transition-colors duration-(--eta-duration-fast) hover:bg-contrast/[0.04]">
       <StateIcon size={14} className={cn("mt-[3px] shrink-0", tone)} aria-hidden="true" />
       <div className="min-w-0 flex-1">
         <a
@@ -81,36 +68,42 @@ function GitHubRow({
           target="_blank"
           rel="noreferrer"
           aria-label={`${item.title} · #${item.number} · ${state}`}
-          className="flex min-w-0 items-baseline gap-1.5 outline-none"
+          className="flex min-w-0 items-baseline gap-1.5 rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-focus-ring-400/70"
         >
-          <span className="line-clamp-2 min-w-0 text-xs font-medium text-heading decoration-border-strong underline-offset-2 group-hover:underline">
+          <span className="line-clamp-2 min-w-0 text-xs font-medium text-heading decoration-contrast/30 underline-offset-2 group-hover:underline">
             {item.title}
           </span>
-          <span className="shrink-0 text-[11px] tabular-nums text-secondary">#{item.number}</span>
+          <span className="shrink-0 text-[11px] tabular-nums text-muted">#{item.number}</span>
         </a>
         <p className="mt-0.5 flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-1 text-[11px] text-secondary">
           <span className="max-w-32 truncate">{item.author}</span>
-          <span aria-hidden="true">·</span>
+          <span className="text-muted" aria-hidden="true">
+            ·
+          </span>
           <span className="tabular-nums">
             {new Date(item.updatedAt).toLocaleDateString(currentFormatLocale())}
           </span>
           {item.draft && (
-            <span className="rounded-full bg-surface-subtle px-1.5 py-px text-[10px] text-secondary">
+            <span className="rounded-full bg-contrast/[0.055] px-1.5 py-px text-[10.5px] font-medium text-subtle">
               {t("inspector:githubPanel.draftBadge")}
             </span>
           )}
           {item.labels.map((label) => (
             <span
               key={label}
-              className="max-w-32 truncate rounded-full bg-surface-subtle px-1.5 py-px text-[10px] text-secondary"
+              className="max-w-32 truncate rounded-full bg-contrast/[0.055] px-1.5 py-px text-[10.5px] font-medium text-subtle"
             >
               {label}
             </span>
           ))}
         </p>
         {item.head && (
-          <p className="mt-0.5 truncate font-mono text-[10.5px] text-secondary">
-            {item.head} <span aria-hidden="true">→</span> {item.base}
+          <p className="mt-0.5 truncate font-mono text-[10.5px] text-subtle">
+            {item.head}{" "}
+            <span className="text-muted" aria-hidden="true">
+              →
+            </span>{" "}
+            {item.base}
           </p>
         )}
       </div>
@@ -197,19 +190,23 @@ export function GitHubPanel({
       <InspectorToolbar>
         <Button
           variant="ghost"
-          size="toolbar"
+          size="compact"
+          selected={kind === "pulls"}
           aria-pressed={kind === "pulls"}
           onClick={() => setKind("pulls")}
         >
-          <span className={kind === "pulls" ? "text-heading" : "text-muted"}>PR</span>
+          <span className={kind === "pulls" ? "font-medium text-heading" : "text-muted"}>PR</span>
         </Button>
         <Button
           variant="ghost"
-          size="toolbar"
+          size="compact"
+          selected={kind === "issues"}
           aria-pressed={kind === "issues"}
           onClick={() => setKind("issues")}
         >
-          <span className={kind === "issues" ? "text-heading" : "text-muted"}>Issues</span>
+          <span className={kind === "issues" ? "font-medium text-heading" : "text-muted"}>
+            Issues
+          </span>
         </Button>
         <Menu>
           <MenuTrigger
@@ -342,9 +339,9 @@ export function GitHubPanel({
               })}
             </p>
           )}
-          <div className="flex flex-col">
-            {page.items.map((item, index) => (
-              <GitHubRow key={item.number} kind={kind} item={item} separated={index > 0} />
+          <div className="flex flex-col gap-0.5">
+            {page.items.map((item) => (
+              <GitHubRow key={item.number} kind={kind} item={item} />
             ))}
           </div>
           {page.nextCursor && (

@@ -385,7 +385,7 @@ export function SshFolderPicker({
             )}
           </div>
 
-          <div className="mt-3 flex items-center justify-between gap-3 border-t border-border-soft pt-3">
+          <div className="mt-3 flex items-center justify-between gap-3 border-t border-contrast/[0.06] pt-3">
             <span
               className="min-w-0 flex-1 truncate font-mono text-[11px] text-subtle"
               title={listing?.path ?? fullPath}
