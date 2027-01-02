@@ -52,10 +52,16 @@ const EXTENSION_LANGUAGES: Readonly<Record<string, string>> = {
   xml: "xml",
 };
 
+function normalizeLineNumber(value: number): number {
+  return Number.isFinite(value) ? Math.max(1, Math.trunc(value)) : 1;
+}
+
 /** Normalizes a Pierre line selection (including reversed drags) into an ordered range and side. */
 export function normalizeDiffSelection(range: SelectedLineRange): NormalizedDiffSelection {
-  const start = Math.max(1, Math.min(range.start, range.end));
-  const end = Math.max(1, Math.max(range.start, range.end));
+  const first = normalizeLineNumber(range.start);
+  const second = normalizeLineNumber(range.end);
+  const start = Math.min(first, second);
+  const end = Math.max(first, second);
   const rawSide = range.endSide ?? range.side;
   const side: AnnotationSide = rawSide === "deletions" ? "deletions" : "additions";
   return { startLine: start, endLine: end, side };
@@ -63,7 +69,7 @@ export function normalizeDiffSelection(range: SelectedLineRange): NormalizedDiff
 
 /** Formats a compact file-and-line reference (`path:L12` or `path:L12-L18`). */
 export function formatDiffLineRange(path: string, selection: NormalizedDiffSelection): string {
-  const cleanPath = path.trim() || "diff";
+  const cleanPath = path.replace(/[\r\n]+/gu, " ").trim() || "diff";
   return selection.startLine === selection.endLine
     ? `${cleanPath}:L${selection.startLine}`
     : `${cleanPath}:L${selection.startLine}-L${selection.endLine}`;
@@ -89,7 +95,9 @@ export function extractDiffExcerpt(
   selection: NormalizedDiffSelection,
   maxLines = MAX_DIFF_EXCERPT_LINES,
 ): DiffExcerptResult {
-  const limit = Math.max(1, maxLines);
+  const limit = Number.isFinite(maxLines)
+    ? Math.max(1, Math.trunc(maxLines))
+    : MAX_DIFF_EXCERPT_LINES;
   const sideLines =
     selection.side === "deletions" ? fileDiff.deletionLines : fileDiff.additionLines;
   const collected: string[] = [];
@@ -130,6 +138,18 @@ function safeBacktickFence(content: string): string {
   return "`".repeat(maxRun + 1);
 }
 
+function safeInlineCode(content: string): string {
+  let maxRun = 0;
+  for (const match of content.matchAll(/`+/gu)) {
+    if (match[0].length > maxRun) maxRun = match[0].length;
+  }
+  const delimiter = "`".repeat(maxRun + 1);
+  const needsPadding = content.startsWith("`") || content.endsWith("`");
+  return needsPadding
+    ? `${delimiter} ${content} ${delimiter}`
+    : `${delimiter}${content}${delimiter}`;
+}
+
 /** Formats an inline diff review comment or line quote for insertion into the chat composer. */
 export function formatDiffReviewSnippet({
   path,
@@ -147,7 +167,7 @@ export function formatDiffReviewSnippet({
   const trimmedComment = comment.trim();
   const parts: string[] = [];
 
-  parts.push(`\`${ref}\`${sideTag}:`);
+  parts.push(`${safeInlineCode(ref)}${sideTag}:`);
 
   if (excerpt.lines.length > 0) {
     const body = excerpt.truncated ? [...excerpt.lines, "…"].join("\n") : excerpt.lines.join("\n");
