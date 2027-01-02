@@ -88,6 +88,8 @@ export function DiffCommentComposer({
           placeholder={t("diff:comment.placeholder")}
           onChange={(event) => setComment(event.target.value)}
           onKeyDown={(event) => {
+            // Let active IME composition handle Enter / Escape / shortcuts without cancelling or submitting.
+            if (event.nativeEvent.isComposing || event.keyCode === 229) return;
             if (event.key === "Escape") {
               event.preventDefault();
               event.stopPropagation();
@@ -95,14 +97,7 @@ export function DiffCommentComposer({
               return;
             }
             if (event.key === "Enter" && !event.shiftKey && !event.altKey) {
-              if (event.metaKey || event.ctrlKey) {
-                event.preventDefault();
-                if (canSubmit) formRef.current?.requestSubmit();
-                return;
-              }
-              // Guard IME confirmation Enter strokes before submitting inline review comments.
               event.preventDefault();
-              if (event.nativeEvent.isComposing || event.keyCode === 229) return;
               if (canSubmit) formRef.current?.requestSubmit();
             }
           }}

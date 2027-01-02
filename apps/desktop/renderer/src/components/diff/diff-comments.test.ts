@@ -329,3 +329,152 @@ test("DiffPreview opens an inline review composer via Pierre's gutter button and
   expect(onAddToChat.mock.calls[0]![0]).toContain("Cap backoff via a named constant.");
   expect(container.querySelector("[data-diff-comment-composer]")).toBeNull();
 });
+
+test("diff comment helpers sanitize non-finite line ranges, NaN maxLines, and paths with backticks or newlines", () => {
+  expect(normalizeDiffSelection({ start: Number.NaN, end: 4.9, side: "additions" })).toEqual({
+    startLine: 1,
+    endLine: 4,
+    side: "additions",
+  });
+  expect(
+    normalizeDiffSelection({ start: Number.POSITIVE_INFINITY, end: -2, side: "deletions" }),
+  ).toEqual({
+    startLine: 1,
+    endLine: 1,
+    side: "deletions",
+  });
+
+  const longPatch = [
+    "diff --git a/src/long.ts b/src/long.ts",
+    "--- a/src/long.ts",
+    "+++ b/src/long.ts",
+    "@@ -0,0 +1,30 @@",
+    ...Array.from({ length: 30 }, (_, i) => `+const line${i + 1} = ${i + 1};`),
+  ].join("\n");
+  const longDiff = parsePatchFiles(longPatch)[0]!.files[0]!;
+  const bounded = extractDiffExcerpt(
+    longDiff,
+    { startLine: 1, endLine: 30, side: "additions" },
+    Number.NaN,
+  );
+  expect(bounded.lines).toHaveLength(24);
+  expect(bounded.truncated).toBe(true);
+
+  const snippet = formatDiffReviewSnippet({
+    path: "src/`weird`\npath.ts",
+    selection: { startLine: 2, endLine: 2, side: "additions" },
+    excerpt: { lines: ["const x = 1;"], truncated: false },
+    comment: "Escape safely.",
+  });
+  expect(snippet.startsWith("``src/`weird` path.ts:L2``:\n")).toBe(true);
+});
+
+test("DiffCommentComposer ignores Escape and Cmd/Ctrl+Enter while IME composition is active", async () => {
+  const onSubmit = vi.fn();
+  const onCancel = vi.fn();
+  const container = document.createElement("div");
+  document.body.append(container);
+  root = createRoot(container);
+
+  await act(async () => {
+    root!.render(
+      createElement(DiffCommentComposer, {
+        path: "src/retry.ts",
+        selection: { startLine: 2, endLine: 2, side: "additions" },
+        onSubmit,
+        onQuote: vi.fn(),
+        onCancel,
+      }),
+    );
+  });
+
+  const textarea = container.querySelector<HTMLTextAreaElement>("textarea")!;
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(
+      textarea,
+      "测试评论",
+    );
+    textarea.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+
+  await act(async () => {
+    const esc = new KeyboardEvent("keydown", {
+      key: "Escape",
+      bubbles: true,
+      cancelable: true,
+      isComposing: true,
+    });
+    textarea.dispatchEvent(esc);
+    expect(esc.defaultPrevented).toBe(false);
+
+    const metaEnter = new KeyboardEvent("keydown", {
+      key: "Enter",
+      metaKey: true,
+      bubbles: true,
+      cancelable: true,
+      isComposing: true,
+    });
+    textarea.dispatchEvent(metaEnter);
+    expect(metaEnter.defaultPrevented).toBe(false);
+  });
+
+  expect(onCancel).not.toHaveBeenCalled();
+  expect(onSubmit).not.toHaveBeenCalled();
+});
+
+test("DiffPreview closes an open inline composer when patch refreshes for the same location", async () => {
+  const onAddToChat = vi.fn();
+  const container = document.createElement("div");
+  document.body.append(container);
+  root = createRoot(container);
+
+  await act(async () => {
+    root!.render(
+      createElement(DiffPreview, {
+        patch: samplePatch,
+        layout: "unified",
+        location: "workspace:src/retry.ts",
+        positions: new Map(),
+        filePath: "src/retry.ts",
+        onAddToChat,
+      }),
+    );
+  });
+
+  await vi.waitFor(() => {
+    expect(document.querySelector("diffs-container")?.shadowRoot?.textContent).toContain(
+      "const base = Math.min",
+    );
+  });
+
+  const shadow = document.querySelector("diffs-container")!.shadowRoot!;
+  const addedLine = shadow.querySelector<HTMLElement>(
+    '[data-line="2"][data-line-type="change-addition"]',
+  )!;
+  await act(async () => {
+    addedLine.dispatchEvent(createPointerLikeEvent("pointermove"));
+  });
+  const utilityButton = shadow.querySelector<HTMLButtonElement>("[data-utility-button]")!;
+  await act(async () => {
+    utilityButton.dispatchEvent(createPointerLikeEvent("pointerdown", { button: 0 }));
+    document.dispatchEvent(createPointerLikeEvent("pointerup", { button: 0 }));
+    await new Promise((resolve) => requestAnimationFrame(resolve));
+  });
+  expect(container.querySelector("[data-diff-comment-composer]")).not.toBeNull();
+
+  const updatedPatch = samplePatch.replace("5000", "8000");
+  await act(async () => {
+    root!.render(
+      createElement(DiffPreview, {
+        patch: updatedPatch,
+        layout: "unified",
+        location: "workspace:src/retry.ts",
+        positions: new Map(),
+        filePath: "src/retry.ts",
+        onAddToChat,
+      }),
+    );
+  });
+
+  expect(container.querySelector("[data-diff-comment-composer]")).toBeNull();
+});
