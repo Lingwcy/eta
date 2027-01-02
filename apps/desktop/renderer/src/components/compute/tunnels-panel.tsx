@@ -50,7 +50,7 @@ export function TunnelsPanel({
   return (
     <div className="flex flex-col gap-4">
       <form
-        className="flex items-center gap-2 rounded-xl border border-border/70 bg-surface p-1.5"
+        className="flex items-center gap-1.5 rounded-xl bg-contrast/[0.035] p-1.5 transition-[background-color,box-shadow] duration-(--eta-duration-fast) focus-within:bg-surface focus-within:ring-2 focus-within:ring-focus-ring-400/50"
         onSubmit={(event) => {
           event.preventDefault();
           if (!sessionName) return;
@@ -62,11 +62,13 @@ export function TunnelsPanel({
           });
         }}
       >
-        <RuntimeSelect sessions={sessions} value={sessionName} onChange={setSessionName} />
+        <div className="shrink-0">
+          <RuntimeSelect sessions={sessions} value={sessionName} onChange={setSessionName} />
+        </div>
         <span className="flex-1" />
         <span className="w-20">
           <Input
-            variant="compact"
+            variant="tonal-compact"
             type="number"
             min="1"
             max="65535"
@@ -80,7 +82,7 @@ export function TunnelsPanel({
         <ArrowRight size={14} className="shrink-0 text-subtle" aria-hidden="true" />
         <span className="w-20">
           <Input
-            variant="compact"
+            variant="tonal-compact"
             type="number"
             min="1"
             max="65535"

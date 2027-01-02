@@ -5,6 +5,8 @@ import { ThreadContextMenu } from "../threads/thread-actions";
 import { useMemo, useState } from "react";
 import {
   Clock,
+  Copy,
+  Download,
   FolderClosed,
   Pin,
   PinOff,
@@ -80,6 +82,32 @@ export function ThreadSearchContent(props: SearchDialogProps & { onClose: () => 
             shortcut: navigator.userAgent.includes("Mac") ? "⌘F" : "Ctrl+F",
             disabled: false,
             run: props.onFindInChat,
+          },
+        ]
+      : []),
+    ...(props.onCopyChatMarkdown
+      ? [
+          {
+            id: "copy-chat-markdown",
+            label: t("navigation:threadSearchContent.copyChatAsMarkdown"),
+            kind: "action",
+            icon: Copy,
+            shortcut: "",
+            disabled: props.busy,
+            run: props.onCopyChatMarkdown,
+          },
+        ]
+      : []),
+    ...(props.onSaveChatMarkdown
+      ? [
+          {
+            id: "save-chat-markdown",
+            label: t("navigation:threadSearchContent.saveChatAsMarkdown"),
+            kind: "action",
+            icon: Download,
+            shortcut: "",
+            disabled: props.busy,
+            run: props.onSaveChatMarkdown,
           },
         ]
       : []),

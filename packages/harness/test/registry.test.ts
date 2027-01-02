@@ -4,7 +4,9 @@ import { join } from "node:path";
 import { createModels, type Context } from "@earendil-works/pi-ai";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 import { agyFixture } from "./agy-fixture.ts";
+import { createModelCache } from "../src/acp/model-cache.ts";
 import { createAntigravityAdapter } from "../src/adapters/antigravity.ts";
+import { buildHarnessPrompt } from "../src/handoff.ts";
 import { ExternalHarnessRegistry } from "../src/registry.ts";
 import { ExternalHarnessSessionStore } from "../src/session-store.ts";
 import {
@@ -72,6 +74,30 @@ describe("ExternalHarnessSessionStore", () => {
 
     const reopened = new ExternalHarnessSessionStore(dir);
     expect(await reopened.get("thread-1", "codex")).toBe("sess-1");
+  });
+
+  it("cleans up temp files when ACP model cache rename fails", async () => {
+    const dir = await makeTempDir();
+    const cache = createModelCache(dir);
+    const targetPath = join(dir, "harnesses", "models.json");
+    await mkdir(targetPath, { recursive: true });
+
+    await expect(
+      cache.write("antigravity", [
+        {
+          id: "neon",
+          name: "Neon",
+          contextWindow: 200_000,
+          maxTokens: 32_768,
+          input: ["text"],
+          reasoning: false,
+          thinkingLevels: [],
+        },
+      ]),
+    ).rejects.toThrow();
+
+    const entries = await readdir(join(dir, "harnesses"));
+    expect(entries.filter((name) => name.endsWith(".tmp"))).toEqual([]);
   });
 });
 
@@ -661,5 +687,22 @@ describe("ExternalHarnessRegistry", () => {
     const local = registry.createProviders()[0]!.getModels()[0]!;
     expect(registry.ownsTurn(local)).toBe(true);
     expect(registry.ownsTurn({ ...local, api: "google-generative-ai" })).toBe(false);
+  });
+
+  it("truncates mid-thread handoff history without splitting UTF-16 surrogate pairs", () => {
+    // Position 🚀 so that slicing the trailing 12,000 code units lands on its low surrogate.
+    const priorContent = `${"a".repeat(200)}🚀${"b".repeat(11_999)}`;
+    const prompt = buildHarnessPrompt(
+      {
+        messages: [
+          { role: "user", content: priorContent, timestamp: 1 },
+          { role: "user", content: "Continue", timestamp: 2 },
+        ],
+      },
+      { hasNativeSession: false },
+    );
+    expect(prompt.isWellFormed()).toBe(true);
+    expect(prompt).toContain("...\n" + "b".repeat(11_999));
+    expect(prompt).toContain("Continue");
   });
 });

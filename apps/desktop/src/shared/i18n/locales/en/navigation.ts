@@ -128,6 +128,8 @@ export default {
   "threadSearchContent.pinChat": "Pin chat",
   "threadSearchContent.unpinChat": "Unpin chat",
   "threadSearchContent.findInChat": "Find in chat",
+  "threadSearchContent.copyChatAsMarkdown": "Copy chat as Markdown",
+  "threadSearchContent.saveChatAsMarkdown": "Save chat as Markdown…",
   "threadSearchContent.archivedChats": "Archived chats",
   "threadSearchContent.chat": "Chat",
   "threadSearchContent.quickActions": "Quick actions",

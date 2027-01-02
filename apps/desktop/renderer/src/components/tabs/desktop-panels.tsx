@@ -174,6 +174,16 @@ function ConversationWorkspace({ shell }: { shell: DesktopShell }) {
             onSkills={() => tabs.openSettings("skills")}
             onToggleTerminal={shell.toggleTerminal}
             onFindInChat={conversation ? shell.openFindInChat : undefined}
+            onCopyChatMarkdown={
+              conversation?.threadId
+                ? () => shell.exportThread(conversation.threadId!, "copy")
+                : undefined
+            }
+            onSaveChatMarkdown={
+              conversation?.threadId
+                ? () => shell.exportThread(conversation.threadId!, "save")
+                : undefined
+            }
             editors={shell.editors}
             onOpenWorkspaceTerminal={shell.openWorkspaceTerminal}
             onOpenWorkspaceTarget={shell.openWorkspaceTarget}

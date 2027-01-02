@@ -4,7 +4,13 @@ import { useSubagents } from "./use-subagents";
 import { inspectedConversation, inspectedWorkspace, showScheduledTasks } from "./inspector";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type { ConversationTab } from "./desktop-tabs";
-import { describeError, type Message } from "@/i18n/messages";
+import { describeError, localizedMessage, type Message } from "@/i18n/messages";
+import { threadTitle } from "@/i18n/thread-title";
+import { threadProjectId } from "@eta/core/shared/thread-project";
+import {
+  buildThreadMarkdownFilename,
+  formatThreadAsMarkdown,
+} from "@/components/threads/thread-markdown";
 import type { FileEditorOption, OpenFileTargetMode } from "../../../src/shared/workspace-files.ts";
 import { useFileViewer } from "./use-file-viewer";
 import { useProjectGit } from "./use-project-git";
@@ -237,6 +243,123 @@ export function useDesktopShell() {
     },
     [reportError],
   );
+  const [exportNotice, setExportNotice] = useState<{
+    title: Message;
+    message: Message;
+    type: "success";
+  } | null>(null);
+  const exportingThreadsRef = useRef(new Set<string>());
+  const exportNoticeTimerRef = useRef<number | undefined>(undefined);
+  const shellMountedRef = useRef(true);
+  useEffect(() => {
+    shellMountedRef.current = true;
+    return () => {
+      shellMountedRef.current = false;
+      if (exportNoticeTimerRef.current !== undefined) {
+        window.clearTimeout(exportNoticeTimerRef.current);
+        exportNoticeTimerRef.current = undefined;
+      }
+    };
+  }, []);
+  const showExportSuccess = useCallback((title: Message, message: Message) => {
+    if (!shellMountedRef.current) return;
+    if (exportNoticeTimerRef.current !== undefined) {
+      window.clearTimeout(exportNoticeTimerRef.current);
+    }
+    setExportNotice({ title, message, type: "success" });
+    exportNoticeTimerRef.current = window.setTimeout(() => {
+      exportNoticeTimerRef.current = undefined;
+      if (shellMountedRef.current) setExportNotice(null);
+    }, 4500);
+  }, []);
+  const libraryRef = useRef(desktop.library);
+  libraryRef.current = desktop.library;
+  const exportThread = useCallback(
+    (threadId: string, mode: "copy" | "save") => {
+      if (
+        !threadId ||
+        exportingThreadsRef.current.has(threadId) ||
+        typeof window.eta?.openThread !== "function"
+      ) {
+        return;
+      }
+      exportingThreadsRef.current.add(threadId);
+      setActionError(null);
+      setExportNotice(null);
+      void (async () => {
+        try {
+          const session = await window.eta.openThread(threadId);
+          const library = libraryRef.current;
+          const storedThread = library?.threads.find((entry) => entry.id === threadId);
+          const workspaceId = storedThread?.workspaceId ?? session.workspaceId;
+          const thread = storedThread ?? {
+            id: threadId,
+            title: "",
+            createdAt: 0,
+            workspaceId: workspaceId ?? "",
+            projectId: null,
+          };
+          const displayTitle = threadTitle(thread);
+          const projectId =
+            storedThread && library ? threadProjectId(storedThread, library) : thread.projectId;
+          const projectName = projectId
+            ? library?.projects.find((entry) => entry.id === projectId)?.name
+            : undefined;
+          const workspacePath = workspaceId
+            ? library?.workspaces.find((entry) => entry.id === workspaceId)?.cwd
+            : undefined;
+          const markdown = formatThreadAsMarkdown({
+            thread,
+            snapshot: session.snapshot,
+            title: displayTitle,
+            projectName,
+            workspacePath,
+          });
+          if (mode === "copy") {
+            if (typeof navigator.clipboard?.writeText !== "function") {
+              throw new Error("Clipboard unavailable");
+            }
+            await navigator.clipboard.writeText(markdown);
+            showExportSuccess(
+              localizedMessage("chat:threadActions.copiedMarkdownTitle"),
+              displayTitle,
+            );
+            return;
+          }
+          const defaultName = buildThreadMarkdownFilename(displayTitle, thread.id);
+          if (typeof window.eta.saveMarkdownFile === "function") {
+            const result = await window.eta.saveMarkdownFile({ defaultName, content: markdown });
+            if (result.saved) {
+              showExportSuccess(
+                localizedMessage("chat:threadActions.savedMarkdownTitle"),
+                result.filePath ? pathBasename(result.filePath) : defaultName,
+              );
+            }
+            return;
+          }
+          const blob = new Blob([markdown], { type: "text/markdown;charset=utf-8" });
+          const objectUrl = URL.createObjectURL(blob);
+          const link = document.createElement("a");
+          link.href = objectUrl;
+          link.download = defaultName;
+          link.rel = "noopener";
+          document.body.append(link);
+          try {
+            link.click();
+          } finally {
+            link.remove();
+            URL.revokeObjectURL(objectUrl);
+          }
+          showExportSuccess(localizedMessage("chat:threadActions.savedMarkdownTitle"), defaultName);
+        } catch (error) {
+          if (shellMountedRef.current) reportError(error);
+        } finally {
+          exportingThreadsRef.current.delete(threadId);
+        }
+      })();
+    },
+    [reportError, showExportSuccess],
+  );
   const appendTerminalContextToDraft = useCallback(
     (tabId: string, snippet: string) => {
       const snapshot = navigation.tabs.getSnapshot?.() ?? navigation.state;
@@ -336,6 +459,8 @@ export function useDesktopShell() {
     toggleTerminal,
     openWorkspaceTerminal,
     openWorkspaceTarget,
+    exportThread,
+    exportNotice,
     appendTerminalContextToDraft,
     inspectorContent: activeInspectorContent,
     selectInspectorContent,

@@ -17,11 +17,11 @@ export function RecoveryNotice({
   return (
     <Alert tone="warning">
       <p>{t("chat:recoveryNotice.anUnfinishedTaskWasFoundResumingMay")}</p>
-      <div className="mt-3 flex gap-2">
-        <Button variant="outline" size="sm" disabled={busy || blocked} onClick={onResume}>
+      <div className="mt-2.5 flex gap-1.5">
+        <Button variant="secondary" size="compact" disabled={busy || blocked} onClick={onResume}>
           {t("chat:recoveryNotice.resumeTask")}
         </Button>
-        <Button variant="ghost" size="sm" disabled={busy} onClick={onStop}>
+        <Button variant="ghost-muted" size="compact" disabled={busy} onClick={onStop}>
           {t("chat:recoveryNotice.stopTask")}
         </Button>
       </div>

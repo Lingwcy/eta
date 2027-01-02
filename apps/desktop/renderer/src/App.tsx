@@ -36,8 +36,14 @@ export function App() {
       pinnedThreadIds={shell.pinnedThreadIds}
       onTogglePin={shell.togglePinThread}
       onDeleteThread={shell.unpinThread}
+      onExportThread={shell.exportThread}
     >
       <ToastNotice message={shell.desktop.error ?? shell.actionError} />
+      <ToastNotice
+        message={shell.exportNotice?.message}
+        title={shell.exportNotice?.title}
+        type={shell.exportNotice?.type}
+      />
       {shell.creatingSchedule && shell.desktop.library && (
         <ScheduleForm
           key={shell.creatingSchedule}
