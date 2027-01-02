@@ -87,11 +87,26 @@ async function macCleanupHelper(worker: string) {
   return sourceCleanup;
 }
 
-export function sanitizedEnvironment(scratch: string): NodeJS.ProcessEnv {
+function readEnvCaseInsensitive(env: NodeJS.ProcessEnv, name: string): string | undefined {
+  if (env[name] !== undefined) return env[name];
+  const lower = name.toLowerCase();
+  for (const [key, value] of Object.entries(env)) {
+    if (value !== undefined && key.toLowerCase() === lower) return value;
+  }
+  return undefined;
+}
+
+export function sanitizedEnvironment(
+  scratch: string,
+  source: NodeJS.ProcessEnv = process.env,
+): NodeJS.ProcessEnv {
   const keys = ["PATH", "LANG", "LC_ALL", "LC_CTYPE", "SystemRoot", "WINDIR", "PATHEXT"];
   return {
     ...Object.fromEntries(
-      keys.flatMap((key) => (process.env[key] === undefined ? [] : [[key, process.env[key]]])),
+      keys.flatMap((key) => {
+        const value = readEnvCaseInsensitive(source, key);
+        return value === undefined ? [] : [[key, value]];
+      }),
     ),
     HOME: scratch,
     USERPROFILE: scratch,
@@ -349,8 +364,11 @@ export async function prepareSandboxLaunch(
           try {
             await run(helper, [marker, sentinel]);
           } finally {
-            await cleanup();
-            await rm(markerRoot, { recursive: true, force: true });
+            try {
+              await cleanup();
+            } finally {
+              await rm(markerRoot, { recursive: true, force: true });
+            }
           }
         },
       };

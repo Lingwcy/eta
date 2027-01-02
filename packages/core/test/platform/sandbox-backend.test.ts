@@ -2,7 +2,7 @@ import { chmod, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vite-plus/test";
-import { findBubblewrap } from "../../src/platform/sandbox/backend.ts";
+import { findBubblewrap, sanitizedEnvironment } from "../../src/platform/sandbox/backend.ts";
 
 const tempDirs: string[] = [];
 
@@ -50,5 +50,31 @@ describe("findBubblewrap", () => {
     } finally {
       process.chdir(originalCwd);
     }
+  });
+});
+
+describe("sanitizedEnvironment", () => {
+  it("resolves Windows mixed-case allowlisted env vars without leaking unrelated secrets", () => {
+    const env = sanitizedEnvironment("/tmp/scratch", {
+      Path: "C:\\Windows\\System32",
+      systemroot: "C:\\Windows",
+      windir: "C:\\Windows",
+      pathext: ".COM;.EXE",
+      OPENAI_API_KEY: "secret-should-not-leak",
+    });
+
+    expect(env).toEqual({
+      PATH: "C:\\Windows\\System32",
+      SystemRoot: "C:\\Windows",
+      WINDIR: "C:\\Windows",
+      PATHEXT: ".COM;.EXE",
+      HOME: "/tmp/scratch",
+      USERPROFILE: "/tmp/scratch",
+      TMPDIR: "/tmp/scratch",
+      TMP: "/tmp/scratch",
+      TEMP: "/tmp/scratch",
+      ELECTRON_RUN_AS_NODE: "1",
+    });
+    expect(env).not.toHaveProperty("OPENAI_API_KEY");
   });
 });
