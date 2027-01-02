@@ -242,8 +242,8 @@ export class VastAdapter implements ComputeProviderAdapter {
     signal?: AbortSignal,
   ): Promise<ComputeSession> {
     const gpuName = input.gpu?.trim() || "RTX 4090";
-    const gpuCount = Math.max(1, Math.floor(input.gpuCount ?? 1));
-    const disk = Math.max(8, Math.floor(input.diskGb ?? 32));
+    const gpuCount = Math.max(1, Math.floor(asFiniteNumber(input.gpuCount) ?? 1));
+    const disk = Math.max(8, Math.floor(asFiniteNumber(input.diskGb) ?? 32));
     const image = input.image?.trim() || account.defaultImage?.trim() || DEFAULT_VAST_IMAGE;
 
     const query: Record<string, unknown> = {
