@@ -9,6 +9,10 @@ export interface SearchDialogProps {
   runningThreadIds: ReadonlySet<string>;
   threadActivities?: ReadonlyMap<string, ThreadActivityDetail>;
   scheduledThreadIds?: ReadonlySet<string>;
+  pinnedThreadIds?: ReadonlySet<string>;
+  pinnedThreadOrder?: ReadonlyMap<string, number>;
+  activeThreadPinned?: boolean;
+  onTogglePinChat?: () => void;
   onSelect: (id: string) => void;
   onNew: () => void;
   onChoose: () => void;

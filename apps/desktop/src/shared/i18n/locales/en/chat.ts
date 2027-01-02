@@ -411,6 +411,8 @@ export default {
   "activity.failed_one": "{{count}} failed",
   "toolItem.details": "{{value1}} {{toolName}} details",
   "threadActions.addScheduledTask": "Add scheduled task",
+  "threadActions.pin": "Pin",
+  "threadActions.unpin": "Unpin",
   "threadActions.rename": "Rename",
   "threadActions.projects": "Projects",
   "threadActions.removeFromProject": "Remove from project",

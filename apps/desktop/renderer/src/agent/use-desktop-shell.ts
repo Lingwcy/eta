@@ -2,7 +2,7 @@ import { useSchedules } from "./use-schedules";
 import { projectRootWorkspace } from "@/desktop/selectors";
 import { useSubagents } from "./use-subagents";
 import { inspectedConversation, inspectedWorkspace, showScheduledTasks } from "./inspector";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type { ConversationTab } from "./desktop-tabs";
 import { describeError, localizedMessage, type Message } from "@/i18n/messages";
 import { threadTitle } from "@/i18n/thread-title";
@@ -25,6 +25,8 @@ import type { InspectorContent } from "@/components/inspector/inspector-tabs";
 import { useCodeDiff } from "./use-code-diff";
 import { pathBasename, useTerminal } from "./use-terminal";
 import { useThreadNotifications } from "./use-thread-notifications";
+import { ThreadPins } from "./thread-pins";
+import { browserStorage } from "./browser-storage";
 
 export function useDesktopShell() {
   const desktop = useDesktopLibrary();
@@ -35,6 +37,9 @@ export function useDesktopShell() {
   const currentScheduleCreation = useRef(scheduleCreation);
   const navigation = useDesktopTabs(desktop.library);
   useThreadNotifications({ desktop, navigation });
+  const [threadPins] = useState(() => new ThreadPins(browserStorage("localStorage")));
+  const pinnedSnapshot = useSyncExternalStore(threadPins.subscribe, threadPins.getSnapshot);
+  useEffect(() => threadPins.connect(window), [threadPins]);
   const [selectedSubagents, setSelectedSubagents] = useState<Record<string, string | undefined>>(
     {},
   );
@@ -505,6 +510,10 @@ export function useDesktopShell() {
     setProjectOverlay,
     chooseProject,
     selectThread,
+    pinnedThreadIds: pinnedSnapshot.ids,
+    pinnedThreadOrder: pinnedSnapshot.order,
+    togglePinThread: threadPins.toggle,
+    unpinThread: threadPins.unpin,
     reconnect,
     refreshAuthentication,
     expandSidebar: () => setCollapsed(false),

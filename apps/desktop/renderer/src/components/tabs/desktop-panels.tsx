@@ -150,6 +150,13 @@ function ConversationWorkspace({ shell }: { shell: DesktopShell }) {
             library={desktop.library}
             runningThreadIds={runningThreadIds}
             threadActivities={threadActivities}
+            pinnedThreadIds={shell.pinnedThreadIds}
+            pinnedThreadOrder={shell.pinnedThreadOrder}
+            onTogglePinChat={
+              conversation?.threadId
+                ? () => shell.togglePinThread(conversation.threadId!)
+                : undefined
+            }
             visits={navigation.visits}
             previews={shell.threadPreviews}
             workspaceId={conversation?.workspaceId ?? null}

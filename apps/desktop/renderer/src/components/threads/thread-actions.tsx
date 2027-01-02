@@ -25,6 +25,8 @@ import {
   GitBranch,
   GitFork,
   Pencil,
+  Pin,
+  PinOff,
   Trash2,
   AppWindow,
 } from "lucide-react";
@@ -52,6 +54,8 @@ const Actions = createContext<{
   edit: (value: Edit) => void;
   schedule?: (id: string) => void;
   openThread?: (id: string, workspaceId: string) => void;
+  pinnedThreadIds?: ReadonlySet<string>;
+  togglePin?: (id: string) => void;
   exportThread?: (id: string, mode: "copy" | "save") => void;
   overlay: (open: boolean) => void;
 } | null>(null);
@@ -61,6 +65,9 @@ export function ThreadActionsProvider({
   onOverlay,
   onSchedule,
   onOpenThread,
+  pinnedThreadIds,
+  onTogglePin,
+  onDeleteThread,
   onExportThread,
   children,
 }: {
@@ -68,6 +75,9 @@ export function ThreadActionsProvider({
   onOverlay: (open: boolean) => void;
   onSchedule?: (id: string) => void;
   onOpenThread?: (id: string, workspaceId: string) => void;
+  pinnedThreadIds?: ReadonlySet<string>;
+  onTogglePin?: (id: string) => void;
+  onDeleteThread?: (id: string) => void;
   onExportThread?: (id: string, mode: "copy" | "save") => void;
   children: ReactNode;
 }) {
@@ -84,6 +94,8 @@ export function ThreadActionsProvider({
         overlay: setMenuOpen,
         schedule: onSchedule,
         openThread: onOpenThread,
+        pinnedThreadIds,
+        togglePin: onTogglePin,
         exportThread: onExportThread,
       }}
     >
@@ -100,6 +112,7 @@ export function ThreadActionsProvider({
             edit={edit}
             onClose={() => setEdit((current) => (current === edit ? null : current))}
             onSaved={desktop.reload}
+            onDeleted={onDeleteThread}
           />
         )}
       </Dialog>
@@ -123,6 +136,7 @@ export function ThreadContextMenu({
   const { desktop, edit, overlay } = actions;
   const library = desktop.library!;
   const projectId = threadProjectId(thread, library);
+  const pinned = actions.pinnedThreadIds?.has(thread.id) ?? false;
   const run = (action: () => Promise<unknown>) =>
     void desktop.act(async () => {
       await action();
@@ -131,6 +145,12 @@ export function ThreadContextMenu({
     <ContextMenu onOpenChange={overlay}>
       <ContextMenuTrigger render={children} />
       <ContextMenuContent>
+        {actions.togglePin && (thread.archivedAt === undefined || pinned) && (
+          <ContextMenuItem onClick={() => actions.togglePin?.(thread.id)}>
+            {pinned ? <PinOff size={16} /> : <Pin size={16} />}
+            {pinned ? t("chat:threadActions.unpin") : t("chat:threadActions.pin")}
+          </ContextMenuItem>
+        )}
         {actions.schedule && thread.archivedAt === undefined && (
           <ContextMenuItem
             disabled={desktop.busy}
@@ -302,10 +322,12 @@ function ThreadEditForm({
   edit,
   onClose,
   onSaved,
+  onDeleted,
 }: {
   edit: Edit;
   onClose: () => void;
   onSaved: () => void;
+  onDeleted?: (id: string) => void;
 }) {
   useTranslation();
   const [title, setTitle] = useState(edit.thread.title);
@@ -317,8 +339,12 @@ function ThreadEditForm({
     setBusy(true);
     setError(undefined);
     try {
-      if (deleting) await window.eta.deleteThread(edit.thread.id);
-      else await window.eta.renameThread(edit.thread.id, title);
+      if (deleting) {
+        await window.eta.deleteThread(edit.thread.id);
+        onDeleted?.(edit.thread.id);
+      } else {
+        await window.eta.renameThread(edit.thread.id, title);
+      }
       onSaved();
       onClose();
     } catch (error) {

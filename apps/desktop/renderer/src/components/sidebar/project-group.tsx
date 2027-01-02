@@ -35,6 +35,7 @@ interface Props extends Group {
   threadActivities?: ReadonlyMap<string, ThreadActivityDetail>;
   scheduledThreadIds: ReadonlySet<string>;
   worktreeThreadIds: ReadonlySet<string>;
+  pinnedThreadIds?: ReadonlySet<string>;
   archived: boolean;
   openWorkspaces?: ReadonlySet<string>;
   onWorkspaceOpenChange?: (workspaceId: string, open: boolean) => void;
@@ -60,6 +61,7 @@ export function ProjectGroup({
   threadActivities,
   scheduledThreadIds,
   worktreeThreadIds,
+  pinnedThreadIds,
   archived,
   openWorkspaces,
   onWorkspaceOpenChange,
@@ -107,7 +109,7 @@ export function ProjectGroup({
     ? (next: boolean) => onWorkspaceExpandedChange(workspace.id, next)
     : setLocalExpanded;
   const projectSelected = selected && !threadId;
-  const visible = visibleThreads(threads, { expanded, threadId });
+  const visible = visibleThreads(threads, { expanded, threadId, pinnedThreadIds });
   const directActiveVisible =
     open && hasDirectActiveThread && visible.some((thread) => thread.id === threadId);
   const activeThreadVisible = open && (directActiveVisible || hasNestedActiveThread);
@@ -202,23 +204,25 @@ export function ProjectGroup({
                 activity={threadActivities?.get(thread.id)}
                 scheduled={scheduledThreadIds.has(thread.id)}
                 worktree={worktreeThreadIds.has(thread.id)}
+                pinned={pinnedThreadIds?.has(thread.id) ?? false}
               />
             </Button>
           </ThreadContextMenu>
         ))}
-        {threads.length > SIDEBAR_INITIAL_VISIBLE_THREADS && (
-          <Button
-            variant="ghost-muted"
-            size="row-compact"
-            indent
-            aria-expanded={expanded}
-            onClick={() => handleExpandedChange(!expanded)}
-          >
-            {expanded
-              ? t("navigation:projectGroup.showLess")
-              : t("navigation:projectGroup.showMore")}
-          </Button>
-        )}
+        {(expanded || visible.length < threads.length) &&
+          threads.length > SIDEBAR_INITIAL_VISIBLE_THREADS && (
+            <Button
+              variant="ghost-muted"
+              size="row-compact"
+              indent
+              aria-expanded={expanded}
+              onClick={() => handleExpandedChange(!expanded)}
+            >
+              {expanded
+                ? t("navigation:projectGroup.showLess")
+                : t("navigation:projectGroup.showMore")}
+            </Button>
+          )}
         {!threads.length &&
           !checkouts.length &&
           (onNew && !archived ? (
@@ -251,6 +255,7 @@ export function ProjectGroup({
                 threadActivities={threadActivities}
                 scheduledThreadIds={scheduledThreadIds}
                 worktreeThreadIds={worktreeThreadIds}
+                pinnedThreadIds={pinnedThreadIds}
                 archived={archived}
                 sidebarCollapsed={sidebarCollapsed}
                 editors={editors}

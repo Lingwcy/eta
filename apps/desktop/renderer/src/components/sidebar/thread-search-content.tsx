@@ -8,11 +8,14 @@ import {
   Copy,
   Download,
   FolderClosed,
+  Pin,
+  PinOff,
   Search,
   SquarePen,
   BookOpen,
   SquareTerminal,
 } from "lucide-react";
+import { sortThreadsWithPins } from "@/agent/thread-pins";
 import { DialogContent, DialogTitle } from "@/components/ui/dialog";
 import {
   Command,
@@ -40,7 +43,11 @@ export function ThreadSearchContent(props: SearchDialogProps & { onClose: () => 
       ),
     [props.library],
   );
-  const matches = searchThreads(props.library, query, props.archived);
+  const rawMatches = searchThreads(props.library, query, props.archived);
+  const matches = sortThreadsWithPins(
+    rawMatches.map((entry) => ({ ...entry, id: entry.thread.id })),
+    props.pinnedThreadOrder,
+  );
   const chats = (query.trim() ? matches : matches.slice(0, 9)).map(({ thread, project }) => ({
     id: thread.id,
     label: threadTitle(thread),
@@ -50,6 +57,21 @@ export function ThreadSearchContent(props: SearchDialogProps & { onClose: () => 
   }));
   const actionSearch = query.trim().toLocaleLowerCase();
   const actions = [
+    ...(props.onTogglePinChat
+      ? [
+          {
+            id: "toggle-pin-chat",
+            label: props.activeThreadPinned
+              ? t("navigation:threadSearchContent.unpinChat")
+              : t("navigation:threadSearchContent.pinChat"),
+            kind: "action",
+            icon: props.activeThreadPinned ? PinOff : Pin,
+            shortcut: "",
+            disabled: false,
+            run: props.onTogglePinChat,
+          },
+        ]
+      : []),
     ...(props.onFindInChat
       ? [
           {
@@ -217,6 +239,7 @@ export function ThreadSearchContent(props: SearchDialogProps & { onClose: () => 
                     activity={props.threadActivities?.get(chat.id)}
                     scheduled={props.scheduledThreadIds?.has(chat.id) ?? false}
                     worktree={chat.worktree}
+                    pinned={props.pinnedThreadIds?.has(chat.id) ?? false}
                   />
                   <span className="max-w-28 truncate text-xs text-subtle">{chat.project}</span>
                   {index < 9 && <Kbd variant="badge">⌃{index + 1}</Kbd>}
