@@ -55,14 +55,32 @@ const contains = (root: string, path: string) => {
   );
 };
 
-const expandUserPath = (raw: string, workspaceRoot: string) =>
-  raw.startsWith("file:")
-    ? fileURLToPath(raw)
-    : raw === "~"
-      ? homedir()
-      : raw.startsWith("~/") || (process.platform === "win32" && raw.startsWith("~\\"))
-        ? resolve(homedir(), raw.slice(2))
-        : resolve(workspaceRoot, raw);
+const UNICODE_SPACES = /[\u00A0\u2000-\u200A\u202F\u205F\u3000]/g;
+
+/** Match `@eta/agent`'s tool path normalization so approval checks evaluate the exact target path. */
+function normalizeFileToolPath(raw: string): string {
+  const normalized = raw.replace(UNICODE_SPACES, " ");
+  return normalized.startsWith("@") ? normalized.slice(1) : normalized;
+}
+
+function expandUserPath(raw: string, workspaceRoot: string): string {
+  let normalized = raw;
+  if (normalized === "~") {
+    normalized = homedir();
+  } else if (
+    normalized.startsWith("~/") ||
+    (process.platform === "win32" && normalized.startsWith("~\\"))
+  ) {
+    normalized = resolve(homedir(), normalized.slice(2));
+  } else if (normalized.startsWith("file://")) {
+    try {
+      normalized = fileURLToPath(normalized);
+    } catch {
+      // Keep malformed file:// inputs as ordinary paths, matching NodeExecutionEnv.resolvePath.
+    }
+  }
+  return resolve(workspaceRoot, normalized);
+}
 
 export function createSandboxApprovals(
   harness: () => Harness,
@@ -150,7 +168,9 @@ export function createSandboxApprovals(
     };
     if (["read", "write", "edit"].includes(call.name)) {
       if (typeof call.arguments.path !== "string") throw new Error("无效文件路径");
-      const path = await canonicalRoot(expandUserPath(call.arguments.path, workspaceRoot));
+      const path = await canonicalRoot(
+        expandUserPath(normalizeFileToolPath(call.arguments.path), workspaceRoot),
+      );
       assertUnprotected(path);
       if (!contains(await canonicalRoot(workspaceRoot), path)) {
         reason = `需要访问工作区外的文件：${path}`;

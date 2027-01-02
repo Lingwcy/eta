@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, mkdir, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { promisify } from "node:util";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
@@ -377,4 +377,49 @@ test("reviewer git commands neutralise repository configuration that executes co
   ])
     expect(() => gitCommand(args)).toThrow("不允许的 git 参数");
   expect(gitCommand(["log", "--oneline", "-n", "5", "it's"])).toContain(`'it'\\''s'`);
+});
+
+test("@-prefixed file tool paths trigger outside-workspace approval and protected-path rejection, while file: filenames do not crash", async () => {
+  const { core, agent, cwd, directory, thread, agentRequests } = await fixture({ mode: "user" });
+  await core.configureSandbox(thread.id, "workspace-write");
+  const outsideFile = join(directory, "outside.txt");
+  await writeFile(outsideFile, "outside-secret");
+
+  // 1. @-prefixed path pointing outside the workspace must still require approval (not resolve to <cwd>/@/...).
+  agent.setResponses([
+    fauxAssistantMessage(fauxToolCall("read", { path: `@${outsideFile}` }), {
+      stopReason: "toolUse",
+    }),
+    fauxAssistantMessage("Done"),
+  ]);
+  const outsideOp = await core.submit(thread.id, "Read outside with @ prefix");
+  const approval = await pending(core, thread.id);
+  expect(approval.readableRoots).toEqual([await realpath(outsideFile)]);
+  await core.decideApproval(thread.id, approval.id, false);
+  await settle(core, thread.id, outsideOp.operationId);
+
+  // 2. @-prefixed path targeting Eta dataRoot (protected) must be rejected immediately without an approval prompt.
+  const protectedPath = join(directory, "data", "secret.json");
+  agent.setResponses([
+    fauxAssistantMessage(fauxToolCall("read", { path: `@${protectedPath}` }), {
+      stopReason: "toolUse",
+    }),
+    fauxAssistantMessage("Blocked"),
+  ]);
+  const protectedOp = await core.submit(thread.id, "Read protected with @ prefix");
+  await settle(core, thread.id, protectedOp.operationId);
+  expect(agentRequests().at(-1)).toContain("沙盒禁止访问");
+
+  // 3. A relative filename starting with "file:" (not "file://") inside workspace must not throw in expandUserPath.
+  const colonFile = join(cwd, "file:notes.txt");
+  await writeFile(colonFile, "colon-content");
+  agent.setResponses([
+    fauxAssistantMessage(fauxToolCall("read", { path: "file:notes.txt" }), {
+      stopReason: "toolUse",
+    }),
+    fauxAssistantMessage("Read ok"),
+  ]);
+  const colonOp = await core.submit(thread.id, "Read file:notes.txt");
+  await settle(core, thread.id, colonOp.operationId);
+  expect(agentRequests().at(-1)).toContain("colon-content");
 });
