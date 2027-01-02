@@ -271,3 +271,39 @@ test("coalesces same-window watches for the same thread, replays latest snapshot
   stringifySpy.mockRestore();
   subscriptions.dispose();
 });
+
+test("dispose detaches ipcMain listeners, ignores destroyed senders, and isolates throwing unsubscribe hooks", async () => {
+  const subscribe = vi.fn(async (id: string) => {
+    if (id === "throws-on-close") {
+      return () => {
+        throw new Error("upstream teardown error");
+      };
+    }
+    return secondUnsub;
+  });
+  const secondUnsub = vi.fn();
+  const subscriptions = createAgentSubscriptions(() => ({ subscribe }));
+
+  // Destroyed sender must not open an upstream subscription or throw on invalid input.
+  const destroyed = { id: 9, isDestroyed: () => true, send: vi.fn() };
+  ipcMain.emit("agent:watch", { sender: destroyed }, "thread-ignored", "sub-ignored");
+  ipcMain.emit("agent:watch", { sender: destroyed }, "", "sub-invalid");
+  await flush();
+  expect(subscribe).not.toHaveBeenCalled();
+  expect(destroyed.send).not.toHaveBeenCalled();
+
+  // One throwing unsubscribe during dispose() must not prevent tearing down remaining streams.
+  const w1 = sender(1);
+  const w2 = sender(2);
+  ipcMain.emit("agent:watch", { sender: w1 }, "throws-on-close", "sub-1");
+  ipcMain.emit("agent:watch", { sender: w2 }, "healthy", "sub-2");
+  await flush();
+  expect(() => subscriptions.dispose()).not.toThrow();
+  expect(secondUnsub).toHaveBeenCalledOnce();
+
+  // After dispose(), ipcMain listeners are detached so new watch events do not invoke subscribe.
+  subscribe.mockClear();
+  ipcMain.emit("agent:watch", { sender: w2 }, "after-dispose", "sub-3");
+  await flush();
+  expect(subscribe).not.toHaveBeenCalled();
+});
