@@ -6,6 +6,7 @@ import { SettingsRow } from "@/components/settings/settings-section";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
+import { Spinner } from "@/components/ui/spinner";
 import { Switch } from "@/components/ui/switch";
 
 type LimitKey = "balanceFloorCu" | "sessionSpendCapCu" | "maxRuntimeMinutes" | "idleStopMinutes";
@@ -58,6 +59,7 @@ export function CostGuardPanel({
   const saved = draftOf(policy);
   const savedKey = JSON.stringify(saved);
   const [draft, setDraft] = useState(saved);
+  const [pendingAction, setPendingAction] = useState<"check" | "save" | null>(null);
   // Snapshot pushes recreate the policy object; only a real change should reset unsaved edits.
   useEffect(() => setDraft(JSON.parse(savedKey) as Draft), [accountId, savedKey]);
 
@@ -80,14 +82,25 @@ export function CostGuardPanel({
     },
   ];
 
+  const runAction = async (kind: "check" | "save", action: () => Promise<unknown>) => {
+    setPendingAction(kind);
+    try {
+      await action();
+    } finally {
+      setPendingAction(null);
+    }
+  };
+
   const save = () =>
-    onSave({
-      balanceFloorCu: fromField(draft.balanceFloorCu),
-      sessionSpendCapCu: fromField(draft.sessionSpendCapCu),
-      maxRuntimeMinutes: fromField(draft.maxRuntimeMinutes),
-      idleStopMinutes: fromField(draft.idleStopMinutes),
-      pollIntervalSec: fromPollInterval(draft.pollIntervalSec),
-    });
+    runAction("save", () =>
+      onSave({
+        balanceFloorCu: fromField(draft.balanceFloorCu),
+        sessionSpendCapCu: fromField(draft.sessionSpendCapCu),
+        maxRuntimeMinutes: fromField(draft.maxRuntimeMinutes),
+        idleStopMinutes: fromField(draft.idleStopMinutes),
+        pollIntervalSec: fromPollInterval(draft.pollIntervalSec),
+      }),
+    );
 
   return (
     <div className="flex flex-col gap-5">
@@ -134,11 +147,13 @@ export function CostGuardPanel({
             variant="secondary"
             size="compact"
             disabled={busy}
-            onClick={() => void onCheckNow()}
+            onClick={() => void runAction("check", onCheckNow)}
           >
+            {pendingAction === "check" && <Spinner size="xs" />}
             {t("compute:guard.checkNow")}
           </Button>
           <Button size="compact" disabled={busy || !dirty} onClick={() => void save()}>
+            {pendingAction === "save" && <Spinner size="xs" />}
             {t("compute:action.save")}
           </Button>
         </div>
