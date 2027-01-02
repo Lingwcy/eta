@@ -2,12 +2,14 @@ import { useCallback, useEffect, useState } from "react";
 import type { DesktopLibrary } from "../../../src/bridge.ts";
 import type { BrowserViewState } from "@/browser/client";
 import type { DesktopTabController } from "./use-desktop-tabs";
+import type { ThreadUnreadKind } from "./thread-unread";
 import { presentTab } from "./tab-presentations";
 
 export function useTabPresentations(
   navigation: DesktopTabController,
   library: DesktopLibrary | null,
   pages: Readonly<Record<string, BrowserViewState>>,
+  unreadThreads?: ReadonlyMap<string, ThreadUnreadKind>,
 ) {
   const { tabs, state, runningThreadIds } = navigation;
   const [previews, setPreviews] = useState<Record<string, string>>({});
@@ -24,7 +26,7 @@ export function useTabPresentations(
   }, [tabs, state.closed]);
   return {
     items: state.tabs.map((tab) =>
-      presentTab(tab, library, pages[tab.id], previews[tab.id], runningThreadIds),
+      presentTab(tab, library, pages[tab.id], previews[tab.id], runningThreadIds, unreadThreads),
     ),
     threadPreviews: new Map(
       [...state.closed, ...state.tabs].flatMap((tab) =>

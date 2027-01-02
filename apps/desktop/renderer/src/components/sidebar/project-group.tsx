@@ -3,7 +3,7 @@ import { useTranslation } from "react-i18next";
 import { t } from "@/i18n";
 import { ThreadContextMenu } from "../threads/thread-actions";
 import { useEffect, useRef, useState } from "react";
-import { FolderClosed, FolderOpen, GitBranch, Plus } from "lucide-react";
+import { AlertCircle, FolderClosed, FolderOpen, GitBranch, Plus } from "lucide-react";
 import { RunningIndicator } from "@/components/ui/running-indicator";
 import { Button } from "@/components/ui/button";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
@@ -13,6 +13,7 @@ import type {
   OpenFileTargetMode,
 } from "../../../../src/shared/workspace-files.ts";
 import type { ThreadActivityDetail } from "@/agent/thread-activity";
+import { pickPriorityUnreadKind, type ThreadUnreadKind } from "@/agent/thread-unread";
 import { ProjectContextMenu, type SidebarWorkspace } from "./project-actions";
 import { SIDEBAR_INITIAL_VISIBLE_THREADS } from "./project-expansion";
 import { ThreadItemStatus } from "./thread-item-status";
@@ -36,6 +37,7 @@ interface Props extends Group {
   scheduledThreadIds: ReadonlySet<string>;
   worktreeThreadIds: ReadonlySet<string>;
   pinnedThreadIds?: ReadonlySet<string>;
+  unreadThreads?: ReadonlyMap<string, ThreadUnreadKind>;
   archived: boolean;
   openWorkspaces?: ReadonlySet<string>;
   onWorkspaceOpenChange?: (workspaceId: string, open: boolean) => void;
@@ -62,6 +64,7 @@ export function ProjectGroup({
   scheduledThreadIds,
   worktreeThreadIds,
   pinnedThreadIds,
+  unreadThreads,
   archived,
   openWorkspaces,
   onWorkspaceOpenChange,
@@ -117,6 +120,16 @@ export function ProjectGroup({
   const activity = running || worktrees.some((group) => group.running);
   const showProjectActivity =
     activity && (!open || !visible.some((thread) => runningThreadIds.has(thread.id)));
+  const visibleIds = new Set(visible.map((thread) => thread.id));
+  const hiddenUnreadIds = open
+    ? threads.filter((thread) => !visibleIds.has(thread.id)).map((thread) => thread.id)
+    : [
+        ...threads.map((thread) => thread.id),
+        ...checkouts.flatMap((group) => group.threads.map((thread) => thread.id)),
+      ];
+  const projectUnreadKind = showProjectActivity
+    ? undefined
+    : pickPriorityUnreadKind(hiddenUnreadIds, unreadThreads, runningThreadIds);
   const worktree = workspace.kind === "worktree";
 
   useEffect(() => {
@@ -163,6 +176,29 @@ export function ProjectGroup({
                 <RunningIndicator />
               </span>
             )}
+            {projectUnreadKind && (
+              <span className="ml-auto inline-flex shrink-0 items-center group-focus-within/project:hidden group-hover/project:hidden">
+                {projectUnreadKind === "failed" ? (
+                  <span
+                    role="img"
+                    data-project-unread="failed"
+                    className="inline-flex items-center text-danger-text-600"
+                    aria-label={t("navigation:threadItemStatus.unreadFailed")}
+                    title={t("navigation:threadItemStatus.unreadFailed")}
+                  >
+                    <AlertCircle size={12} aria-hidden="true" />
+                  </span>
+                ) : (
+                  <span
+                    role="img"
+                    data-project-unread="completed"
+                    className="inline-block size-2 rounded-full bg-info-text-600 forced-colors:bg-[Highlight]"
+                    aria-label={t("navigation:threadItemStatus.unread")}
+                    title={t("navigation:threadItemStatus.unread")}
+                  />
+                )}
+              </span>
+            )}
             {onNew && (
               <span
                 aria-hidden="true"
@@ -205,6 +241,7 @@ export function ProjectGroup({
                 scheduled={scheduledThreadIds.has(thread.id)}
                 worktree={worktreeThreadIds.has(thread.id)}
                 pinned={pinnedThreadIds?.has(thread.id) ?? false}
+                unread={unreadThreads?.get(thread.id)}
               />
             </Button>
           </ThreadContextMenu>
@@ -256,6 +293,7 @@ export function ProjectGroup({
                 scheduledThreadIds={scheduledThreadIds}
                 worktreeThreadIds={worktreeThreadIds}
                 pinnedThreadIds={pinnedThreadIds}
+                unreadThreads={unreadThreads}
                 archived={archived}
                 sidebarCollapsed={sidebarCollapsed}
                 editors={editors}

@@ -1,6 +1,6 @@
 import { useTranslation } from "react-i18next";
 import { t } from "@/i18n";
-import { Blocks, Cpu, Globe2, MessageCircle, Settings2 } from "lucide-react";
+import { AlertCircle, Blocks, Cpu, Globe2, MessageCircle, Settings2 } from "lucide-react";
 import type { TabPresentation } from "@/agent/tab-presentations";
 
 export function TabIcon({ item }: { item: TabPresentation }) {
@@ -17,6 +17,28 @@ export function TabIcon({ item }: { item: TabPresentation }) {
         />
         <span aria-hidden="true" className="relative size-2 rounded-full bg-brand" />
       </span>
+    );
+  if (item.unread === "failed")
+    return (
+      <span
+        role="img"
+        data-tab-unread="failed"
+        className="inline-flex shrink-0 items-center justify-center text-danger-text-600"
+        aria-label={t("navigation:tabIcon.failed")}
+        title={t("navigation:tabIcon.failed")}
+      >
+        <AlertCircle size={15} aria-hidden="true" />
+      </span>
+    );
+  if (item.unread === "completed")
+    return (
+      <span
+        role="img"
+        data-tab-unread="completed"
+        className="inline-flex size-2 shrink-0 items-center justify-center rounded-full bg-info-text-600 forced-colors:bg-[Highlight]"
+        aria-label={t("navigation:tabIcon.unread")}
+        title={t("navigation:tabIcon.unread")}
+      />
     );
   if (item.kind === "browser" && item.favicon)
     return (
