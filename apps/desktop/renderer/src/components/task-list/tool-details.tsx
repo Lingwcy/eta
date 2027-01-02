@@ -148,7 +148,7 @@ export function ToolDetails({
               )}
             </span>
             <span className="min-w-0 truncate text-strong">{webSearchDetails.query}</span>
-            <span className="text-[11px] text-subtle">
+            <span className="text-[11px] tabular-nums text-subtle">
               {t("chat:toolDetails.webSearchCount", { count: webSearchDetails.resultCount })}
               {webSearchDetails.cached ? ` · ${t("chat:toolDetails.webSearchCached")}` : ""}
             </span>
@@ -160,19 +160,19 @@ export function ToolDetails({
               {webSearchDetails.results.map((item) => (
                 <li
                   key={item.url}
-                  className="rounded-lg bg-(--task-chip-bg)/50 px-2.5 py-1.5 text-xs transition-colors hover:bg-(--task-chip-bg)/80"
+                  className="rounded-lg bg-(--task-chip-bg)/55 px-2.5 py-1.5 text-xs transition-colors duration-(--eta-duration-fast) hover:bg-(--task-chip-bg)/85"
                 >
                   <div className="flex items-start justify-between gap-2">
                     <button
                       type="button"
                       onClick={() => openExternalSafely(item.url)}
-                      className="inline-flex min-w-0 cursor-pointer items-center gap-1 text-left font-medium text-heading hover:underline"
+                      className="inline-flex min-w-0 cursor-pointer items-center gap-1 rounded-sm text-left font-medium text-heading outline-none hover:underline focus-visible:ring-2 focus-visible:ring-focus-ring-400"
                       title={item.url}
                     >
                       <span className="truncate">{item.title}</span>
                       <ExternalLink size={11} className="shrink-0 text-subtle" aria-hidden="true" />
                     </button>
-                    <span className="shrink-0 text-[11px] text-subtle">
+                    <span className="shrink-0 text-[11px] tabular-nums text-subtle">
                       {item.publishedAt ? `${item.domain} · ${item.publishedAt}` : item.domain}
                     </span>
                   </div>
@@ -202,34 +202,36 @@ export function ToolDetails({
               type="button"
               onClick={() => openExternalSafely(webFetchDetails.finalUrl)}
               title={webFetchDetails.finalUrl}
-              className="inline-flex min-w-0 max-w-full cursor-pointer items-center gap-1 rounded-md bg-(--task-chip-bg) px-1.5 py-0.5 text-[11px]/[15px] font-medium text-(--task-primary) hover:underline"
+              className="inline-flex min-w-0 max-w-full cursor-pointer items-center gap-1 rounded-md bg-(--task-chip-bg) px-1.5 py-0.5 text-[11px]/[15px] font-medium text-(--task-primary) outline-none transition-colors duration-(--eta-duration-fast) hover:bg-(--task-chip-hover) hover:underline focus-visible:ring-2 focus-visible:ring-focus-ring-400"
             >
               <Globe size={12} className="shrink-0" aria-hidden="true" />
               <span className="truncate">{webFetchDetails.title ?? webFetchDetails.finalUrl}</span>
               <ExternalLink size={11} className="shrink-0" aria-hidden="true" />
             </button>
-            <span className="text-[11px] text-subtle">
+            <span className="text-[11px] tabular-nums text-subtle">
               HTTP {webFetchDetails.status} · {webFetchDetails.contentType} ·{" "}
               {formatBytes(webFetchDetails.bytes)}
               {webFetchDetails.truncated ? ` · ${t("chat:toolDetails.webFetchTruncated")}` : ""}
             </span>
           </div>
         ) : resource ? (
-          <div className="flex min-w-0 items-center gap-1">
+          <div className="flex min-w-0 items-center gap-1.5 text-[11px]/4 font-medium text-muted">
             <span>{t("chat:toolDetails.file")}</span>
             <span
               className="inline-flex min-w-0 items-center gap-1 rounded-md bg-(--task-chip-bg) px-1.5 py-0.5 text-(--task-primary)"
               title={resource}
             >
-              <FileCode2 size={14} className="shrink-0" aria-hidden="true" />
+              <FileCode2 size={13} className="shrink-0" aria-hidden="true" />
               <span className="truncate text-[11px]/[15px] font-medium">{resource}</span>
             </span>
           </div>
         ) : (
-          <span>{t("chat:toolDetails.arguments")}</span>
+          <span className="block text-[11px]/4 font-medium text-muted">
+            {t("chat:toolDetails.arguments")}
+          </span>
         )}
         {!webFetchDetails && (
-          <pre className="mt-1 font-mono text-xs/5 whitespace-pre-wrap break-words">
+          <pre className="mt-1 rounded-lg bg-(--task-chip-bg)/60 px-2.5 py-2 font-mono text-[11.5px]/4.5 whitespace-pre-wrap break-words text-heading">
             {tool.toolName === "codemode" && typeof tool.args.code === "string"
               ? tool.args.code
               : JSON.stringify(tool.args, null, 2)}
@@ -241,8 +243,10 @@ export function ToolDetails({
           {output && (
             <pre
               className={cn(
-                "font-mono text-xs/5 whitespace-pre-wrap break-words",
-                tool.isError && "text-danger-text-600",
+                "rounded-lg px-2.5 py-2 font-mono text-[11.5px]/4.5 whitespace-pre-wrap break-words",
+                tool.isError
+                  ? "bg-danger-tint-50/75 text-danger-text-600"
+                  : "bg-(--task-chip-bg)/60 text-heading",
               )}
             >
               {output}

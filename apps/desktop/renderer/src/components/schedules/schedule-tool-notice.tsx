@@ -12,6 +12,7 @@ import {
 } from "@eta/core/shared/schedules";
 import type { SchedulesController } from "@/agent/use-schedules";
 import { Button } from "@/components/ui/button";
+import { Spinner } from "@/components/ui/spinner";
 import { scheduleRuleText, scheduleTime } from "./format";
 import { ToastNotice } from "@/components/ui/toast";
 
@@ -144,6 +145,7 @@ export function ScheduleToolNotice({ result }: { result: ScheduleToolResult }) {
             disabled={busy || !plan || pending || entity?.environment.status !== "connected"}
             onClick={() => void cancel()}
           >
+            {(busy || pending) && <Spinner size="xs" />}
             {busy || pending
               ? t("schedules:scheduleToolNotice.processing")
               : t("schedules:scheduleToolNotice.cancelSchedule")}

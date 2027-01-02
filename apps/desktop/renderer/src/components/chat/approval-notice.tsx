@@ -53,7 +53,7 @@ function CommandCopyButton({ command }: { command: string }) {
         onClick={handleCopy}
       >
         {copied ? (
-          <Check size={12} strokeWidth={2} aria-hidden="true" />
+          <Check size={12} strokeWidth={2} className="text-success-text-600" aria-hidden="true" />
         ) : (
           <Copy size={12} strokeWidth={1.85} aria-hidden="true" />
         )}
@@ -137,7 +137,7 @@ function Scope({ request }: { request: SandboxApproval }) {
           {request.review.toolCalls.map((call) => call.summary).join("、")}
         </p>
       ) : null}
-      <pre className="max-h-36 overflow-auto whitespace-pre-wrap break-all rounded-md bg-surface/80 p-2 font-mono text-[11px]/4 text-heading">
+      <pre className="max-h-36 overflow-auto whitespace-pre-wrap break-all rounded-md bg-contrast/[0.04] p-2 font-mono text-[11px]/4 text-heading">
         {JSON.stringify(request.args, null, 2)}
       </pre>
     </div>
@@ -249,7 +249,7 @@ export function ApprovalNotice({
                     reason: request.reason,
                   })}
                   title={request.reason}
-                  className="flex cursor-pointer list-none items-start gap-1.5 rounded-[5px] px-1.5 py-1 text-secondary outline-none hover:bg-contrast/5 focus-visible:bg-contrast/5 [&::-webkit-details-marker]:hidden"
+                  className="flex cursor-pointer list-none items-start gap-1.5 rounded-[5px] px-1.5 py-1 text-secondary outline-none transition-colors duration-(--eta-duration-fast) hover:bg-contrast/5 focus-visible:ring-2 focus-visible:ring-focus-ring-400 [&::-webkit-details-marker]:hidden"
                 >
                   <ChevronRight
                     size={12}
@@ -271,7 +271,7 @@ export function ApprovalNotice({
             className="group/history px-1.5 pt-1 text-[11px] not-first:border-t not-first:border-contrast/[0.06]"
             aria-label={t("chat:approvalNotice.automaticReviewHistory")}
           >
-            <summary className="flex cursor-pointer list-none items-center gap-1.5 rounded-[5px] px-1.5 py-1 text-subtle outline-none hover:bg-contrast/5 focus-visible:bg-contrast/5 [&::-webkit-details-marker]:hidden">
+            <summary className="flex cursor-pointer list-none items-center gap-1.5 rounded-[5px] px-1.5 py-1 text-subtle outline-none transition-colors duration-(--eta-duration-fast) hover:bg-contrast/5 focus-visible:ring-2 focus-visible:ring-focus-ring-400 [&::-webkit-details-marker]:hidden">
               <Bot size={13} strokeWidth={1.7} className="shrink-0" aria-hidden="true" />
               <span className="flex-1">
                 {t("chat:approvalNotice.historyCount", { count: history.length })}
