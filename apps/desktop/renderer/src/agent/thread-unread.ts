@@ -26,7 +26,13 @@ function buildSnapshot(entries: readonly ThreadUnreadEntry[]): ThreadUnreadSnaps
   const unique = new Map<string, ThreadUnreadEntry>();
   for (const entry of entries) {
     const existing = unique.get(entry.threadId);
-    if (!existing || entry.updatedAt > existing.updatedAt) {
+    if (
+      !existing ||
+      entry.updatedAt > existing.updatedAt ||
+      (entry.updatedAt === existing.updatedAt &&
+        entry.kind === "failed" &&
+        existing.kind !== "failed")
+    ) {
       unique.set(entry.threadId, entry);
     }
   }
@@ -83,13 +89,7 @@ export class ThreadUnread {
 
   getKind = (threadId: string) => this.snapshot.map.get(threadId);
 
-  private read(fallback: readonly ThreadUnreadEntry[] = []): ThreadUnreadEntry[] {
-    let raw: string | null;
-    try {
-      raw = this.storage.getItem(key);
-    } catch {
-      return [...fallback];
-    }
+  private parse(raw: string | null): ThreadUnreadEntry[] {
     try {
       const saved: unknown = JSON.parse(raw ?? "null");
       if (!isRecord(saved) || saved.version !== 1 || !Array.isArray(saved.entries)) return [];
@@ -116,6 +116,16 @@ export class ThreadUnread {
     } catch {
       return [];
     }
+  }
+
+  private read(fallback: readonly ThreadUnreadEntry[] = []): ThreadUnreadEntry[] {
+    let raw: string | null;
+    try {
+      raw = this.storage.getItem(key);
+    } catch {
+      return [...fallback];
+    }
+    return this.parse(raw);
   }
 
   private currentEntries(): readonly ThreadUnreadEntry[] {
@@ -173,8 +183,14 @@ export class ThreadUnread {
     const changed = (event: Event) => {
       const storageKey = (event as StorageEvent).key;
       if (storageKey === key || storageKey === null) {
+        let raw: string | null;
+        try {
+          raw = this.storage.getItem(key);
+        } catch {
+          return;
+        }
         this.storageDirty = false;
-        this.snapshot = buildSnapshot(this.read());
+        this.snapshot = buildSnapshot(this.parse(raw));
         for (const listener of this.listeners) listener();
       }
     };

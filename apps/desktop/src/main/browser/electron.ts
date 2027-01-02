@@ -131,7 +131,12 @@ export function createWindowBrowser(window: BrowserWindow) {
         if (path) return item.setSavePath(path);
       }
     };
+    const cleanupDownload = () => {
+      guestSession.off("will-download", onDownload);
+      contents.off("destroyed", cleanupDownload);
+    };
     guestSession.on("will-download", onDownload);
+    contents.once("destroyed", cleanupDownload);
     let agentKeys = 0;
     let url = "";
     let title = "";
@@ -179,7 +184,7 @@ export function createWindowBrowser(window: BrowserWindow) {
       changed();
     });
     contents.on("page-favicon-updated", (_event, values) => {
-      favicon = values.find((value) => /^https?:\/\//i.test(value));
+      favicon = values.map(parseWebUrl).find((value): value is string => value !== undefined);
       changed();
     });
     contents.on("did-fail-load", (_event, code, _description, _url, isMainFrame) => {
@@ -211,13 +216,14 @@ export function createWindowBrowser(window: BrowserWindow) {
       const action = desktopShortcut({ ...input, mac: process.platform === "darwin" });
       if (action) {
         event.preventDefault();
-        window.webContents.focus();
+        if (!window.webContents.isDestroyed()) window.webContents.focus();
         emit({ type: "shortcut", action });
       }
     });
     return {
       state,
       load: async (value) => {
+        if (contents.isDestroyed()) throw new BrowserError("target_closed", "标签页已关闭");
         url = value;
         title = new URL(value).hostname;
         favicon = undefined;
@@ -226,14 +232,22 @@ export function createWindowBrowser(window: BrowserWindow) {
         changed();
         await contents.loadURL(value);
       },
-      back: () => contents.navigationHistory.goBack(),
-      forward: () => contents.navigationHistory.goForward(),
+      back: () => {
+        if (!contents.isDestroyed()) contents.navigationHistory.goBack();
+      },
+      forward: () => {
+        if (!contents.isDestroyed()) contents.navigationHistory.goForward();
+      },
       reload: () => {
+        if (contents.isDestroyed()) return;
         error = undefined;
         contents.reload();
       },
-      stop: () => contents.stop(),
+      stop: () => {
+        if (!contents.isDestroyed()) contents.stop();
+      },
       bounds: (bounds) => {
+        if (window.isDestroyed()) return;
         const frame = window.getContentBounds();
         const x = Math.max(0, Math.min(bounds.x, frame.width - 1));
         const y = Math.max(0, Math.min(bounds.y, frame.height - 1));
@@ -255,6 +269,7 @@ export function createWindowBrowser(window: BrowserWindow) {
       },
       debug: () => debugPage(contents, (active) => (agentKeys += active ? 1 : -1)),
       captureFrame: async () => {
+        if (contents.isDestroyed()) throw new BrowserError("target_closed", "标签页已关闭");
         const image = await within(contents.capturePage(undefined, { stayHidden: true }));
         if (image.isEmpty()) throw new Error("the page has not painted yet");
         return ({ width, quality, crop }) => {
@@ -291,8 +306,9 @@ export function createWindowBrowser(window: BrowserWindow) {
         return () => downloads.delete(listener);
       },
       placement: () => {
-        const { x, y } = window.getContentBounds();
         const bounds = view.getBounds();
+        if (window.isDestroyed()) return { bounds, focused: false };
+        const { x, y } = window.getContentBounds();
         return {
           bounds: { ...bounds, x: x + bounds.x, y: y + bounds.y },
           focused: window.isFocused(),
@@ -303,7 +319,7 @@ export function createWindowBrowser(window: BrowserWindow) {
         return () => popups.delete(listener);
       },
       close: () => {
-        guestSession.off("will-download", onDownload);
+        cleanupDownload();
         if (!window.isDestroyed()) window.contentView.removeChildView(view);
         if (!contents.isDestroyed()) contents.close({ waitForBeforeUnload: false });
       },
