@@ -21,10 +21,12 @@ import {
   allocateCustomProviderId,
   createCustomProvider,
   discoverCustomProviderModels,
+  parseRemoteErrorMessage,
   probeCustomProvider,
   resolveCustomProviderChatModels,
   resolveCustomProviderDraft,
   scrubCustomProviderSecrets,
+  validatePersistedCustomProvider,
 } from "../../../src/service/models/custom.ts";
 import { CustomProviderService } from "../../../src/service/models/custom-store.ts";
 
@@ -1165,4 +1167,57 @@ test("model discovery follows same-origin redirects, blocks cross-origin redirec
     }),
   ).rejects.toThrow("模型目录重定向次数过多");
   expect(hops).toBe(6);
+});
+
+test("parseRemoteErrorMessage avoids splitting UTF-16 surrogates, discovery enforces Content-Length, and probe propagates caller aborts", async () => {
+  const emojiError = parseRemoteErrorMessage(`${"x".repeat(199)}😀overflow`, 500, []);
+  expect(emojiError.startsWith("HTTP 500: ")).toBe(true);
+  expect(emojiError.isWellFormed()).toBe(true);
+
+  const config: CustomProviderConfig = {
+    id: "size-check",
+    name: "Size Check",
+    wireApi: "openai-responses",
+    baseUrl: "https://relay.example.com/v1",
+    apiKey: "sk-size-secret",
+    headers: [],
+    modelDiscovery: true,
+    manualModels: [{ id: "gpt-test" }],
+    cachedModels: [],
+  };
+
+  let cancelled = false;
+  await expect(
+    discoverCustomProviderModels(config, {
+      fetch: async () =>
+        new Response(
+          new ReadableStream({
+            cancel() {
+              cancelled = true;
+            },
+          }),
+          { status: 200, headers: { "content-length": String(5 * 1024 * 1024) } },
+        ),
+    }),
+  ).rejects.toThrow("模型列表响应体积超出限制");
+  expect(cancelled).toBe(true);
+
+  const controller = new AbortController();
+  controller.abort();
+  await expect(
+    probeCustomProvider(
+      { ...config, modelDiscovery: false },
+      {
+        mode: "probe",
+        testModelId: "gpt-test",
+        signal: controller.signal,
+        fetch: async () => new Response("{}", { status: 200 }),
+      },
+    ),
+  ).rejects.toThrow();
+
+  // validatePersistedCustomProvider honors custom errorCode for save-time validation.
+  expect(() =>
+    validatePersistedCustomProvider({ ...config, id: "openai" }, undefined, "InvalidInput"),
+  ).toThrow(expect.objectContaining({ code: "InvalidInput" }));
 });
