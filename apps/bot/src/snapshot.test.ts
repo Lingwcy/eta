@@ -121,3 +121,28 @@ test("display snapshots omit continuation payloads without modifying signed hist
   expect(displayed.contextTokens).toBe(42);
   expect(displayed.snapshot.toolIntents).toEqual({ tool: "检查运行配置" });
 });
+
+test("displaySnapshot reuses unchanged transcript and response references when nothing needs stripping", () => {
+  const message = fauxAssistantMessage("Plain visible reply");
+  const response: SnapshotResponse = {
+    contextTokens: 12,
+    snapshot: {
+      configuration: { model: { provider: "test", modelId: "one" }, thinkingLevel: "off" },
+      transcript: [
+        {
+          id: "u1",
+          type: "message",
+          requestId: "plain-req",
+          message: { role: "user", content: "Hi", timestamp: 1 },
+        },
+        { id: "a1", type: "message", message },
+      ],
+      operation: null,
+      lastResult: null,
+      faulted: false,
+    },
+  };
+  const displayed = displaySnapshot(response);
+  expect(displayed).toBe(response);
+  expect(displayed.snapshot.transcript).toBe(response.snapshot.transcript);
+});
