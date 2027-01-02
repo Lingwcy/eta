@@ -331,4 +331,103 @@ exec ${JSON.stringify(realTail)} "$@"
       }
     },
   );
+
+  it.skipIf(process.platform === "win32")(
+    "does not let an aborting caller poison concurrent remoteHome resolution",
+    async () => {
+      const { fakeSsh, remoteRoot } = await makeFixture();
+      const env = new SshExecutionEnv({
+        binding: { target: "dev-box", remoteCwd: "~" },
+        sshBinary: fakeSsh,
+        multiplex: false,
+      });
+
+      try {
+        const controllerA = new AbortController();
+        const callA = env.absolutePath(
+          "~/alpha.txt",
+          withAbortSignal(controllerA.signal, BACKGROUND_CONTEXT),
+        );
+        const callB = env.absolutePath("~/beta.txt", BACKGROUND_CONTEXT);
+        controllerA.abort();
+
+        const [resA, resB] = await Promise.all([callA, callB]);
+        expect(resA.ok).toBe(false);
+        if (!resA.ok) expect(resA.error.code).toBe("aborted");
+        expect(resB.ok).toBe(true);
+        if (resB.ok) expect(resB.value).toBe(join(remoteRoot, "beta.txt"));
+      } finally {
+        await env.cleanup(BACKGROUND_CONTEXT);
+      }
+    },
+  );
+
+  it.skipIf(process.platform === "win32")(
+    "does not misreport a completed exec command as timed out while writing its spill file",
+    async () => {
+      const { fakeSsh, remoteRoot } = await makeFixture();
+      const env = new SshExecutionEnv({
+        binding: { target: "dev-box", remoteCwd: remoteRoot },
+        sshBinary: fakeSsh,
+        multiplex: false,
+        remoteHome: remoteRoot,
+      });
+
+      const originalCreateTempFile = env.createTempFile.bind(env);
+      env.createTempFile = async (opts, ctx) => {
+        // Delay spill persistence past the command's 0.8s timeout after the process already exited 0.
+        await new Promise((resolve) => setTimeout(resolve, 900));
+        return originalCreateTempFile(opts, ctx);
+      };
+
+      try {
+        const result = await env.exec(
+          "printf '0123456789abcdefghijklmnopqrstuvwxyz'",
+          {
+            timeout: 0.8,
+            spill: { afterBytes: 8, afterLines: 100 },
+          },
+          BACKGROUND_CONTEXT,
+        );
+        expect(result.ok).toBe(true);
+        if (result.ok) {
+          expect(result.value.exitCode).toBe(0);
+          expect(result.value.spillPath).toBeTruthy();
+        }
+      } finally {
+        await env.cleanup(BACKGROUND_CONTEXT);
+      }
+    },
+  );
+
+  it.skipIf(process.platform === "win32")(
+    "aborts watch setup cleanly when context aborts during initial capture without starting a watcher",
+    async () => {
+      const { fakeSsh, remoteRoot } = await makeFixture();
+      const env = new SshExecutionEnv({
+        binding: { target: "dev-box", remoteCwd: remoteRoot },
+        sshBinary: fakeSsh,
+        multiplex: false,
+        remoteHome: remoteRoot,
+      });
+      const controller = new AbortController();
+      const originalFileInfo = env.fileInfo.bind(env);
+      env.fileInfo = async (path, ctx) => {
+        controller.abort();
+        return originalFileInfo(path, ctx);
+      };
+
+      try {
+        const watched = await env.watch(
+          [{ path: "missing.txt" }],
+          () => {},
+          withAbortSignal(controller.signal, BACKGROUND_CONTEXT),
+        );
+        expect(watched.ok).toBe(false);
+        if (!watched.ok) expect(watched.error.code).toBe("aborted");
+      } finally {
+        await env.cleanup(BACKGROUND_CONTEXT);
+      }
+    },
+  );
 });
