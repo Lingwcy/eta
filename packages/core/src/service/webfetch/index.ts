@@ -95,10 +95,26 @@ function sniffCharset(rawContentType: string, bytes: Uint8Array): string {
     const head = new TextDecoder("latin1").decode(
       bytes.subarray(0, Math.min(bytes.byteLength, 4096)),
     );
-    const metaCharset = head.match(/<meta[^>]+charset\s*=\s*["']?\s*([a-zA-Z0-9._-]+)/iu)?.[1];
-    const metaContent = head.match(
-      /<meta[^>]+http-equiv\s*=\s*["']?content-type["']?[^>]+content\s*=\s*["'][^"']*charset\s*=\s*([a-zA-Z0-9._-]+)/iu,
-    )?.[1];
+    const metaCharset = head.match(/<meta\b[^>]*\bcharset\s*=\s*["']?\s*([a-zA-Z0-9._-]+)/iu)?.[1];
+    let metaContent: string | undefined;
+    if (!metaCharset) {
+      for (const tagMatch of head.matchAll(/<meta\b[^>]*>/giu)) {
+        const tag = tagMatch[0];
+        if (
+          !/\bhttp-equiv\s*=\s*(?:"content-type"|'content-type'|content-type(?=[\s/>]))/iu.test(tag)
+        ) {
+          continue;
+        }
+        const contentAttr =
+          tag.match(/\bcontent\s*=\s*"([^"]*)"/iu)?.[1] ??
+          tag.match(/\bcontent\s*=\s*'([^']*)'/iu)?.[1];
+        const charset = contentAttr?.match(/\bcharset\s*=\s*([a-zA-Z0-9._-]+)/iu)?.[1];
+        if (charset) {
+          metaContent = charset;
+          break;
+        }
+      }
+    }
     label = (metaCharset ?? metaContent)?.trim().toLowerCase();
   }
   if (!label || label === "utf8" || label === "utf-8") return "utf-8";

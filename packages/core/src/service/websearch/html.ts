@@ -60,14 +60,83 @@ export function extractHtmlTitle(html: string): string | undefined {
   return cleaned || undefined;
 }
 
+const RAW_TEXT_NON_CONTENT_TAGS = new Set(["script", "style"]);
+
+function stripNonContentBlockTags(html: string): string {
+  const tagPattern =
+    /<(\/?)(script|style|noscript|svg|iframe|object|embed|template|canvas|head|nav|footer|aside)(?=[\s/>])[^>]*>/giu;
+  const parts: string[] = [];
+  const stack: string[] = [];
+  let cursor = 0;
+  let omitStart = -1;
+
+  for (const match of html.matchAll(tagPattern)) {
+    const token = match[0];
+    const isClosing = match[1] === "/";
+    const tag = match[2]!.toLowerCase();
+    const index = match.index;
+    const isSelfClosing = !isClosing && /\/\s*>$/u.test(token);
+
+    if (stack.length === 0) {
+      if (isClosing) {
+        continue;
+      }
+      parts.push(html.slice(cursor, index));
+      if (isSelfClosing) {
+        cursor = index + token.length;
+      } else {
+        omitStart = index;
+        stack.push(tag);
+      }
+      continue;
+    }
+
+    const top = stack[stack.length - 1]!;
+    if (RAW_TEXT_NON_CONTENT_TAGS.has(top)) {
+      if (isClosing && tag === top) {
+        stack.pop();
+        if (stack.length === 0) {
+          cursor = index + token.length;
+          omitStart = -1;
+        }
+      }
+      continue;
+    }
+
+    if (!isClosing) {
+      if (!isSelfClosing) {
+        stack.push(tag);
+      }
+      continue;
+    }
+
+    const matchIndex = stack.lastIndexOf(tag);
+    if (matchIndex !== -1) {
+      stack.length = matchIndex;
+      if (stack.length === 0) {
+        cursor = index + token.length;
+        omitStart = -1;
+      }
+    }
+  }
+
+  if (stack.length > 0 && omitStart !== -1) {
+    // Only discard unclosed raw-text blocks (script/style); keep unclosed structural tags to avoid dropping page body.
+    if (!RAW_TEXT_NON_CONTENT_TAGS.has(stack[0]!)) {
+      parts.push(html.slice(omitStart));
+    }
+  } else {
+    parts.push(html.slice(cursor));
+  }
+
+  return parts.join("");
+}
+
 function stripNonContentElements(html: string): string {
-  return html
-    .replace(/<!--[\s\S]*?-->/gu, "")
-    .replace(
-      /<(script|style|noscript|svg|iframe|object|embed|template|canvas|head|nav|footer|aside)\b[^>]*>[\s\S]*?<\/\1>/giu,
-      "",
-    )
-    .replace(/<(meta|link|base|input|button|select|textarea)\b[^>]*\/?>/giu, "");
+  return stripNonContentBlockTags(html.replace(/<!--[\s\S]*?-->/gu, "")).replace(
+    /<(meta|link|base|input|button|select|textarea)\b[^>]*\/?>/giu,
+    "",
+  );
 }
 
 function selectPrimaryHtmlRegion(html: string): string {
@@ -87,7 +156,11 @@ function resolveLinkHref(rawHref: string, baseUrl?: string): string | undefined 
   if (!decoded || decoded.startsWith("#")) return undefined;
   // Strip ASCII control characters and whitespace before scheme inspection to match WHATWG URL parsing.
   const schemeCandidate = decoded.replace(/[\p{Cc}\s]+/gu, "");
-  if (/^(?:javascript|data|vbscript|file):/iu.test(schemeCandidate)) return undefined;
+  const schemeMatch = /^([a-zA-Z][a-zA-Z0-9+.-]*):/u.exec(schemeCandidate);
+  if (schemeMatch) {
+    const scheme = schemeMatch[1]!.toLowerCase();
+    if (scheme !== "http" && scheme !== "https" && scheme !== "mailto") return undefined;
+  }
   if (!baseUrl) return decoded;
   try {
     const resolved = new URL(decoded, baseUrl);
@@ -96,6 +169,14 @@ function resolveLinkHref(rawHref: string, baseUrl?: string): string | undefined 
   } catch {
     return undefined;
   }
+}
+
+function longestBacktickRun(text: string): number {
+  let max = 0;
+  for (const match of text.matchAll(/`+/gu)) {
+    if (match[0].length > max) max = match[0].length;
+  }
+  return max;
 }
 
 function stripTagsInline(fragment: string): string {
@@ -128,7 +209,8 @@ export function htmlToMarkdown(html: string, baseUrl?: string): string {
       const code = decodeHtmlEntities(inner.replace(/<[^>]+>/gu, ""))
         .replace(/\r\n/gu, "\n")
         .replace(/^\n+|\n+$/gu, "");
-      return stashCode(`\n\n\`\`\`${lang}\n${code}\n\`\`\`\n\n`);
+      const fence = "`".repeat(Math.max(3, longestBacktickRun(code) + 1));
+      return stashCode(`\n\n${fence}${lang}\n${code}\n${fence}\n\n`);
     },
   );
 
@@ -138,7 +220,13 @@ export function htmlToMarkdown(html: string, baseUrl?: string): string {
       .replace(/\s+/gu, " ")
       .trim();
     if (!text) return "";
-    return stashCode(text.includes("`") ? `\`\` ${text} \`\`` : `\`${text}\``);
+    const fence = "`".repeat(longestBacktickRun(text) + 1);
+    const needsPadding =
+      text.startsWith("`") ||
+      text.endsWith("`") ||
+      (text.startsWith(" ") && text.endsWith(" ") && /[^ ]/u.test(text));
+    const pad = needsPadding ? " " : "";
+    return stashCode(`${fence}${pad}${text}${pad}${fence}`);
   });
 
   // Images with alt text

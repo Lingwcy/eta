@@ -330,12 +330,41 @@ describe("html conversion", () => {
       <p><a href="java&#x09;script:alert(1)">tab-js</a></p>
       <p><a href="&#x01;javascript:alert(2)">ctrl-js</a></p>
       <p><a href="da&#x0a;ta:text/html,boom">newline-data</a></p>
+      <p><a href="blob:https://evil.test/123">blob-link</a></p>
       <p><a href="https://eta.dev/docs">safe</a></p>
+      <p><a href="/relative/path">rel</a></p>
     `;
     const md = htmlToMarkdown(html);
     expect(md).not.toContain("alert(");
     expect(md).not.toContain("text/html");
+    expect(md).not.toContain("blob:");
     expect(md).toContain("tab-js");
+    expect(md).toContain("blob-link");
     expect(md).toContain("[safe](https://eta.dev/docs)");
+    expect(md).toContain("[rel](/relative/path)");
+  });
+
+  test("strips spaced closing script/style tags, nested non-content blocks, and expands code fences safely", () => {
+    const html = `
+      <script>const leaked = "<nav>x"; alert("pwn");</script >
+      <style>.secret { color: red; }</style  >
+      <aside>outer<aside>inner</aside>leaked-aside</aside>
+      <p>Keep body</p>
+      <pre><code class="language-md">before\n\`\`\`ts\nconst a = 1;\n\`\`\`\nafter</code></pre>
+      <p>Inline: <code>a \`\` b</code> and <code>\`edge\`</code></p>
+    `;
+    const md = htmlToMarkdown(html);
+    expect(md).not.toContain("pwn");
+    expect(md).not.toContain("secret");
+    expect(md).not.toContain("leaked-aside");
+    expect(md).toContain("Keep body");
+    expect(md).toContain("````md\nbefore\n```ts\nconst a = 1;\n```\nafter\n````");
+    expect(md).toContain("```a `` b```");
+    expect(md).toContain("`` `edge` ``");
+
+    const plain = htmlToText(html);
+    expect(plain).not.toContain("pwn");
+    expect(plain).not.toContain("leaked-aside");
+    expect(plain).toContain("Keep body");
   });
 });
