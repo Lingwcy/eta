@@ -131,6 +131,28 @@ describe("WebFetchEngine", () => {
     expect(text).toContain("Intel 酷睿 ¥1619");
   });
 
+  test("sniffs charset from meta http-equiv even when content precedes http-equiv", async () => {
+    const prefix = Buffer.from(
+      '<html><head><meta content="text/html; charset=gbk" http-equiv="Content-Type"></head><body><p>',
+      "ascii",
+    );
+    const gbkKuRui = Buffer.from([0xbf, 0xe1, 0xee, 0xa3]);
+    const suffix = Buffer.from("</p></body></html>", "ascii");
+    const body = Buffer.concat([prefix, gbkKuRui, suffix]);
+
+    const engine = createWebFetchEngine({
+      fetchImpl: async () =>
+        new Response(body, {
+          status: 200,
+          headers: { "content-type": "text/html" },
+        }),
+    });
+
+    const fetched = await engine.fetch({ url: "https://legacy.example.cn/item.html" });
+    const text = fetched.content[0]?.type === "text" ? fetched.content[0].text : "";
+    expect(text).toContain("酷睿");
+  });
+
   test("classifies mid-body abort and timeout errors cleanly", async () => {
     const controller = new AbortController();
     const cancelEngine = createWebFetchEngine({
