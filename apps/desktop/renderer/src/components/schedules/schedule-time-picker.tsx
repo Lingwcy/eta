@@ -26,8 +26,23 @@ export function ScheduleTimePicker({
   const [hour, minute] = value.split(":");
   useEffect(() => {
     if (!open) return;
-    hourRef.current?.scrollIntoView?.({ block: "nearest" });
-    minuteRef.current?.scrollIntoView?.({ block: "nearest" });
+    const center = (button: HTMLButtonElement | null) => {
+      if (!button) return;
+      let viewport = button.parentElement;
+      while (viewport && viewport.scrollHeight <= viewport.clientHeight) {
+        viewport = viewport.parentElement;
+      }
+      if (!viewport) return;
+      viewport.scrollTop = Math.max(
+        0,
+        button.offsetTop - (viewport.clientHeight - button.offsetHeight) / 2,
+      );
+    };
+    const frame = requestAnimationFrame(() => {
+      center(hourRef.current);
+      center(minuteRef.current);
+    });
+    return () => cancelAnimationFrame(frame);
   }, [open]);
   return (
     <Popover open={open} onOpenChange={setOpen}>
@@ -45,11 +60,12 @@ export function ScheduleTimePicker({
         side="bottom"
         align="end"
         sideOffset={4}
+        initialFocus={hourRef}
         aria-label={t("schedules:scheduleTimePicker.runTimePicker")}
       >
         <div className="grid grid-cols-2 gap-1.5">
           <div>
-            <p className="mb-1 text-center text-[11px] font-medium text-subtle">
+            <p className="mb-1 text-center text-[11px] font-medium text-muted">
               {t("schedules:scheduleTimePicker.hour")}
             </p>
             <ScrollArea
@@ -57,7 +73,7 @@ export function ScheduleTimePicker({
               gutter="overlay"
               aria-label={t("schedules:scheduleTimePicker.hours")}
             >
-              <div className="flex flex-col gap-0.5 pr-1">
+              <div className="flex flex-col gap-0.5">
                 {hours.map((item) => {
                   const active = item === hour;
                   return (
@@ -87,7 +103,7 @@ export function ScheduleTimePicker({
             </ScrollArea>
           </div>
           <div>
-            <p className="mb-1 text-center text-[11px] font-medium text-subtle">
+            <p className="mb-1 text-center text-[11px] font-medium text-muted">
               {t("schedules:scheduleTimePicker.minute")}
             </p>
             <ScrollArea
@@ -95,7 +111,7 @@ export function ScheduleTimePicker({
               gutter="overlay"
               aria-label={t("schedules:scheduleTimePicker.minutes")}
             >
-              <div className="flex flex-col gap-0.5 pr-1">
+              <div className="flex flex-col gap-0.5">
                 {minutes.map((item) => {
                   const active = item === minute;
                   return (
