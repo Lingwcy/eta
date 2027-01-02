@@ -268,8 +268,8 @@ export class RunPodAdapter implements ComputeProviderAdapter {
     signal?: AbortSignal,
   ): Promise<ComputeSession> {
     const gpuId = input.gpu?.trim() || "NVIDIA GeForce RTX 4090";
-    const gpuCount = Math.max(1, Math.floor(input.gpuCount ?? 1));
-    const disk = Math.max(10, Math.floor(input.diskGb ?? 50));
+    const gpuCount = Math.max(1, Math.floor(asFiniteNumber(input.gpuCount) ?? 1));
+    const disk = Math.max(10, Math.floor(asFiniteNumber(input.diskGb) ?? 50));
     const image = input.image?.trim() || account.defaultImage?.trim() || DEFAULT_RUNPOD_IMAGE;
     const region = input.region?.trim() || account.defaultRegion?.trim();
 
@@ -366,7 +366,7 @@ export class RunPodAdapter implements ComputeProviderAdapter {
     }
     // RunPod REST API v2 enforces timeoutSeconds in [1, 25].
     const timeoutSeconds = Math.min(
-      Math.max(1, Math.round((options.timeoutMs ?? 20_000) / 1000)),
+      Math.max(1, Math.round((asFiniteNumber(options.timeoutMs) ?? 20_000) / 1000)),
       25,
     );
     const res = await this.call<RunPodExecResponse>(
