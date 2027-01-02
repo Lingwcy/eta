@@ -133,7 +133,7 @@ export function RuntimesPanel({
                   >
                     {session.name}
                   </p>
-                  <p className="mt-0.5 truncate text-xs text-subtle">
+                  <p className="mt-0.5 truncate text-xs tabular-nums text-subtle">
                     {meta.join(" · ")}
                     {details.length > 0 && ` — ${details.join(" · ")}`}
                   </p>
@@ -223,7 +223,7 @@ export function RuntimesPanel({
       )}
 
       {usage?.rawText && usage.balance === null && (
-        <pre className="whitespace-pre-wrap break-words rounded-lg bg-surface-subtle p-3 font-mono text-[11px] text-subtle">
+        <pre className="whitespace-pre-wrap break-words rounded-xl bg-contrast/[0.035] p-3 font-mono text-[11px] text-subtle">
           {usage.rawText}
         </pre>
       )}

@@ -7,6 +7,7 @@ type Flow = {
   state: LoginState;
   controller: AbortController;
   answer?: (value: string) => void;
+  cancelPrompt?: () => void;
   task?: Promise<void>;
 };
 
@@ -59,6 +60,7 @@ export class DesktopAuthentication {
     this.flow = flow;
     const failFlow = () => {
       flow.answer = undefined;
+      flow.cancelPrompt = undefined;
       flow.state = {
         ...flow.state,
         status: flow.controller.signal.aborted ? "cancelled" : "failed",
@@ -90,6 +92,7 @@ export class DesktopAuthentication {
     }
     flow.task = Promise.resolve(loginPromise).then(() => {
       flow.answer = undefined;
+      flow.cancelPrompt = undefined;
       flow.state = {
         ...flow.state,
         status: "completed",
@@ -170,10 +173,13 @@ export class DesktopAuthentication {
   }
 
   private prompt(flow: Flow, prompt: AuthPrompt): Promise<string> {
+    if (flow.state.status !== "running")
+      throw new CoreError({ code: "InvalidInput", message: "此登录步骤已结束" });
     const signal = prompt.signal
       ? AbortSignal.any([flow.controller.signal, prompt.signal])
       : flow.controller.signal;
     signal.throwIfAborted();
+    flow.cancelPrompt?.();
     const id = randomUUID();
     flow.state = {
       ...flow.state,
@@ -192,6 +198,7 @@ export class DesktopAuthentication {
         if (flow.state.prompt?.id === id) {
           flow.state = { ...flow.state, prompt: undefined };
           flow.answer = undefined;
+          flow.cancelPrompt = undefined;
         }
       };
       const abort = () => {
@@ -202,12 +209,16 @@ export class DesktopAuthentication {
         finish();
         resolve(value);
       };
+      flow.cancelPrompt = () => {
+        finish();
+        reject(new CoreError({ code: "InvalidInput", message: "此登录步骤已结束" }));
+      };
       signal.addEventListener("abort", abort, { once: true });
     });
   }
 
   private notify(flow: Flow, event: AuthEvent) {
-    if (flow.controller.signal.aborted) return;
+    if (flow.controller.signal.aborted || flow.state.status !== "running") return;
     let links: LoginState["links"] = [];
     switch (event.type) {
       case "auth_url":
@@ -253,15 +264,21 @@ export class DesktopAuthentication {
     };
     if (event.type === "auth_url" || event.type === "device_code") {
       const link = links[0];
-      if (link)
-        void this.openExternal(link.url).catch(() => {
+      if (link) {
+        const onOpenFailed = () => {
           if (flow.state.status === "running")
             flow.state = {
               ...flow.state,
               message: "请点击下方按钮打开授权页面",
               messageKey: "settings:login.openManually",
             };
-        });
+        };
+        try {
+          void Promise.resolve(this.openExternal(link.url)).catch(onOpenFailed);
+        } catch {
+          onOpenFailed();
+        }
+      }
     }
   }
 }

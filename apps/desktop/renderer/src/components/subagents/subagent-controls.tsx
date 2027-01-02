@@ -4,8 +4,10 @@ import type { ReactNode } from "react";
 import { Check, CircleDot, Clock3, CirclePause, CircleAlert, CircleMinus } from "lucide-react";
 import type { SubagentSummary } from "@eta/core/shared/subagents";
 import { Button } from "@/components/ui/button";
+import { RunningIndicator } from "@/components/ui/running-indicator";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { SlidingLabel } from "@/components/sidebar/sliding-label";
+import { cn } from "@/lib/utils";
 import { subagentTree } from "./subagent-tree";
 import type { SubagentNode } from "./subagent-tree";
 import { subagentStatus } from "./subagent-status";
@@ -17,6 +19,15 @@ const statusIcons = {
   completed: Check,
   failed: CircleAlert,
   stopped: CircleMinus,
+};
+
+const statusTones = {
+  running: "text-brand",
+  queued: "text-muted",
+  paused: "text-warning-text-600",
+  completed: "text-success-text-600",
+  failed: "text-danger-text-600",
+  stopped: "text-muted",
 };
 
 export function SubagentControls({
@@ -38,7 +49,7 @@ export function SubagentControls({
           <li key={child.path} className={nested ? "relative min-w-0 pl-4" : "min-w-0"}>
             {nested && (
               <span
-                className="pointer-events-none absolute inset-y-0 left-0 w-3 text-disabled"
+                className="pointer-events-none absolute inset-y-0 left-0 w-3 text-contrast/[0.14]"
                 aria-hidden="true"
               >
                 <svg
@@ -67,11 +78,14 @@ export function SubagentControls({
               >
                 <SlidingLabel text={child.path.split("/").at(-1) ?? child.path} />
                 <span
-                  className="flex shrink-0 items-center gap-1 text-xs text-muted"
+                  className={cn(
+                    "flex shrink-0 items-center gap-1 text-[11px]",
+                    statusTones[child.status],
+                  )}
                   aria-hidden="true"
                 >
                   {child.status === "stopped" && subagentStatus().stopped}
-                  <StatusIcon size={13} />
+                  {child.status === "running" ? <RunningIndicator /> : <StatusIcon size={13} />}
                 </span>
               </Button>
             </div>

@@ -115,7 +115,7 @@ export function TunnelsPanel({
                 label={tunnel.status}
               />
               <div className="min-w-0 flex-1">
-                <p className="truncate font-mono text-[13px] text-heading">
+                <p className="truncate font-mono text-[13px] tabular-nums text-heading">
                   {tunnel.localHost}:{tunnel.localPort}
                   <span className="text-subtle">
                     {" "}
@@ -149,7 +149,11 @@ export function TunnelsPanel({
                 }
                 onClick={() => copy(tunnel)}
               >
-                {copiedId === tunnel.id ? <Check size={14} /> : <Copy size={14} />}
+                {copiedId === tunnel.id ? (
+                  <Check size={14} className="text-success-text-600" />
+                ) : (
+                  <Copy size={14} />
+                )}
               </Button>
               <Button
                 variant="ghost-muted"

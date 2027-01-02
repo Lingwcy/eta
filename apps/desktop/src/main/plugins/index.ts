@@ -270,10 +270,15 @@ function toToolExecutionResult(
     }
   }
   if (output.length === 0) {
-    output.push({
-      type: "text",
-      text: raw?.details !== undefined ? JSON.stringify(raw.details, null, 2) : "OK",
-    });
+    let fallbackText = "OK";
+    if (raw?.details !== undefined) {
+      try {
+        fallbackText = JSON.stringify(raw.details, null, 2) ?? "OK";
+      } catch {
+        fallbackText = "OK";
+      }
+    }
+    output.push({ type: "text", text: fallbackText });
   }
   if (raw?.isError) {
     return { output, isError: true };
@@ -798,7 +803,7 @@ export class DesktopPluginManager {
         cleanupFns.length > 0
           ? async () => {
               for (const fn of cleanupFns) {
-                await fn();
+                await this.runDisposer(fn);
               }
             }
           : undefined;
@@ -1125,8 +1130,11 @@ export class DesktopPluginManager {
     const plugin = this.discovered.get(pluginId);
     if (!plugin) throw new Error(`Unknown plugin: ${pluginId}`);
 
-    // Cancel any in-flight install and wait for it to stop before removing files.
-    const previousInstall = this.activeTasks.get(pluginId);
+    // Reject overlapping uninstalls; cancel any in-flight install and wait for it to stop first.
+    const previousTask = this.activeTasks.get(pluginId);
+    if (previousTask?.progress.kind === "uninstall") {
+      throw new Error(`Plugin '${pluginId}' is already being uninstalled.`);
+    }
     this.cancelSetup(pluginId);
 
     const token = Symbol("plugin-uninstall");
@@ -1146,8 +1154,8 @@ export class DesktopPluginManager {
     this.notify();
 
     try {
-      if (previousInstall?.progress.kind === "install") {
-        await previousInstall.done;
+      if (previousTask?.progress.kind === "install") {
+        await previousTask.done;
       }
       // 1) Disable immediately so open threads unload tools & skill prompt sections
       this.enabledIds.delete(pluginId);

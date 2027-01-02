@@ -132,12 +132,10 @@ async function fileSignature(cwd: string, path: string): Promise<string> {
     const info = await lstat(absolute, { bigint: true });
     return `${info.dev}:${info.ino}:${info.mode}:${info.size}:${info.mtimeNs}:${info.ctimeNs}`;
   } catch (error) {
-    if (
-      error instanceof Error &&
-      "code" in error &&
-      (error.code === "ENOENT" || error.code === "ENOTDIR")
-    )
-      return "missing";
+    if (error instanceof Error && "code" in error) {
+      if (error.code === "ENOENT" || error.code === "ENOTDIR") return "missing";
+      if (error.code === "ELOOP") return "symlink-loop";
+    }
     throw unavailable();
   }
 }

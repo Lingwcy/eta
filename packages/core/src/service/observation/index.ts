@@ -180,7 +180,12 @@ export class ObservationService extends Context.Service<
           send(watch.value);
           watch.start(async (change) => {
             if (change.kind === "value") send(change.value);
-            else if (!stopped && !runtime.disposed) onError(String(change.error));
+            else if (!stopped && !runtime.disposed) {
+              stop();
+              try {
+                onError(String(change.error));
+              } catch {}
+            }
           });
           // Return the disposer immediately; a streaming producer must not delay unwatch until idle.
           return stop;
@@ -529,14 +534,26 @@ async function project(
   };
 }
 
-/** Persisted payloads are JSON; copy their containers and omit optional object fields. */
-function copySnapshot<T>(value: T): T {
+/** Persisted payloads are JSON; copy their containers with JSON.stringify semantics. */
+export function copySnapshot<T>(value: T): T {
+  if (typeof value === "number") return (Number.isFinite(value) ? value : null) as T;
   if (value === null || typeof value !== "object") return value;
-  if (Array.isArray(value)) return value.map((item) => copySnapshot(item)) as T;
+  const toJSON = (value as { toJSON?: unknown }).toJSON;
+  if (typeof toJSON === "function") {
+    return copySnapshot(toJSON.call(value)) as T;
+  }
+  if (Array.isArray(value)) {
+    return value.map((item) =>
+      item === undefined || typeof item === "function" || typeof item === "symbol"
+        ? null
+        : copySnapshot(item),
+    ) as T;
+  }
   const result: Record<string, unknown> = {};
   for (const [key, item] of Object.entries(value)) {
-    if (item === undefined) continue;
+    if (item === undefined || typeof item === "function" || typeof item === "symbol") continue;
     const copied = copySnapshot(item);
+    if (copied === undefined) continue;
     if (key === "__proto__") {
       Object.defineProperty(result, key, {
         value: copied,
