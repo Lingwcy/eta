@@ -268,7 +268,7 @@ export function ChatMessage({
 
 export const MarkdownMessage = memo(function MarkdownMessage({ text }: { text: string }) {
   return (
-    <article className="eta-prose">
+    <article className="eta-prose" data-quote-source>
       <MessageMarkdown text={text} />
     </article>
   );

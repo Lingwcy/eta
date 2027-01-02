@@ -290,7 +290,7 @@ export function createMobileUpdater(options: {
 
   const listeners = new Set<() => void>();
   let disposed = false;
-  let versionResolved = false;
+  let versionLoadPromise: Promise<void> | undefined;
   let inFlightCheck: Promise<UpdateState> | undefined;
   let activeDownload:
     | { handle: DownloadHandle; cancelled: boolean; version: string; abort?: AbortController }
@@ -310,20 +310,23 @@ export function createMobileUpdater(options: {
     notify();
   };
 
-  const ensureVersionLoaded = async () => {
-    if (versionResolved) return;
-    versionResolved = true;
-    try {
-      const info = await adapter.getInstalledVersion();
-      if (disposed) return;
-      const clean = parseSemver(info.version)?.raw ?? (info.version || snapshot.currentVersion);
-      setSnapshot({
-        currentVersion: clean,
-        versionCode: info.versionCode,
-      });
-    } catch {
-      // Keep configured fallback version.
+  const ensureVersionLoaded = () => {
+    if (!versionLoadPromise) {
+      versionLoadPromise = (async () => {
+        try {
+          const info = await adapter.getInstalledVersion();
+          if (disposed) return;
+          const clean = parseSemver(info.version)?.raw ?? (info.version || snapshot.currentVersion);
+          setSnapshot({
+            currentVersion: clean,
+            versionCode: info.versionCode,
+          });
+        } catch {
+          // Keep configured fallback version.
+        }
+      })();
     }
+    return versionLoadPromise;
   };
 
   const isBusyOrSettled = () => {
@@ -511,9 +514,13 @@ export function createMobileUpdater(options: {
         return;
       }
 
-      activeDownload = undefined;
       const canInstall = await adapter.canRequestPackageInstalls();
-      if (disposed) return;
+      if (disposed || downloadEntry.cancelled) {
+        await adapter.deleteFile(fileUri).catch(() => {});
+        return;
+      }
+
+      activeDownload = undefined;
 
       if (!canInstall) {
         setSnapshot({
@@ -679,9 +686,17 @@ export function createMobileUpdater(options: {
       startupTimer = undefined;
     }
     checkAbort?.abort();
-    activeDownload?.abort?.abort();
-    activeDownload?.handle.cancel();
-    activeDownload = undefined;
+    if (activeDownload) {
+      activeDownload.cancelled = true;
+      const target = activeDownload;
+      activeDownload = undefined;
+      target.abort?.abort();
+      try {
+        target.handle.cancel();
+      } catch {
+        // Ignore cancel hook error during teardown.
+      }
+    }
     listeners.clear();
   };
 

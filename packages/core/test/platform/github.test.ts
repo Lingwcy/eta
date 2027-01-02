@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vite-plus/test";
-import { buildGitHubApiUrl, parseGhApiResponse } from "../../src/platform/github.ts";
+import {
+  buildGitHubApiUrl,
+  parseGhApiResponse,
+  readBoundedResponseText,
+} from "../../src/platform/github.ts";
 
 describe("GitHub CLI response and URL helpers", () => {
   it("skips HTTP proxy CONNECT and interim 100 Continue header blocks", () => {
@@ -56,11 +60,44 @@ describe("GitHub CLI response and URL helpers", () => {
     expect(() => parseGhApiResponse("not an http response")).toThrow();
   });
 
-  it("pins anonymous GitHub API paths strictly to https://api.github.com", () => {
+  it("pins GitHub API paths strictly to https://api.github.com and rejects control chars or backslash prefixes", () => {
     expect(buildGitHubApiUrl("repos/Lingwcy/eta/issues?page=1").href).toBe(
       "https://api.github.com/repos/Lingwcy/eta/issues?page=1",
     );
     expect(() => buildGitHubApiUrl("https://evil.example/steal")).toThrow();
     expect(() => buildGitHubApiUrl("//evil.example/steal")).toThrow();
+    expect(() => buildGitHubApiUrl("/\\evil.example/steal")).toThrow();
+    expect(() => buildGitHubApiUrl("\\\\evil.example/steal")).toThrow();
+    expect(() => buildGitHubApiUrl("repos/o/r\n/issues")).toThrow();
+    expect(() => buildGitHubApiUrl("repos/o/r\0")).toThrow();
+  });
+
+  it("defines __proto__ response headers safely and caps oversized anonymous fetch bodies", async () => {
+    const parsed = parseGhApiResponse("HTTP/2 200\r\n__proto__: polluted\r\n\r\n{}");
+    expect(Object.getPrototypeOf(parsed.headers)).toBe(Object.prototype);
+    expect(Object.hasOwn(parsed.headers, "__proto__")).toBe(true);
+
+    const declaredTooLarge = new Response("ok", {
+      headers: { "content-length": "9999" },
+    });
+    await expect(readBoundedResponseText(declaredTooLarge, 1024)).rejects.toThrow(
+      /maximum allowed size/i,
+    );
+
+    const streamedTooLarge = new Response(
+      new ReadableStream({
+        start(controller) {
+          controller.enqueue(new Uint8Array(600));
+          controller.enqueue(new Uint8Array(600));
+          controller.close();
+        },
+      }),
+    );
+    await expect(readBoundedResponseText(streamedTooLarge, 1024)).rejects.toThrow(
+      /maximum allowed size/i,
+    );
+
+    const okResponse = new Response('{"ok":true}');
+    expect(await readBoundedResponseText(okResponse, 1024)).toBe('{"ok":true}');
   });
 });
