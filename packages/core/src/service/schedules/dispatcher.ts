@@ -250,7 +250,10 @@ export class ScheduleDispatcherService extends Context.Service<
           yield* save((state) => {
             const schedule = state.schedules[pending.scheduleId];
             if (schedule) markScheduleBlocked(state, schedule, blocked);
-            state.occurrences[pending.id] = { ...state.occurrences[pending.id], reason: blocked };
+            const currentOccurrence = state.occurrences[pending.id];
+            if (currentOccurrence && currentOccurrence.state === "pending") {
+              state.occurrences[pending.id] = { ...currentOccurrence, reason: blocked };
+            }
           });
           return;
         }
@@ -265,7 +268,7 @@ export class ScheduleDispatcherService extends Context.Service<
             };
         });
         const dispatching = ready.occurrences[pending.id];
-        if (dispatching.state !== "dispatching" || stopping) return;
+        if (!dispatching || dispatching.state !== "dispatching" || stopping) return;
         const flight: Flight = {
           promise: Promise.resolve({ status: "unknown", reason: "admissionUnknown" }),
         };
@@ -306,16 +309,24 @@ export class ScheduleDispatcherService extends Context.Service<
       const stop = lifecycle.withPermit(
         Effect.gen(function* () {
           stopping = true;
-          stopHostWatch?.();
+          const detachHostWatch = stopHostWatch;
           stopHostWatch = undefined;
+          if (detachHostWatch) {
+            try {
+              detachHostWatch();
+            } catch {
+              // Isolate host watcher teardown errors so the dispatcher loop still shuts down cleanly.
+            }
+          }
           if (loop) yield* Fiber.interrupt(loop);
           loop = undefined;
           // Complete in-flight host calls before its Controller/Core can be closed.
           yield* Effect.promise(() =>
             Promise.all([...flights.values()].map((flight) => flight.promise)),
           );
-          if (activeHost) yield* tick(activeHost);
+          const host = activeHost;
           activeHost = undefined;
+          if (host) yield* tick(host);
         }).pipe(Effect.uninterruptible),
       );
       yield* Effect.addFinalizer(() =>

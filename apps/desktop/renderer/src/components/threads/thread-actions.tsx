@@ -17,6 +17,8 @@ import {
   Archive,
   ArchiveRestore,
   ArrowUpRight,
+  CircleCheck,
+  CircleDot,
   Copy,
   Download,
   FileText,
@@ -32,6 +34,7 @@ import {
   AppWindow,
 } from "lucide-react";
 import type { DesktopLibraryController } from "@/agent/use-desktop-library";
+import type { ThreadUnreadKind } from "@/agent/thread-unread";
 import { forkConversation } from "@/agent/fork-thread";
 import type { ThreadMetadata } from "@eta/core/shared/threads";
 import { threadProjectId } from "@eta/core/shared/thread-project";
@@ -57,6 +60,9 @@ const Actions = createContext<{
   openThread?: (id: string, workspaceId: string) => void;
   pinnedThreadIds?: ReadonlySet<string>;
   togglePin?: (id: string) => void;
+  unreadThreads?: ReadonlyMap<string, ThreadUnreadKind>;
+  runningThreadIds?: ReadonlySet<string>;
+  toggleUnread?: (id: string) => void;
   exportThread?: (id: string, mode: "copy" | "save") => void;
   overlay: (open: boolean) => void;
 } | null>(null);
@@ -68,6 +74,9 @@ export function ThreadActionsProvider({
   onOpenThread,
   pinnedThreadIds,
   onTogglePin,
+  unreadThreads,
+  runningThreadIds,
+  onToggleUnread,
   onDeleteThread,
   onExportThread,
   children,
@@ -78,6 +87,9 @@ export function ThreadActionsProvider({
   onOpenThread?: (id: string, workspaceId: string) => void;
   pinnedThreadIds?: ReadonlySet<string>;
   onTogglePin?: (id: string) => void;
+  unreadThreads?: ReadonlyMap<string, ThreadUnreadKind>;
+  runningThreadIds?: ReadonlySet<string>;
+  onToggleUnread?: (id: string) => void;
   onDeleteThread?: (id: string) => void;
   onExportThread?: (id: string, mode: "copy" | "save") => void;
   children: ReactNode;
@@ -97,6 +109,9 @@ export function ThreadActionsProvider({
         openThread: onOpenThread,
         pinnedThreadIds,
         togglePin: onTogglePin,
+        unreadThreads,
+        runningThreadIds,
+        toggleUnread: onToggleUnread,
         exportThread: onExportThread,
       }}
     >
@@ -143,6 +158,8 @@ export function ThreadContextMenuItems({
   const { desktop, edit } = actions;
   const projectId = threadProjectId(thread, library);
   const pinned = actions.pinnedThreadIds?.has(thread.id) ?? false;
+  const unread = actions.unreadThreads?.has(thread.id) ?? false;
+  const running = actions.runningThreadIds?.has(thread.id) ?? false;
   const run = (action: () => Promise<unknown>) =>
     void desktop.act(async () => {
       await action();
@@ -153,6 +170,12 @@ export function ThreadContextMenuItems({
         <ContextMenuItem onClick={() => actions.togglePin?.(thread.id)}>
           {pinned ? <PinOff size={16} /> : <Pin size={16} />}
           {pinned ? t("chat:threadActions.unpin") : t("chat:threadActions.pin")}
+        </ContextMenuItem>
+      )}
+      {actions.toggleUnread && (unread || (thread.archivedAt === undefined && !running)) && (
+        <ContextMenuItem onClick={() => actions.toggleUnread?.(thread.id)}>
+          {unread ? <CircleCheck size={16} /> : <CircleDot size={16} />}
+          {unread ? t("chat:threadActions.markAsRead") : t("chat:threadActions.markAsUnread")}
         </ContextMenuItem>
       )}
       {actions.schedule && thread.archivedAt === undefined && (

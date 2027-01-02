@@ -25,6 +25,7 @@ import type { InspectorContent } from "@/components/inspector/inspector-tabs";
 import { useCodeDiff } from "./use-code-diff";
 import { pathBasename, useTerminal } from "./use-terminal";
 import { useThreadNotifications } from "./use-thread-notifications";
+import { useThreadUnread } from "./use-thread-unread";
 import { ThreadPins } from "./thread-pins";
 import { browserStorage } from "./browser-storage";
 
@@ -37,6 +38,7 @@ export function useDesktopShell() {
   const currentScheduleCreation = useRef(scheduleCreation);
   const navigation = useDesktopTabs(desktop.library);
   useThreadNotifications({ desktop, navigation });
+  const threadUnread = useThreadUnread({ desktop, navigation });
   const [threadPins] = useState(() => new ThreadPins(browserStorage("localStorage")));
   const pinnedSnapshot = useSyncExternalStore(threadPins.subscribe, threadPins.getSnapshot);
   useEffect(() => threadPins.connect(window), [threadPins]);
@@ -386,6 +388,7 @@ export function useDesktopShell() {
     navigation,
     desktop.library,
     browser.pages,
+    threadUnread.unreadThreads,
   );
   const chooseProject = () =>
     void desktop.act(async () => {
@@ -514,6 +517,10 @@ export function useDesktopShell() {
     pinnedThreadOrder: pinnedSnapshot.order,
     togglePinThread: threadPins.toggle,
     unpinThread: threadPins.unpin,
+    unreadThreads: threadUnread.unreadThreads,
+    unreadThreadIds: threadUnread.unreadThreadIds,
+    markThreadRead: threadUnread.markThreadRead,
+    toggleUnreadThread: threadUnread.toggleUnreadThread,
     reconnect,
     refreshAuthentication,
     expandSidebar: () => setCollapsed(false),

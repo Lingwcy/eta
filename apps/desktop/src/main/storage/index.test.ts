@@ -192,4 +192,42 @@ test("storageTargetPath rejects empty or NUL IDs and intra-root symlink escapes"
   await expect(
     storageTargetPath(root, { kind: "configuration", id: "settings.json" }),
   ).rejects.toThrow("配置文件无效");
+
+  // Intra-sessions symlinks are also rejected so session targets cannot redirect to another entry.
+  await symlink(join(root, "sessions", "one"), join(root, "sessions", "alias-one"), "junction");
+  await expect(storageTargetPath(root, { kind: "session", id: "alias-one" })).rejects.toThrow(
+    "存储条目无效",
+  );
+});
+
+test("scanStorage matches canonical thread session paths when root is accessed through a symlink", async () => {
+  const { root, file, catalog } = await fixture();
+  await file("sessions/one/main.jsonl", 12);
+  await file("sessions/two/main.jsonl", 8);
+
+  const canonicalRoot = await realpath(root);
+  const linkParent = await mkdtemp(join(tmpdir(), "eta-storage-link-"));
+  roots.push(linkParent);
+  const linkedRoot = join(linkParent, "data-link");
+  await symlink(canonicalRoot, linkedRoot, "junction");
+
+  const canonicalCatalog: CatalogState = {
+    ...catalog,
+    threads: catalog.threads.map((item) => ({
+      ...item,
+      sessionRef: {
+        ...item.sessionRef,
+        metadata: {
+          ...item.sessionRef.metadata,
+          path: join(canonicalRoot, "sessions", item.sessionRef.metadata.id),
+        },
+      },
+    })),
+  };
+
+  const report = await scanStorage(linkedRoot, canonicalCatalog);
+  expect(report.issues).toEqual([]);
+  expect(report.sessions).toHaveLength(2);
+  expect(report.sessionBytes).toBe(20);
+  expect(report.sessions.find((s) => s.id === "one")?.title).toBe("Chat one");
 });
