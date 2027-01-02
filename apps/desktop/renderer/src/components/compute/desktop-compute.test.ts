@@ -327,3 +327,32 @@ test("AutoDL account shows CNY balance, hides unsupported tabs, and can start st
   await poll(() => bridge.computeStartSession!.mock.calls.length > 0 || null);
   expect(bridge.computeStartSession).toHaveBeenCalledWith("autodl-1", "pro-1");
 });
+
+test("cost guard clamps pollIntervalSec to [15, 3600] and disables limit inputs while saving", async () => {
+  const gate = Promise.withResolvers<typeof snapshot>();
+  bridge.computeUpdateCostGuard = vi.fn(() => gate.promise);
+
+  await act(async () => byText<HTMLElement>('[role="radio"]', "Cost guard")!.click());
+  const pollInput = await poll(() =>
+    document.querySelector<HTMLInputElement>('input[aria-label="Check interval"]'),
+  );
+  const floorInput = await poll(() =>
+    document.querySelector<HTMLInputElement>('input[aria-label="Balance floor"]'),
+  );
+  const save = () => byText<HTMLButtonElement>("button", "Save")!;
+
+  await type(pollInput, "99999");
+  await act(async () => save().click());
+
+  expect(bridge.computeUpdateCostGuard).toHaveBeenCalledWith(
+    "main",
+    expect.objectContaining({ pollIntervalSec: 3600 }),
+  );
+  expect(floorInput.disabled).toBe(true);
+  expect(pollInput.disabled).toBe(true);
+
+  gate.resolve(snapshot);
+  await flush();
+  expect(floorInput.disabled).toBe(false);
+  expect(pollInput.disabled).toBe(false);
+});

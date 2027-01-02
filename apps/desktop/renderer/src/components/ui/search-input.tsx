@@ -24,9 +24,11 @@ export function SearchInput({ onClear, clearLabel, ref, ...props }: SearchInputP
     typeof props.value === "string" &&
     props.value.length > 0 &&
     !props.disabled &&
+    !props.readOnly &&
     Boolean(onClear ?? props.onValueChange);
 
   const handleClear = () => {
+    if (!canClear) return;
     if (onClear) {
       onClear();
     } else if (props.onValueChange) {
