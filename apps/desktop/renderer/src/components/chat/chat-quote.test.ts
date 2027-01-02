@@ -435,3 +435,47 @@ test("focusComposerTextarea focuses an enabled textarea at the end and skips dis
   expect(focusComposerTextarea(wrap)).toBe(false);
   expect(document.activeElement).not.toBe(textarea);
 });
+
+test("normalizes Unicode line separators, handles throwing getRangeAt, and rejects non-finite toolbar geometry", () => {
+  expect(formatQuotedSnippet("line one\u2028line two\u2029line three")).toBe(
+    "> line one\n> line two\n> line three",
+  );
+  expect(normalizeQuotedText("a\u2028b")).toBe("a\nb");
+
+  const viewport = document.createElement("div");
+  const throwingSelection = {
+    isCollapsed: false,
+    rangeCount: 1,
+    getRangeAt: () => {
+      throw new DOMException("Index out of bounds", "IndexSizeError");
+    },
+  } as unknown as Selection;
+  expect(extractAssistantSelection(viewport, throwingSelection)).toBeNull();
+
+  const validRect = { left: 100, top: 100, right: 200, bottom: 120, width: 100, height: 20 };
+  const validViewport = { left: 0, top: 0, right: 800, bottom: 600, width: 800, height: 600 };
+  expect(
+    resolveSelectionToolbarPosition({
+      selectionRect: { ...validRect, left: Number.NaN },
+      viewportRect: validViewport,
+      toolbarWidth: 80,
+      toolbarHeight: 32,
+    }),
+  ).toBeNull();
+  expect(
+    resolveSelectionToolbarPosition({
+      selectionRect: validRect,
+      viewportRect: validViewport,
+      toolbarWidth: Number.NaN,
+      toolbarHeight: 32,
+    }),
+  ).toBeNull();
+  expect(
+    resolveSelectionToolbarPosition({
+      selectionRect: validRect,
+      viewportRect: validViewport,
+      toolbarWidth: 0,
+      toolbarHeight: 32,
+    }),
+  ).toBeNull();
+});

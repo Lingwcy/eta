@@ -11,29 +11,35 @@ export interface SnapshotDelta {
   transcript: { prefix: number; suffix: number; insert: Transcript };
 }
 
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  value !== null && typeof value === "object" && !Array.isArray(value);
+
 /**
  * Structural equality for JSON-like snapshot values without JSON.stringify allocation.
  * Preserved large string references (e.g. 24 MiB base64 images) short-circuit via === in O(1),
- * and omitted undefined object fields match JSON.stringify semantics.
+ * and omitted undefined object fields and non-finite numbers match JSON.stringify semantics.
  */
 export function sameSnapshotValue(a: unknown, b: unknown): boolean {
-  if (a === b) return true;
-  if (a === null || b === null || typeof a !== "object" || typeof b !== "object") return false;
-  if (Array.isArray(a) || Array.isArray(b)) {
-    if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length) return false;
-    for (let i = 0; i < a.length; i++) {
-      if (!sameSnapshotValue(a[i], b[i])) return false;
+  const left = typeof a === "number" && !Number.isFinite(a) ? null : a;
+  const right = typeof b === "number" && !Number.isFinite(b) ? null : b;
+  if (left === right) return true;
+  if (left === null || right === null || typeof left !== "object" || typeof right !== "object")
+    return false;
+  if (Array.isArray(left) || Array.isArray(right)) {
+    if (!Array.isArray(left) || !Array.isArray(right) || left.length !== right.length) return false;
+    for (let i = 0; i < left.length; i++) {
+      if (!sameSnapshotValue(left[i], right[i])) return false;
     }
     return true;
   }
   if (
-    typeof (a as { toJSON?: unknown }).toJSON === "function" ||
-    typeof (b as { toJSON?: unknown }).toJSON === "function"
+    typeof (left as { toJSON?: unknown }).toJSON === "function" ||
+    typeof (right as { toJSON?: unknown }).toJSON === "function"
   ) {
-    return JSON.stringify(a) === JSON.stringify(b);
+    return JSON.stringify(left) === JSON.stringify(right);
   }
-  const recordA = a as Record<string, unknown>;
-  const recordB = b as Record<string, unknown>;
+  const recordA = left as Record<string, unknown>;
+  const recordB = right as Record<string, unknown>;
   const keysA = Object.keys(recordA);
   const keysB = Object.keys(recordB);
   let countA = 0;
@@ -59,8 +65,11 @@ export class SnapshotDeltaEncoder {
   encode(value: SnapshotResponse) {
     const { transcript, ...snapshot } = value.snapshot;
     const previous = this.previous;
-    this.previous = transcript;
-    if (!previous) return { event: "snapshot", data: JSON.stringify(value) };
+    if (!previous) {
+      const data = JSON.stringify(value);
+      this.previous = transcript;
+      return { event: "snapshot", data };
+    }
     let prefix = 0;
     let suffix = 0;
     if (previous === transcript) {
@@ -82,15 +91,19 @@ export class SnapshotDeltaEncoder {
       )
         suffix++;
     }
+    const nextRevision = this.revision + 1;
     const delta: SnapshotDelta = {
       version: 1,
       base: this.revision,
-      revision: ++this.revision,
+      revision: nextRevision,
       contextTokens: value.contextTokens,
       snapshot,
       transcript: { prefix, suffix, insert: transcript.slice(prefix, transcript.length - suffix) },
     };
-    return { event: "snapshot-delta", data: JSON.stringify(delta) };
+    const data = JSON.stringify(delta);
+    this.previous = transcript;
+    this.revision = nextRevision;
+    return { event: "snapshot-delta", data };
   }
 }
 
@@ -106,16 +119,26 @@ export class SnapshotDeltaDecoder {
 
   decode(event: string | undefined, data: string): SnapshotResponse | undefined {
     if (event === "snapshot") {
-      this.value = JSON.parse(data) as SnapshotResponse;
+      const parsed: unknown = JSON.parse(data);
+      if (
+        !isRecord(parsed) ||
+        !isRecord(parsed.snapshot) ||
+        !Array.isArray(parsed.snapshot.transcript)
+      )
+        throw new Error("Bot snapshot sequence is incomplete; reconnecting.");
+      this.value = parsed as unknown as SnapshotResponse;
       this.revision = 0;
       return this.value;
     }
     if (event !== "snapshot-delta") return;
-    const delta = JSON.parse(data) as SnapshotDelta;
+    const parsed: unknown = JSON.parse(data);
+    const delta = isRecord(parsed) ? (parsed as unknown as SnapshotDelta) : undefined;
     const previous = this.value?.snapshot.transcript;
-    const change = delta.transcript;
+    const change = delta && isRecord(delta.transcript) ? delta.transcript : undefined;
     if (
+      !delta ||
       !previous ||
+      !isRecord(delta.snapshot) ||
       delta.version !== 1 ||
       delta.base !== this.revision ||
       delta.revision !== this.revision + 1 ||

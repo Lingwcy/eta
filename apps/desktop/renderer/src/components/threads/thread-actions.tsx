@@ -5,6 +5,7 @@ import { t } from "@/i18n";
 import { isCloudId, sameEnvironment } from "../../../../src/shared/bot.ts";
 import {
   createContext,
+  useCallback,
   useContext,
   useEffect,
   useRef,
@@ -95,16 +96,20 @@ export function ThreadActionsProvider({
   children: ReactNode;
 }) {
   const [edit, setEdit] = useState<Edit | null>(null);
-  const [menuOpen, setMenuOpen] = useState(false);
+  const [menuCount, setMenuCount] = useState(0);
+  const handleMenuOverlay = useCallback((open: boolean) => {
+    setMenuCount((count) => Math.max(0, count + (open ? 1 : -1)));
+  }, []);
   useEffect(() => {
-    onOverlay(menuOpen || !!edit);
-  }, [menuOpen, edit, onOverlay]);
+    onOverlay(menuCount > 0 || !!edit);
+  }, [menuCount, edit, onOverlay]);
+  useEffect(() => () => onOverlay(false), [onOverlay]);
   return (
     <Actions.Provider
       value={{
         desktop,
         edit: setEdit,
-        overlay: setMenuOpen,
+        overlay: handleMenuOverlay,
         schedule: onSchedule,
         openThread: onOpenThread,
         pinnedThreadIds,
@@ -356,7 +361,49 @@ export function ThreadContextMenu({
   const target = useThreadContextTarget(id);
   if (!target) return children;
   return (
-    <ContextMenu onOpenChange={(open) => target.actions.overlay(open)}>
+    <ThreadContextMenuBound
+      id={id}
+      overlay={target.actions.overlay}
+      onScheduleOpen={onScheduleOpen}
+    >
+      {children}
+    </ThreadContextMenuBound>
+  );
+}
+
+function ThreadContextMenuBound({
+  id,
+  overlay,
+  onScheduleOpen,
+  children,
+}: {
+  id?: string;
+  overlay: (open: boolean) => void;
+  onScheduleOpen?: () => void;
+  children: ReactElement;
+}) {
+  const openRef = useRef(false);
+  const overlayRef = useRef(overlay);
+  overlayRef.current = overlay;
+
+  useEffect(
+    () => () => {
+      if (openRef.current) {
+        openRef.current = false;
+        overlayRef.current(false);
+      }
+    },
+    [],
+  );
+
+  const handleOpenChange = (open: boolean) => {
+    if (openRef.current === open) return;
+    openRef.current = open;
+    overlayRef.current(open);
+  };
+
+  return (
+    <ContextMenu onOpenChange={handleOpenChange}>
       <ContextMenuTrigger render={children} />
       <ContextMenuContent>
         <ThreadContextMenuItems id={id} onScheduleOpen={onScheduleOpen} />

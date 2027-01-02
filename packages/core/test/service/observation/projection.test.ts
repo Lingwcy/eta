@@ -1,9 +1,9 @@
 import { Effect } from "effect";
-import { expect, test } from "vite-plus/test";
+import { expect, test, vi } from "vite-plus/test";
 import { fauxAssistantMessage, fauxToolCall } from "@earendil-works/pi-ai";
 import type { ConversationView } from "@eta/agent";
 import type { SnapshotResponse } from "../../../src/agent/protocol.ts";
-import { ObservationService } from "../../../src/service/observation/index.ts";
+import { copySnapshot, ObservationService } from "../../../src/service/observation/index.ts";
 import type { ThreadRuntime } from "../../../src/service/runtime/index.ts";
 
 test("ObservationService caches history-derived indexes across streaming ticks and updates streaming toolIntents & runningTools accurately", async () => {
@@ -208,4 +208,78 @@ test("ObservationService caches history-derived indexes across streaming ticks a
   } finally {
     stop();
   }
+});
+
+test("copySnapshot matches JSON semantics for Date/toJSON, functions, symbols, and non-finite numbers", () => {
+  const input = {
+    when: new Date("2027-01-02T00:00:00.000Z"),
+    custom: { toJSON: () => ({ ok: true, count: Number.POSITIVE_INFINITY }) },
+    omittedToJson: { toJSON: () => undefined },
+    fn: () => "skip",
+    sym: Symbol("skip"),
+    nan: Number.NaN,
+    arr: [1, undefined, () => "x", Symbol("y"), Number.NEGATIVE_INFINITY, new Date(0)],
+  };
+
+  const copied = copySnapshot(input);
+  expect(copied).toEqual({
+    when: "2027-01-02T00:00:00.000Z",
+    custom: { ok: true, count: null },
+    nan: null,
+    arr: [1, null, null, null, null, "1970-01-01T00:00:00.000Z"],
+  });
+  // Structured-clone safe for Electron IPC.
+  expect(structuredClone(copied)).toEqual(copied);
+});
+
+test("ObservationService.subscribe stops watching and isolates throwing onError on storage watch errors", async () => {
+  let listener: ((change: { kind: "error"; error: Error }) => Promise<void>) | undefined;
+  const watchStop = vi.fn(async () => {});
+  const runtime = {
+    conversation: {
+      id: 1,
+      watch: async () => ({
+        value: { docs: {}, entries: [] } as unknown as ConversationView,
+        start: (cb: (change: { kind: "error"; error: Error }) => Promise<void>) => {
+          listener = cb;
+        },
+        stop: watchStop,
+      }),
+    },
+    storage: { scanSubmissions: async () => ({ items: [] }) },
+    ref: { metadata: { createdAt: 100 } },
+    harness: { snapshot: async () => undefined },
+    approvals: { list: async () => [], history: async () => [] },
+    questions: { list: () => [] },
+    sandbox: async () => ({ mode: "workspace-write" }),
+    subagents: { list: async () => [] },
+    watches: new Set(),
+    changes: new Set(),
+  } as unknown as ThreadRuntime;
+
+  const observation = await Effect.runPromise(
+    Effect.provide(ObservationService, ObservationService.layer),
+  );
+  const errors: string[] = [];
+  await Effect.runPromise(
+    observation.subscribe(
+      runtime,
+      () => {},
+      (message) => {
+        errors.push(message);
+        throw new Error("consumer error handler threw");
+      },
+    ),
+  );
+
+  expect(runtime.watches.size).toBe(1);
+  expect(runtime.changes.size).toBe(1);
+
+  await expect(
+    listener!({ kind: "error", error: new Error("storage watch failed") }),
+  ).resolves.toBeUndefined();
+  expect(errors).toEqual(["Error: storage watch failed"]);
+  expect(runtime.watches.size).toBe(0);
+  expect(runtime.changes.size).toBe(0);
+  expect(watchStop).toHaveBeenCalledOnce();
 });
