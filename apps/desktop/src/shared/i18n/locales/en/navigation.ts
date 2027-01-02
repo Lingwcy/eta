@@ -147,7 +147,8 @@ export default {
   "threadSearchContent.settingsKeywords.appearance":
     "theme dark light system visual mode language season animation",
   "threadSearchContent.settingsKeywords.subagents": "subtask worker agent",
-  "threadSearchContent.settingsKeywords.conversations": "notifications sound title model",
+  "threadSearchContent.settingsKeywords.conversations":
+    "notifications sound title model quit confirm",
   "threadSearchContent.settingsKeywords.permissions": "sandbox approval access security",
   "threadSearchContent.settingsKeywords.tools": "web search fetch browser",
   "threadSearchContent.settingsKeywords.skills": "skill directory prompt",

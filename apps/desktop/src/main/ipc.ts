@@ -338,6 +338,7 @@ const Command = Schema.Union([
       autoCheckUpdates: Schema.optionalKey(Schema.Boolean),
       desktopNotifications: Schema.optionalKey(Schema.Boolean),
       desktopNotificationSound: Schema.optionalKey(Schema.Boolean),
+      confirmQuitWhileRunning: Schema.optionalKey(Schema.Boolean),
       sshConfigPath: Schema.optionalKey(Schema.NullOr(Id)),
     }),
   }),

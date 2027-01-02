@@ -685,3 +685,32 @@ test("desktop notification preferences cross IPC, reject invalid types, and surv
     desktopNotificationSound: false,
   });
 });
+
+test("confirmQuitWhileRunning crosses IPC, rejects invalid values without clobbering disk, and survives reopening", async () => {
+  const { runtime, settings, directory, open } = await setup();
+  expect((await runtime.runPromise(settings.read)).confirmQuitWhileRunning).toBeUndefined();
+  const application = {
+    updateSettings: (patch) => runtime.runPromise(settings.update(patch)),
+  } satisfies Pick<DesktopApplication, "updateSettings">;
+
+  await dispatchCommand(application as DesktopApplication, {
+    type: "settings",
+    patch: { confirmQuitWhileRunning: false },
+  });
+  const before = await readFile(join(directory, "settings.json"), "utf8");
+  await expect(
+    dispatchCommand(application as DesktopApplication, {
+      type: "settings",
+      patch: { confirmQuitWhileRunning: "never" },
+    }),
+  ).rejects.toMatchObject({ code: "InvalidInput" });
+  expect(await readFile(join(directory, "settings.json"), "utf8")).toBe(before);
+
+  await runtime.dispose();
+  const next = open();
+  const restored = await next.runPromise(DesktopSettingsService);
+  expect(await next.runPromise(restored.read)).toMatchObject({
+    confirmQuitWhileRunning: false,
+  });
+  await next.dispose();
+});

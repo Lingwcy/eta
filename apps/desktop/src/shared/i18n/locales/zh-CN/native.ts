@@ -27,4 +27,9 @@ export default {
   "notification.approvalBody": "需要你批准后才能继续。",
   "notification.questionTitle": "等待回答 · {{title}}",
   "notification.questionBody": "代理正在等待你的回答。",
+  "quitGuard.title": "退出 Eta？",
+  "quitGuard.message_other": "当前仍有 {{count}} 个本地对话正在运行。",
+  "quitGuard.detail": "现在退出会中断正在执行的本地任务。可在「设置 → 对话」中调整此提示。",
+  "quitGuard.keepRunning": "继续运行",
+  "quitGuard.quit": "退出 Eta",
 } as const;

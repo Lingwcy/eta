@@ -70,9 +70,34 @@ test("conversation notification toggles persist through IPC and hide sound while
       document.querySelector<HTMLButtonElement>(
         `button[aria-label="${t("settings:conversationSettings.notificationSound")}"]`,
       );
+    const quitGuardToggle = () =>
+      document.querySelector<HTMLButtonElement>(
+        `button[aria-label="${t("settings:conversationSettings.confirmQuitWhileRunning")}"]`,
+      );
 
     expect(notificationsToggle()?.getAttribute("aria-checked")).toBe("true");
     expect(soundToggle()?.getAttribute("aria-checked")).toBe("true");
+    expect(quitGuardToggle()?.getAttribute("aria-checked")).toBe("true");
+
+    // Turning off quit confirmation persists confirmQuitWhileRunning: false.
+    await act(async () => {
+      quitGuardToggle()!.click();
+      await expect.poll(() => client.getSnapshot().busy).toBe(false);
+    });
+    expect(await f.runtime.runPromise(f.settings.read)).toMatchObject({
+      confirmQuitWhileRunning: false,
+    });
+    expect(quitGuardToggle()?.getAttribute("aria-checked")).toBe("false");
+
+    // Turning it back on persists confirmQuitWhileRunning: true.
+    await act(async () => {
+      quitGuardToggle()!.click();
+      await expect.poll(() => client.getSnapshot().busy).toBe(false);
+    });
+    expect(await f.runtime.runPromise(f.settings.read)).toMatchObject({
+      confirmQuitWhileRunning: true,
+    });
+    expect(quitGuardToggle()?.getAttribute("aria-checked")).toBe("true");
 
     // Turning off sound persists desktopNotificationSound: false while keeping notifications on.
     await act(async () => {

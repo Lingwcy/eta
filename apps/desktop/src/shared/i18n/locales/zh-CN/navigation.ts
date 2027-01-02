@@ -144,7 +144,7 @@ export default {
   "threadSearchContent.settingsKeywords.mobile": "手机 配对 二维码 局域网",
   "threadSearchContent.settingsKeywords.appearance": "主题 深色 浅色 系统 视觉模式 语言 季节 动画",
   "threadSearchContent.settingsKeywords.subagents": "子任务 子智能体 代理",
-  "threadSearchContent.settingsKeywords.conversations": "通知 声音 标题 模型",
+  "threadSearchContent.settingsKeywords.conversations": "通知 声音 标题 模型 退出 确认",
   "threadSearchContent.settingsKeywords.permissions": "沙盒 审批 访问 安全",
   "threadSearchContent.settingsKeywords.tools": "联网 搜索 抓取 浏览器",
   "threadSearchContent.settingsKeywords.skills": "技能 目录 提示词",

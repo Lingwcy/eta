@@ -27,4 +27,11 @@ export default {
   "notification.approvalBody": "Action requires your approval to continue.",
   "notification.questionTitle": "Question · {{title}}",
   "notification.questionBody": "Waiting for your answer.",
+  "quitGuard.title": "Quit Eta?",
+  "quitGuard.message_one": "{{count}} local chat is still running.",
+  "quitGuard.message_other": "{{count}} local chats are still running.",
+  "quitGuard.detail":
+    "Quitting now will interrupt active local tasks. You can change this in Settings → Conversations.",
+  "quitGuard.keepRunning": "Keep running",
+  "quitGuard.quit": "Quit Eta",
 } as const;
