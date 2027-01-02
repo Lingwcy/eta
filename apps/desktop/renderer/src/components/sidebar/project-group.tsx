@@ -166,9 +166,9 @@ export function ProjectGroup({
             {worktree ? (
               <GitBranch size={15} className="text-subtle" aria-hidden="true" />
             ) : open ? (
-              <FolderOpen size={16} className="text-subtle" aria-hidden="true" />
+              <FolderOpen size={15} className="text-subtle" aria-hidden="true" />
             ) : (
-              <FolderClosed size={16} className="text-subtle" aria-hidden="true" />
+              <FolderClosed size={15} className="text-subtle" aria-hidden="true" />
             )}
             <SlidingLabel text={name} />
             {showProjectActivity && (
@@ -207,7 +207,7 @@ export function ProjectGroup({
             )}
           </CollapsibleTrigger>
           {onNew && (
-            <span className="absolute inset-y-0 right-0.5 flex items-center opacity-0 group-focus-within/project:opacity-100 group-hover/project:opacity-100">
+            <span className="absolute inset-y-0 right-0.5 flex items-center opacity-0 transition-opacity duration-(--eta-duration-fast) group-focus-within/project:opacity-100 group-hover/project:opacity-100 motion-reduce:transition-none">
               <Button
                 variant="ghost-muted"
                 size="icon-tiny"

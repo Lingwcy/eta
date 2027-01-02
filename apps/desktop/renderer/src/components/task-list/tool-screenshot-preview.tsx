@@ -63,7 +63,7 @@ export function ToolScreenshotPreview({
             type="button"
             onClick={() => setPreviewIndex(index)}
             aria-label={t("chat:toolScreenshot.preview")}
-            className="group relative block max-w-full cursor-zoom-in overflow-hidden rounded-[10px] bg-contrast/[0.03] p-0 text-left ring-1 ring-contrast/[0.08] shadow-[0_1px_2px_rgba(0,0,0,0.05)] transition-shadow duration-150 hover:shadow-[0_6px_18px_rgba(0,0,0,0.12)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--task-focus) motion-reduce:transition-none"
+            className="group relative block max-w-full cursor-zoom-in overflow-hidden rounded-[10px] bg-contrast/[0.03] p-0 text-left ring-1 ring-contrast/[0.08] outline-none transition-shadow duration-(--eta-duration-fast) hover:shadow-popup focus-visible:ring-2 focus-visible:ring-focus-ring-400 focus-visible:ring-offset-2 focus-visible:ring-offset-surface motion-reduce:transition-none"
           >
             <img
               src={`data:${image.mimeType};base64,${image.data}`}
@@ -72,7 +72,7 @@ export function ToolScreenshotPreview({
             />
             <span
               aria-hidden="true"
-              className="pointer-events-none absolute top-2 right-2 flex size-6 items-center justify-center rounded-full bg-black/55 text-white opacity-0 ring-1 ring-white/15 backdrop-blur-md transition-opacity duration-150 group-hover:opacity-100 group-focus-visible:opacity-100 motion-reduce:transition-none"
+              className="pointer-events-none absolute top-2 right-2 flex size-6 items-center justify-center rounded-full bg-black/55 text-white opacity-0 ring-1 ring-white/15 backdrop-blur-md transition-opacity duration-(--eta-duration-fast) group-hover:opacity-100 group-focus-visible:opacity-100 motion-reduce:transition-none"
             >
               <Maximize2 size={11.5} />
             </span>

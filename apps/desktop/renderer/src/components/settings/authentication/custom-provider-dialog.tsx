@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Check, ChevronDown, ChevronUp, Eye, EyeOff, Plus, X } from "lucide-react";
+import { Check, ChevronRight, Eye, EyeOff, Plus, X } from "lucide-react";
 import {
   customProviderAnthropicAuthHeaders,
   customProviderWireApis,
@@ -955,12 +955,15 @@ function CustomProviderForm({
 
           <Collapsible open={advancedOpen} onOpenChange={setAdvancedOpen}>
             <CollapsibleTrigger variant="ghost-muted" size="compact">
+              <ChevronRight
+                size={13}
+                aria-hidden="true"
+                className={cn(
+                  "transition-transform duration-(--eta-duration-fast) motion-reduce:transition-none",
+                  advancedOpen && "rotate-90",
+                )}
+              />
               {t("settings:customProvider.advanced")}
-              {advancedOpen ? (
-                <ChevronUp size={14} aria-hidden="true" />
-              ) : (
-                <ChevronDown size={14} aria-hidden="true" />
-              )}
             </CollapsibleTrigger>
             <CollapsibleContent>
               <div className="pt-2">

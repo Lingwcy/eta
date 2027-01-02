@@ -105,7 +105,7 @@ export function DesktopTabBar({
               disabled={state.historyIndex === 0}
               onClick={() => tabs.navigate(-1)}
             >
-              <ArrowLeft size={17} />
+              <ArrowLeft size={15.5} />
             </Button>
             <Button
               variant="ghost-muted"
@@ -115,7 +115,7 @@ export function DesktopTabBar({
               disabled={state.historyIndex >= state.history.length - 1}
               onClick={() => tabs.navigate(1)}
             >
-              <ArrowRight size={17} />
+              <ArrowRight size={15.5} />
             </Button>
             <Button
               variant="ghost-muted"
@@ -129,7 +129,7 @@ export function DesktopTabBar({
               aria-expanded={!collapsed}
               onClick={onToggle}
             >
-              <PanelLeft size={17} />
+              <PanelLeft size={15.5} />
             </Button>
           </div>
         </div>
@@ -277,7 +277,7 @@ export function DesktopTabBar({
           title={t("navigation:desktopTabBar.newTabT")}
           onClick={() => tabs.newBrowser()}
         >
-          <Plus size={16} />
+          <Plus size={15.5} />
         </Button>
         <Suspense
           fallback={
@@ -293,7 +293,7 @@ export function DesktopTabBar({
                 setListOpen(true);
               }}
             >
-              <ChevronDown size={17} />
+              <ChevronDown size={15} />
             </Button>
           }
         >
@@ -326,7 +326,7 @@ export function DesktopTabBar({
             aria-controls="desktop-inspector"
             onClick={onToggleInspector}
           >
-            <PanelRight size={17} />
+            <PanelRight size={15.5} />
           </Button>
         </div>
       )}

@@ -5,7 +5,6 @@ import {
   BookOpen,
   Check,
   CheckCircle2,
-  ChevronDown,
   ChevronRight,
   CircleAlert,
   Copy,
@@ -269,11 +268,18 @@ function SidebarSectionHeader({
   return (
     <button
       type="button"
+      aria-expanded={open}
       onClick={onToggle}
-      className="flex w-full cursor-pointer items-center justify-between rounded px-1.5 py-1 text-[11px] font-medium text-subtle transition-colors hover:text-heading"
+      className="flex w-full cursor-pointer items-center justify-between rounded px-1.5 py-1 text-[11px] font-medium text-subtle outline-none transition-colors hover:text-heading focus-visible:ring-2 focus-visible:ring-focus-ring-400"
     >
       <span className="flex items-center gap-1">
-        {open ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
+        <ChevronRight
+          size={12}
+          aria-hidden="true"
+          className={`transition-transform duration-(--eta-duration-fast) motion-reduce:transition-none ${
+            open ? "rotate-90" : ""
+          }`}
+        />
         <span>{label}</span>
       </span>
       <span className="text-[11px] text-subtle/80 tabular-nums">{count}</span>

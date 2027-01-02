@@ -1,5 +1,5 @@
 import { useMemo } from "react";
-import { ChevronDown, ChevronRight } from "lucide-react";
+import { ChevronRight } from "lucide-react";
 import type { DiffFile } from "@eta/core/shared/diff";
 import { FileTypeIcon } from "@/components/files/file-type-icon";
 import { t } from "@/i18n";
@@ -85,7 +85,6 @@ export function DiffFileTree({
     return entries.map((node) => {
       if (node.kind === "directory") {
         const open = !collapsed.has(node.path);
-        const Chevron = open ? ChevronDown : ChevronRight;
         return (
           <li key={"directory:" + node.path}>
             <button
@@ -102,7 +101,14 @@ export function DiffFileTree({
                 }
               }}
             >
-              <Chevron size={14} className="shrink-0" aria-hidden="true" />
+              <ChevronRight
+                size={13.5}
+                className={cn(
+                  "shrink-0 transition-transform duration-(--eta-duration-fast) motion-reduce:transition-none",
+                  open && "rotate-90",
+                )}
+                aria-hidden="true"
+              />
               <span className="min-w-0 flex-1 truncate">{node.name}</span>
               <span
                 className="mr-0.5 size-1.5 shrink-0 rounded-full bg-contrast/25"
@@ -110,7 +116,7 @@ export function DiffFileTree({
               />
             </button>
             {open && (
-              <ul className="ml-[13px] border-l border-contrast/[0.08] pl-2">
+              <ul className="ml-[13px] border-l border-contrast/[0.06] pl-2">
                 {renderNodes(node.children)}
               </ul>
             )}
