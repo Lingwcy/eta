@@ -178,20 +178,30 @@ test("classifies platform shortcuts while respecting terminals, dialogs, and IME
     ),
   ).toBe(null);
 
-  // Focus inside an embedded terminal or modal dialog is ignored.
+  // Focus inside an embedded terminal, file viewer, or modal dialog is ignored.
   const terminal = document.createElement("div");
   terminal.dataset.terminalId = "term-1";
   const terminalChild = document.createElement("textarea");
   terminal.append(terminalChild);
+  const fileViewer = document.createElement("div");
+  fileViewer.dataset.fileViewerPanel = "";
+  const fileViewerChild = document.createElement("div");
+  fileViewer.append(fileViewerChild);
   const dialog = document.createElement("div");
   dialog.setAttribute("role", "dialog");
   const dialogInput = document.createElement("input");
   dialog.append(dialogInput);
-  document.body.append(terminal, dialog);
+  document.body.append(terminal, fileViewer, dialog);
 
   expect(
     shouldHandleChatFindShortcut(
       { ...base, metaKey: true, target: terminalChild },
+      { mac: true, findOpen: false },
+    ),
+  ).toBe(null);
+  expect(
+    shouldHandleChatFindShortcut(
+      { ...base, metaKey: true, target: fileViewerChild },
       { mac: true, findOpen: false },
     ),
   ).toBe(null);

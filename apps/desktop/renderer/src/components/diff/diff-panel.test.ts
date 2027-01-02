@@ -15,10 +15,15 @@ import { DiffPreview } from "./diff-preview";
 
 let root: Root | undefined;
 const observed = new Set<Element>();
+const animations = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "getAnimations");
 
-// jsdom lacks native observers and adopted stylesheet parsing; the package itself is not mocked.
+// jsdom lacks native observers, Web Animations, and adopted stylesheet parsing; the package itself is not mocked.
 beforeEach(async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  Object.defineProperty(HTMLElement.prototype, "getAnimations", {
+    configurable: true,
+    value: () => [],
+  });
   vi.stubGlobal(
     "ResizeObserver",
     class {
@@ -62,6 +67,8 @@ afterEach(async () => {
   root = undefined;
   document.body.replaceChildren();
   observed.clear();
+  if (animations) Object.defineProperty(HTMLElement.prototype, "getAnimations", animations);
+  else Reflect.deleteProperty(HTMLElement.prototype, "getAnimations");
   vi.unstubAllGlobals();
   vi.useRealTimers();
   vi.restoreAllMocks();

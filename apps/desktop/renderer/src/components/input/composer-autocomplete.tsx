@@ -14,6 +14,12 @@ import {
 import { t } from "@/i18n";
 import { cn } from "@/lib/utils";
 import { FileTypeIcon } from "@/components/files/file-type-icon";
+import {
+  ScrollAreaContent,
+  ScrollAreaRoot,
+  ScrollAreaScrollbar,
+  ScrollAreaViewport,
+} from "@/components/ui/scroll-area";
 import { Spinner } from "@/components/ui/spinner";
 import type { BuiltinSlashCommandId } from "./slash-commands";
 
@@ -133,91 +139,103 @@ export function ComposerAutocomplete({
     <div
       role="listbox"
       aria-label={ariaLabel}
-      className="absolute inset-x-0 bottom-full z-30 mb-1.5 max-h-[260px] overflow-y-auto rounded-[10px] bg-raised/94 p-1 text-xs font-normal text-heading ring-1 ring-contrast/[0.08] shadow-popup backdrop-blur-xl select-none motion-safe:transition-[opacity,translate] motion-safe:duration-(--eta-duration-fast) motion-safe:ease-(--eta-ease-out) motion-safe:starting:translate-y-1 motion-safe:starting:opacity-0"
+      className="absolute inset-x-0 bottom-full z-30 mb-1.5 overflow-clip rounded-[10px] bg-raised/94 text-xs font-normal text-heading ring-1 ring-contrast/[0.08] shadow-popup backdrop-blur-xl select-none motion-safe:transition-[opacity,translate] motion-safe:duration-(--eta-duration-fast) motion-safe:ease-(--eta-ease-out) motion-safe:starting:translate-y-1 motion-safe:starting:opacity-0"
     >
-      {sections.length > 0 ? (
-        sections.map((section, sectionIndex) => (
-          <div key={section.title} role="group" aria-label={section.title}>
-            <div
-              className={cn(
-                "flex items-center justify-between px-2 pb-0.5 text-[11px] font-medium text-subtle",
-                sectionIndex === 0 ? "pt-1" : "mt-1 border-t border-contrast/[0.06] pt-1.5",
-              )}
-            >
-              <span className="truncate">{section.title}</span>
-              {loading && sectionIndex === sections.length - 1 && <Spinner size="xs" />}
-            </div>
-            {section.entries.map(({ row, index }) => {
-              const active = index === clampedActive;
-              return (
-                <button
-                  key={row.id}
-                  ref={(node) => {
-                    if (node) rowRefs.current.set(row.id, node);
-                    else rowRefs.current.delete(row.id);
-                  }}
-                  type="button"
-                  role="option"
-                  aria-selected={active}
-                  aria-disabled={row.disabled || undefined}
-                  disabled={row.disabled}
-                  onMouseDown={(event) => event.preventDefault()}
-                  onMouseMove={() => {
-                    if (index !== activeIndex) onHover(index);
-                  }}
-                  onClick={() => {
-                    if (!row.disabled) onSelect(index);
-                  }}
-                  className={cn(
-                    "relative flex h-[26px] w-full cursor-default items-center gap-1.5 rounded-[5px] px-2 text-left text-xs outline-none transition-colors duration-(--eta-duration-fast) ease-(--eta-ease-in-out) motion-reduce:transition-none",
-                    active ? "bg-menu-selected text-white" : "text-heading",
-                    row.disabled && "cursor-not-allowed opacity-35",
-                  )}
+      <ScrollAreaRoot>
+        <ScrollAreaViewport className="h-auto max-h-[260px]">
+          <ScrollAreaContent gutter="overlay">
+            <div className="p-1">
+              {sections.length > 0 ? (
+                sections.map((section, sectionIndex) => (
+                  <div key={section.title} role="group" aria-label={section.title}>
+                    {sectionIndex > 0 && (
+                      <div aria-hidden="true" className="mx-1.5 my-1 h-px bg-contrast/[0.08]" />
+                    )}
+                    <div className="flex items-center justify-between px-2 pt-1 pb-0.5 text-[11px] font-medium text-muted">
+                      <span className="truncate">{section.title}</span>
+                      {loading && sectionIndex === sections.length - 1 && <Spinner size="xs" />}
+                    </div>
+                    {section.entries.map(({ row, index }) => {
+                      const active = index === clampedActive;
+                      return (
+                        <button
+                          key={row.id}
+                          ref={(node) => {
+                            if (node) rowRefs.current.set(row.id, node);
+                            else rowRefs.current.delete(row.id);
+                          }}
+                          type="button"
+                          role="option"
+                          aria-selected={active}
+                          aria-disabled={row.disabled || undefined}
+                          disabled={row.disabled}
+                          onMouseDown={(event) => event.preventDefault()}
+                          onMouseMove={() => {
+                            if (index !== activeIndex) onHover(index);
+                          }}
+                          onClick={() => {
+                            if (!row.disabled) onSelect(index);
+                          }}
+                          className={cn(
+                            "relative flex h-[26px] w-full cursor-default items-center gap-1.5 rounded-[5px] px-2 text-left text-xs outline-none transition-colors duration-(--eta-duration-fast) ease-(--eta-ease-in-out) motion-reduce:transition-none",
+                            active ? "bg-menu-selected text-white" : "text-heading",
+                            row.disabled && "cursor-not-allowed opacity-35",
+                          )}
+                        >
+                          <RowIcon icon={row.icon} active={active} />
+                          <span className="shrink-0 truncate font-medium">{row.label}</span>
+                          {row.badge && (
+                            <span
+                              className={cn(
+                                "shrink-0 rounded px-1 text-[10px]",
+                                active ? "bg-white/20 text-white" : "bg-contrast/6 text-subtle",
+                              )}
+                            >
+                              {row.badge}
+                            </span>
+                          )}
+                          {row.detail && (
+                            <span
+                              className={cn(
+                                "min-w-0 flex-1 truncate text-right text-[11px]",
+                                active ? "text-white/75" : "text-subtle",
+                              )}
+                            >
+                              {row.detail}
+                            </span>
+                          )}
+                          {row.modified && (
+                            <span
+                              className={cn(
+                                "size-1.5 shrink-0 rounded-full",
+                                active ? "bg-white" : "bg-brand",
+                              )}
+                              aria-hidden="true"
+                            />
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+                ))
+              ) : loading ? (
+                <div
+                  role="status"
+                  className="flex h-[26px] items-center gap-1.5 px-2 text-xs text-subtle"
                 >
-                  <RowIcon icon={row.icon} active={active} />
-                  <span className="shrink-0 truncate font-medium">{row.label}</span>
-                  {row.badge && (
-                    <span
-                      className={cn(
-                        "shrink-0 rounded px-1 text-[10px]",
-                        active ? "bg-white/20 text-white" : "bg-contrast/6 text-subtle",
-                      )}
-                    >
-                      {row.badge}
-                    </span>
-                  )}
-                  {row.detail && (
-                    <span
-                      className={cn(
-                        "min-w-0 flex-1 truncate text-right text-[11px]",
-                        active ? "text-white/75" : "text-subtle",
-                      )}
-                    >
-                      {row.detail}
-                    </span>
-                  )}
-                  {row.modified && (
-                    <span
-                      className={cn(
-                        "size-1.5 shrink-0 rounded-full",
-                        active ? "bg-white" : "bg-brand",
-                      )}
-                      aria-hidden="true"
-                    />
-                  )}
-                </button>
-              );
-            })}
-          </div>
-        ))
-      ) : loading ? (
-        <div role="status" className="flex h-[26px] items-center gap-1.5 px-2 text-xs text-subtle">
-          <Spinner size="xs" />
-          <span>{t("chat:composerAutocomplete.searching")}</span>
-        </div>
-      ) : (
-        <div className="flex h-[26px] items-center px-2 text-xs text-subtle">{emptyMessage}</div>
-      )}
+                  <Spinner size="xs" />
+                  <span>{t("chat:composerAutocomplete.searching")}</span>
+                </div>
+              ) : (
+                <div className="flex h-[26px] items-center px-2 text-xs text-subtle">
+                  {emptyMessage}
+                </div>
+              )}
+            </div>
+          </ScrollAreaContent>
+        </ScrollAreaViewport>
+        <ScrollAreaScrollbar />
+      </ScrollAreaRoot>
     </div>
   );
 }

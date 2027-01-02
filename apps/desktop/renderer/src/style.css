@@ -703,24 +703,28 @@ body {
   }
 }
 
-::highlight(eta-chat-find) {
+::highlight(eta-chat-find),
+::highlight(eta-file-find) {
   background-color: #fde68a;
   color: #17181b;
 }
 
-::highlight(eta-chat-find-active) {
+::highlight(eta-chat-find-active),
+::highlight(eta-file-find-active) {
   background-color: #fb923c;
   color: #17181b;
   text-decoration: underline;
   text-decoration-thickness: 1.5px;
 }
 
-:root[data-theme="dark"] ::highlight(eta-chat-find) {
+:root[data-theme="dark"] ::highlight(eta-chat-find),
+:root[data-theme="dark"] ::highlight(eta-file-find) {
   background-color: #5b4822;
   color: #f2f3f5;
 }
 
-:root[data-theme="dark"] ::highlight(eta-chat-find-active) {
+:root[data-theme="dark"] ::highlight(eta-chat-find-active),
+:root[data-theme="dark"] ::highlight(eta-file-find-active) {
   background-color: #c2410c;
   color: #ffffff;
   text-decoration: underline;

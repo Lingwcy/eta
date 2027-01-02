@@ -176,7 +176,12 @@ export function shouldHandleChatFindShortcut(
 ): ChatFindShortcutAction | null {
   if (event.defaultPrevented || event.isComposing || event.keyCode === 229) return null;
   const target = event.target instanceof Element ? event.target : null;
-  if (target?.closest('[data-terminal-id], [role="dialog"], [role="alertdialog"]')) return null;
+  if (
+    target?.closest(
+      '[data-terminal-id], [data-file-viewer-panel], [role="dialog"], [role="alertdialog"]',
+    )
+  )
+    return null;
 
   const key = event.key.toLowerCase();
   const primary = options.mac ? event.metaKey && !event.ctrlKey : event.ctrlKey || event.metaKey;
