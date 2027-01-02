@@ -178,7 +178,7 @@ test("runtime row menu opens and restarts the chosen runtime", async () => {
 });
 
 test("cost guard edits survive snapshot pushes and save as numbers", async () => {
-  await act(async () => byText<HTMLElement>('[role="radio"]', "Cost guard")!.click());
+  await act(async () => byText<HTMLElement>('[role="tab"]', "Cost guard")!.click());
   const floor = await poll(() =>
     document.querySelector<HTMLInputElement>('input[aria-label="Balance floor"]'),
   );
@@ -317,8 +317,8 @@ test("AutoDL account shows CNY balance, hides unsupported tabs, and can start st
   await poll(() => byText("span", "88.50"));
   expect(document.body.textContent).toContain("CNY");
   expect(document.body.textContent).not.toContain("Colab CLI not found");
-  expect(byText('[role="radio"]', "Plugins")).toBeUndefined();
-  expect(byText('[role="radio"]', "Console")).toBeUndefined();
+  expect(byText('[role="tab"]', "Plugins")).toBeUndefined();
+  expect(byText('[role="tab"]', "Console")).toBeUndefined();
 
   const startBtn = await poll(() =>
     document.querySelector<HTMLButtonElement>('button[aria-label="Start"]'),
@@ -332,7 +332,7 @@ test("cost guard clamps pollIntervalSec to [15, 3600] and disables limit inputs 
   const gate = Promise.withResolvers<typeof snapshot>();
   bridge.computeUpdateCostGuard = vi.fn(() => gate.promise);
 
-  await act(async () => byText<HTMLElement>('[role="radio"]', "Cost guard")!.click());
+  await act(async () => byText<HTMLElement>('[role="tab"]', "Cost guard")!.click());
   const pollInput = await poll(() =>
     document.querySelector<HTMLInputElement>('input[aria-label="Check interval"]'),
   );

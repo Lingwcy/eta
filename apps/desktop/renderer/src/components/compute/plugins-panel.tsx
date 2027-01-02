@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { ChevronRight, ExternalLink, Plus, Trash2 } from "lucide-react";
+import { Check, ChevronRight, Copy, ExternalLink, Plus, Trash2 } from "lucide-react";
 import type {
   ComputePluginManifest,
   ComputePluginRun,
@@ -13,10 +13,66 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Dialog, DialogContent, DialogFooter, DialogHeader } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import {
+  ScrollAreaContent,
+  ScrollAreaRoot,
+  ScrollAreaScrollbar,
+  ScrollAreaViewport,
+} from "@/components/ui/scroll-area";
 import { Select } from "@/components/ui/select";
+import { Spinner } from "@/components/ui/spinner";
 import { Switch } from "@/components/ui/switch";
 import { cn } from "@/lib/utils";
 import { CodeEditor, pickRuntime, RuntimeSelect, StatusDot } from "./shared";
+
+function CopyOutputButton({ text }: { text: string }) {
+  const [copied, setCopied] = useState(false);
+  const timerRef = useRef<number | undefined>(undefined);
+
+  useEffect(
+    () => () => {
+      if (timerRef.current !== undefined) window.clearTimeout(timerRef.current);
+    },
+    [],
+  );
+
+  return (
+    <span
+      className={cn(
+        "absolute top-1.5 right-1.5 z-10 transition-opacity duration-(--eta-duration-fast) motion-reduce:transition-none",
+        copied
+          ? "opacity-100"
+          : "opacity-0 group-hover/output:opacity-100 group-focus-within/output:opacity-100 [@media(hover:none)]:opacity-100",
+      )}
+    >
+      <Button
+        variant="ghost-muted"
+        size="icon-tiny"
+        aria-label={t(copied ? "chat:codeBlock.copied" : "chat:codeBlock.copy")}
+        title={t(copied ? "chat:codeBlock.copied" : "chat:codeBlock.copy")}
+        onClick={() => {
+          void navigator.clipboard
+            ?.writeText(text)
+            .then(() => {
+              if (timerRef.current !== undefined) window.clearTimeout(timerRef.current);
+              setCopied(true);
+              timerRef.current = window.setTimeout(() => {
+                setCopied(false);
+                timerRef.current = undefined;
+              }, 1500);
+            })
+            .catch(() => setCopied(false));
+        }}
+      >
+        {copied ? (
+          <Check size={12} strokeWidth={2} className="text-success-text-600" aria-hidden="true" />
+        ) : (
+          <Copy size={12} strokeWidth={1.85} aria-hidden="true" />
+        )}
+      </Button>
+    </span>
+  );
+}
 
 interface Props {
   accountId: string;
@@ -122,28 +178,44 @@ export function PluginsPanel({
           <Card>
             {runs.map((run) => {
               const expanded = expandedRun === run.id;
+              const expandable = Boolean(run.output || run.error);
+              const outputText = [run.error, run.output].filter(Boolean).join("\n\n");
               return (
-                <div key={run.id} className="py-2">
-                  <div className="flex items-center gap-3">
-                    <StatusDot
-                      tone={
-                        run.status === "succeeded"
-                          ? "success"
-                          : run.status === "failed"
-                            ? "danger"
-                            : "neutral"
-                      }
-                      label={run.status}
-                    />
+                <div key={run.id} className="py-1.5">
+                  <div className="flex items-center gap-1.5">
                     <button
                       type="button"
-                      aria-expanded={expanded}
-                      disabled={!run.output && !run.error}
+                      aria-expanded={expandable ? expanded : undefined}
+                      disabled={!expandable}
                       onClick={() => setExpandedRun(expanded ? null : run.id)}
-                      className="min-w-0 flex-1 cursor-pointer truncate rounded-md text-left text-[13px] text-heading outline-none focus-visible:ring-2 focus-visible:ring-focus-ring-400 disabled:cursor-default"
+                      className="-mx-2 flex min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-lg px-2 py-1 text-left outline-none transition-colors duration-(--eta-duration-fast) hover:bg-contrast/[0.04] focus-visible:ring-2 focus-visible:ring-focus-ring-400 disabled:cursor-default disabled:hover:bg-transparent"
                     >
-                      {run.pluginName}
-                      <span className="text-subtle"> · {run.sessionName}</span>
+                      {expandable ? (
+                        <ChevronRight
+                          size={13}
+                          aria-hidden="true"
+                          className={cn(
+                            "shrink-0 text-subtle transition-transform duration-(--eta-duration-fast) motion-reduce:transition-none",
+                            expanded && "rotate-90",
+                          )}
+                        />
+                      ) : (
+                        <span aria-hidden="true" className="w-[13px] shrink-0" />
+                      )}
+                      <StatusDot
+                        tone={
+                          run.status === "succeeded"
+                            ? "success"
+                            : run.status === "failed"
+                              ? "danger"
+                              : "neutral"
+                        }
+                        label={run.status}
+                      />
+                      <span className="min-w-0 flex-1 truncate text-[13px] text-heading">
+                        <span className="font-medium">{run.pluginName}</span>
+                        <span className="text-subtle"> · {run.sessionName}</span>
+                      </span>
                     </button>
                     {run.forwardedUrl && (
                       <Button
@@ -153,17 +225,29 @@ export function PluginsPanel({
                         title={run.forwardedUrl}
                         onClick={() => onOpenUrl(run.forwardedUrl!)}
                       >
-                        <ExternalLink size={14} />
+                        <ExternalLink size={14} aria-hidden="true" />
                       </Button>
                     )}
                   </div>
                   {run.error && !expanded && (
-                    <p className="mt-1 truncate pl-4.5 text-xs text-danger-text-600">{run.error}</p>
+                    <p className="mt-0.5 truncate pl-[29px] text-xs text-danger-text-600">
+                      {run.error}
+                    </p>
                   )}
                   {expanded && (
-                    <pre className="mt-2 max-h-60 overflow-y-auto whitespace-pre-wrap break-words rounded-xl bg-contrast/[0.035] p-2.5 font-mono text-[11px]/4.5 text-heading">
-                      {[run.error, run.output].filter(Boolean).join("\n\n")}
-                    </pre>
+                    <div className="group/output relative mt-1.5 mb-1 overflow-hidden rounded-xl bg-contrast/[0.035]">
+                      <CopyOutputButton text={outputText} />
+                      <ScrollAreaRoot>
+                        <ScrollAreaViewport className="h-auto max-h-60">
+                          <ScrollAreaContent gutter="overlay">
+                            <pre className="whitespace-pre-wrap break-words py-2.5 pr-9 pl-3 font-mono text-[11px]/4.5 text-heading">
+                              {outputText}
+                            </pre>
+                          </ScrollAreaContent>
+                        </ScrollAreaViewport>
+                        <ScrollAreaScrollbar />
+                      </ScrollAreaRoot>
+                    </div>
                   )}
                 </div>
               );
@@ -291,6 +375,7 @@ function PluginRunForm({
         )}
         <span className="flex-1" />
         <Button size="compact" type="submit" disabled={busy || !sessionName}>
+          {busy && <Spinner size="xs" />}
           {t("compute:action.run")}
         </Button>
       </div>
@@ -401,6 +486,7 @@ function CustomPluginDialog({
               {t("compute:action.cancel")}
             </Button>
             <Button size="compact" type="submit" disabled={busy || !name.trim() || !script.trim()}>
+              {busy && <Spinner size="xs" />}
               {t("compute:action.save")}
             </Button>
           </DialogFooter>
