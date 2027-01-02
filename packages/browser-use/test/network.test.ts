@@ -31,6 +31,31 @@ test("old requests are dropped and the newest are listed", () => {
   expect(total).toBe(300);
   expect(requests.map(({ id }) => id)).toEqual(["r399", "r400"]);
   expect(log.find("r1")).toBeUndefined();
+
+  // Zero and negative limits return empty rather than leaking the full history via slice(-0).
+  expect(log.list({ limit: 0 })).toEqual({ total: 300, requests: [] });
+  expect(log.list({ limit: -5 })).toEqual({ total: 300, requests: [] });
+  expect(log.list({ limit: Number.NaN }).requests).toHaveLength(50);
+});
+
+test("urlMatches handles pathological wildcard patterns in linear time and NetworkLog avoids NaN duration and split surrogates", () => {
+  const started = Date.now();
+  expect(urlMatches(`${"*a".repeat(30)}*b`, "a".repeat(80))).toBe(false);
+  expect(Date.now() - started).toBeLessThan(200);
+
+  const log = new NetworkLog();
+  const emojiUrl = `http://a.test/${"x".repeat(485)}😀tail`;
+  log.event("Network.requestWillBeSent", {
+    requestId: "emoji",
+    type: "Fetch",
+    request: { method: "POST", url: emojiUrl, postData: `${"p".repeat(19_999)}😀end` },
+  });
+  log.event("Network.loadingFinished", { requestId: "emoji", encodedDataLength: 10 });
+
+  const listed = log.list({ limit: 10 }).requests[0]!;
+  expect(listed.url.isWellFormed()).toBe(true);
+  expect(listed).not.toHaveProperty("durationMs");
+  expect(log.find(listed.id)?.postData?.isWellFormed()).toBe(true);
 });
 
 test("credentials in headers are hidden", () =>
