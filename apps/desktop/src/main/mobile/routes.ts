@@ -118,14 +118,27 @@ export function mobileRoutes({
           if (!signal.aborted) void emit("changed", "").catch(() => {});
         });
       };
-      const stops = [
-        catalog.subscribe(changed),
-        credentials.subscribe(changed),
-        ...(customProviders ? [customProviders.subscribe(changed)] : []),
-        runs.subscribe(changed),
-        settings.subscribe(changed),
-      ];
-      observe(() => stops.forEach((off) => off()));
+      const stops: Array<() => void> = [];
+      const unsubscribeAll = () => {
+        for (const off of stops.splice(0)) {
+          try {
+            off();
+          } catch {
+            // Isolate unsubscriber errors so remaining subscriptions still detach.
+          }
+        }
+      };
+      try {
+        stops.push(catalog.subscribe(changed));
+        stops.push(credentials.subscribe(changed));
+        if (customProviders) stops.push(customProviders.subscribe(changed));
+        stops.push(runs.subscribe(changed));
+        stops.push(settings.subscribe(changed));
+      } catch (error) {
+        unsubscribeAll();
+        throw error;
+      }
+      observe(unsubscribeAll);
       changed();
       return;
     }
@@ -190,9 +203,11 @@ export function mobileRoutes({
             (snapshot) => {
               const next = displaySnapshot(snapshot, prefix);
               // Reuse the desktop's structural delta to avoid serializing unchanged images on every token.
-              const delta = previous && encodeIpcSnapshotDelta(previous, revision++, next);
+              const delta = previous ? encodeIpcSnapshotDelta(previous, revision, next) : undefined;
+              const payload = JSON.stringify(delta ?? next);
+              if (previous) revision++;
               previous = next.snapshot.transcript;
-              return emit(delta ? "snapshot-delta" : "snapshot", JSON.stringify(delta ?? next));
+              return emit(delta ? "snapshot-delta" : "snapshot", payload);
             },
             (message) => {
               void emit("error", JSON.stringify({ message })).catch(() => {});
@@ -210,8 +225,11 @@ export function mobileRoutes({
       const { operationId } = decode(Schema.Struct({ operationId: Id }), body);
       return run(threads.withdrawInput(id, operationId));
     }
-    if (action?.startsWith("operations/") && body === undefined)
-      return displayOperation(await run(threads.operation(id, decodeParam(action.slice(11)))));
+    if (action?.startsWith("operations/") && body === undefined) {
+      const operationId = action.slice(11);
+      if (operationId.includes("/")) throw invalid();
+      return displayOperation(await run(threads.operation(id, decodeParam(operationId))));
+    }
     if (action === "stop" || action === "resume") {
       decode(Schema.Struct({}), body);
       await run(threads[action](id));
@@ -228,10 +246,10 @@ export function mobileRoutes({
       return opened(await run(threads.configureSandbox(id, mode)));
     }
     if (action?.startsWith("approvals/")) {
+      const requestId = action.slice(10);
+      if (requestId.includes("/")) throw invalid();
       const { approved, reuse } = decode(Decision, body);
-      return opened(
-        await run(threads.decideApproval(id, decodeParam(action.slice(10)), approved, reuse)),
-      );
+      return opened(await run(threads.decideApproval(id, decodeParam(requestId), approved, reuse)));
     }
     if (action === "metadata") {
       const value = decode(Metadata, body);
