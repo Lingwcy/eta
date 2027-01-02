@@ -99,7 +99,10 @@ export function findTranscriptMatches(
   const needle = rawQuery.trim().toLowerCase();
   if (!needle) return EMPTY_CHAT_FIND_RESULT;
 
-  const limit = Math.max(1, maxMatches);
+  const limit =
+    typeof maxMatches === "number" && Number.isFinite(maxMatches)
+      ? Math.max(1, Math.floor(maxMatches))
+      : MAX_FIND_MATCHES;
   const matches: ChatFindMatch[] = [];
   let truncated = false;
 

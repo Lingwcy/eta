@@ -52,7 +52,10 @@ export function findFileMatches(
   const needle = matchCase ? rawQuery : rawQuery.toLowerCase();
   if (!needle) return EMPTY_FILE_FIND_RESULT;
 
-  const limit = Math.max(1, options.maxMatches ?? MAX_FILE_FIND_MATCHES);
+  const limit =
+    typeof options.maxMatches === "number" && Number.isFinite(options.maxMatches)
+      ? Math.max(1, Math.floor(options.maxMatches))
+      : MAX_FILE_FIND_MATCHES;
   const matches: FileFindMatch[] = [];
 
   for (let index = 0; index < lines.length; index++) {
