@@ -29,11 +29,13 @@ import { localizedMessage, type Message } from "@/i18n/messages";
 import { DesktopLayout } from "@/components/desktop-layout";
 import { MessageMarkdown } from "@/components/chat/message-markdown";
 import { NavigationRail } from "@/components/sidebar/navigation-rail";
+import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogFooter, DialogHeader } from "@/components/ui/dialog";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { SearchInput } from "@/components/ui/search-input";
 import { Spinner } from "@/components/ui/spinner";
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { ToastNotice, ToastScope } from "@/components/ui/toast";
 import { cn } from "@/lib/utils";
 import { readCachedPluginsSnapshot, writeCachedPluginsSnapshot } from "../tabs/panel-snapshots";
@@ -79,7 +81,7 @@ function CopyIdButton({ value }: { value: string }) {
         onClick={handleCopy}
       >
         {copied ? (
-          <Check size={11} strokeWidth={2} aria-hidden="true" />
+          <Check size={11} strokeWidth={2} className="text-success-text-600" aria-hidden="true" />
         ) : (
           <Copy size={11} strokeWidth={1.85} aria-hidden="true" />
         )}
@@ -132,11 +134,17 @@ function taskPhaseLabel(task: DesktopPluginTaskProgress): string {
   }
 }
 
+function formatHealthValue(value: unknown): string {
+  if (typeof value === "string") return value;
+  if (typeof value === "number" || typeof value === "boolean") return String(value);
+  return JSON.stringify(value);
+}
+
 function StatusLabel({ plugin }: { plugin: DesktopPluginInfo }) {
   if (plugin.task?.kind === "install") {
     return (
       <span className="inline-flex items-center gap-1.5 text-xs text-muted">
-        <Spinner size="sm" />
+        <Spinner size="xs" />
         {t("plugins:detail.installingRuntime")}
       </span>
     );
@@ -144,7 +152,7 @@ function StatusLabel({ plugin }: { plugin: DesktopPluginInfo }) {
   if (plugin.task?.kind === "uninstall") {
     return (
       <span className="inline-flex items-center gap-1.5 text-xs text-muted">
-        <Spinner size="sm" />
+        <Spinner size="xs" />
         {t("plugins:detail.uninstalling")}
       </span>
     );
@@ -621,18 +629,18 @@ export function DesktopPlugins({
       <ToastScope active={active}>
         <ToastNotice message={error} title={localizedMessage("plugins:action.failed")} />
         <ScrollArea className="flex-1">
-          <div className="mx-auto w-full max-w-[960px] px-6 pt-7 pb-14 min-[960px]:px-10 min-[960px]:pt-9">
+          <div className="mx-auto w-full max-w-[960px] px-6 pt-6 pb-12 min-[960px]:px-9 min-[960px]:pt-7">
             {selected ? (
               <div className="flex flex-col">
                 {/* Extension Editor Hero Header */}
-                <header className="flex flex-col gap-4 pb-5 sm:flex-row sm:items-start">
+                <header className="flex flex-col gap-4 pb-4 sm:flex-row sm:items-start">
                   <PluginIcon icon={selected.icon} size="lg" />
-                  <div className="min-w-0 flex-1 space-y-2">
+                  <div className="min-w-0 flex-1 space-y-1.5">
                     <div className="flex flex-wrap items-baseline gap-x-2.5 gap-y-1">
-                      <h2 className="min-w-0 text-[21px] leading-snug font-semibold tracking-tight text-heading">
+                      <h2 className="min-w-0 text-[20px] leading-snug font-semibold tracking-tight text-heading">
                         {localizedPluginText(locale, selected.name, selected.nameZh)}
                       </h2>
-                      <span className="font-mono text-xs text-subtle">
+                      <span className="font-mono text-xs tabular-nums text-subtle">
                         {t("plugins:detail.version", { version: selected.version })}
                       </span>
                       <StatusLabel plugin={selected} />
@@ -649,7 +657,7 @@ export function DesktopPlugins({
                           <span aria-hidden="true" className="text-muted/50">
                             ·
                           </span>
-                          <span>{selected.runtime.estimatedSize}</span>
+                          <span className="tabular-nums">{selected.runtime.estimatedSize}</span>
                         </>
                       )}
                     </div>
@@ -772,111 +780,109 @@ export function DesktopPlugins({
 
                 {/* Error Banner */}
                 {selected.error && (
-                  <div className="mb-4 flex items-start gap-2 rounded-xl bg-danger-tint-50 px-3.5 py-2.5 text-xs text-danger-text-600">
-                    <CircleAlert size={15} className="mt-0.5 shrink-0" />
-                    <span className="break-words">{selected.error}</span>
+                  <div className="mb-3">
+                    <Alert tone="error" size="compact">
+                      <div className="flex items-start gap-2">
+                        <CircleAlert size={14} className="mt-0.5 shrink-0" aria-hidden="true" />
+                        <span className="break-words">{selected.error}</span>
+                      </div>
+                    </Alert>
                   </div>
                 )}
 
                 {/* Health Check Banner */}
                 {health && !selectedTask && (
-                  <div className="mb-4 flex items-start justify-between gap-3 rounded-xl bg-contrast/[0.04] px-3.5 py-2.5 text-xs">
-                    <div className="min-w-0 space-y-1">
-                      <div className="flex items-center gap-1.5 font-medium text-heading">
-                        {health.ok ? (
-                          <CheckCircle2 size={14} className="text-success-text-500" />
-                        ) : (
-                          <CircleAlert size={14} className="text-danger-text-500" />
-                        )}
-                        <span>
-                          {health.ok
-                            ? t("plugins:detail.healthOk")
-                            : t("plugins:detail.healthFailed")}
-                        </span>
+                  <div className="mb-3.5">
+                    <Alert tone={health.ok ? "success" : "error"} size="compact">
+                      <div className="flex items-start justify-between gap-3">
+                        <div className="min-w-0 flex-1 space-y-1.5">
+                          <div className="flex items-center gap-1.5 font-medium">
+                            {health.ok ? (
+                              <CheckCircle2 size={14} className="shrink-0" aria-hidden="true" />
+                            ) : (
+                              <CircleAlert size={14} className="shrink-0" aria-hidden="true" />
+                            )}
+                            <span>
+                              {health.ok
+                                ? t("plugins:detail.healthOk")
+                                : t("plugins:detail.healthFailed")}
+                            </span>
+                          </div>
+                          {health.details && Object.keys(health.details).length > 0 ? (
+                            <dl className="flex flex-wrap gap-1.5">
+                              {Object.entries(health.details).map(([key, value]) => (
+                                <div
+                                  key={key}
+                                  className="inline-flex items-center gap-1 rounded-md bg-contrast/[0.06] px-2 py-0.5 text-[11px]"
+                                >
+                                  <dt className="text-subtle">{key}</dt>
+                                  <dd className="font-mono font-medium tabular-nums text-heading">
+                                    {formatHealthValue(value)}
+                                  </dd>
+                                </div>
+                              ))}
+                            </dl>
+                          ) : (
+                            <p className="break-words text-[11px] opacity-90">{health.summary}</p>
+                          )}
+                        </div>
+                        <Button
+                          variant="ghost-muted"
+                          size="icon-tiny"
+                          aria-label={t("plugins:detail.cancel")}
+                          onClick={() =>
+                            setHealthById((prev) => {
+                              const next = { ...prev };
+                              delete next[selected.id];
+                              return next;
+                            })
+                          }
+                        >
+                          <X size={12} aria-hidden="true" />
+                        </Button>
                       </div>
-                      <p className="break-all font-mono text-[11px] text-subtle">
-                        {health.details ? JSON.stringify(health.details) : health.summary}
-                      </p>
-                    </div>
-                    <Button
-                      variant="ghost-muted"
-                      size="icon-tiny"
-                      aria-label={t("plugins:detail.cancel")}
-                      onClick={() =>
-                        setHealthById((prev) => {
-                          const next = { ...prev };
-                          delete next[selected.id];
-                          return next;
-                        })
-                      }
-                    >
-                      <X size={12} />
-                    </Button>
+                    </Alert>
                   </div>
                 )}
 
-                {/* Underline Tab Strip */}
-                <div
-                  role="tablist"
-                  className="flex items-center gap-6 border-b border-contrast/[0.07] text-xs font-medium"
-                >
-                  {(
-                    [
-                      {
-                        id: "details",
-                        label: t("plugins:detail.tabDetails"),
-                      },
-                      {
-                        id: "features",
-                        label: t("plugins:detail.tabFeatures"),
-                        badge: displayTools.length > 0 ? String(displayTools.length) : undefined,
-                      },
-                      ...(selected.runtime
-                        ? [
-                            {
-                              id: "runtime" as const,
-                              label: t("plugins:detail.tabRuntime"),
-                            },
-                          ]
-                        : []),
-                    ] as Array<{
-                      id: DetailTab;
-                      label: string;
-                      badge?: string;
-                    }>
-                  ).map((tab) => {
-                    const isActive = effectiveTab === tab.id;
-                    return (
-                      <button
-                        key={tab.id}
-                        type="button"
-                        role="tab"
-                        aria-selected={isActive}
-                        onClick={() => setActiveTab(tab.id)}
-                        className={`relative flex cursor-pointer items-center gap-1.5 pb-2.5 outline-none transition-colors duration-(--eta-duration-fast) focus-visible:rounded-sm focus-visible:ring-2 focus-visible:ring-focus-ring-400 ${
-                          isActive
-                            ? "text-heading after:absolute after:right-0 after:bottom-[-1px] after:left-0 after:h-[1.5px] after:rounded-full after:bg-heading"
-                            : "text-subtle hover:text-strong"
-                        }`}
-                      >
-                        <span>{tab.label}</span>
-                        {tab.badge && (
-                          <span className="font-mono text-[11px] text-subtle tabular-nums">
-                            {tab.badge}
+                {/* Segmented Pill Tab Strip */}
+                <div className="pt-1">
+                  <Tabs
+                    value={effectiveTab}
+                    onValueChange={(next) => {
+                      if (next === "details" || next === "features" || next === "runtime") {
+                        setActiveTab(next);
+                      }
+                    }}
+                  >
+                    <TabsList variant="segmented" aria-label={t("plugins:sidebar.title")}>
+                      <TabsTrigger variant="segmented" value="details">
+                        {t("plugins:detail.tabDetails")}
+                      </TabsTrigger>
+                      <TabsTrigger variant="segmented" value="features">
+                        <span>{t("plugins:detail.tabFeatures")}</span>
+                        {displayTools.length > 0 && (
+                          <span className="font-mono text-[11px] text-muted tabular-nums">
+                            {displayTools.length}
                           </span>
                         )}
-                      </button>
-                    );
-                  })}
+                      </TabsTrigger>
+                      {selected.runtime && (
+                        <TabsTrigger variant="segmented" value="runtime">
+                          {t("plugins:detail.tabRuntime")}
+                        </TabsTrigger>
+                      )}
+                    </TabsList>
+                  </Tabs>
                 </div>
 
                 {/* Two-Column Body: Main Content + Right Metadata Sidebar */}
-                <div className="grid grid-cols-1 gap-7 pt-5 min-[860px]:grid-cols-[minmax(0,1fr)_224px]">
-                  <div className="min-w-0 space-y-6">
+                <div className="grid grid-cols-1 gap-6 pt-4 min-[860px]:grid-cols-[minmax(0,1fr)_224px]">
+                  <div className="min-w-0 space-y-5">
                     {effectiveTab === "details" && (
                       <>
                         {selectedReadme ? (
-                          <article className="space-y-3 text-[13px] leading-relaxed text-muted [&_blockquote]:my-3 [&_blockquote]:rounded-lg [&_blockquote]:bg-contrast/[0.035] [&_blockquote]:px-3.5 [&_blockquote]:py-2.5 [&_blockquote]:text-xs [&_blockquote]:text-subtle [&_h1]:pb-1 [&_h1]:text-base [&_h1]:font-semibold [&_h1]:text-heading [&_h2]:mt-5 [&_h2]:border-b [&_h2]:border-contrast/[0.07] [&_h2]:pb-1.5 [&_h2]:text-sm [&_h2]:font-semibold [&_h2]:text-heading [&_h3]:mt-4 [&_h3]:text-[13px] [&_h3]:font-semibold [&_h3]:text-heading [&_li]:my-1 [&_ol]:list-decimal [&_ol]:pl-5 [&_strong]:font-medium [&_strong]:text-heading [&_table]:text-xs [&_ul]:list-disc [&_ul]:pl-5">
+                          <article className="space-y-3 text-[13px] leading-relaxed text-muted [&_blockquote]:my-3 [&_blockquote]:rounded-lg [&_blockquote]:bg-contrast/[0.035] [&_blockquote]:px-3.5 [&_blockquote]:py-2.5 [&_blockquote]:text-xs [&_blockquote]:text-subtle [&_h1]:pb-1 [&_h1]:text-base [&_h1]:font-semibold [&_h1]:text-heading [&_h2]:mt-5 [&_h2]:text-sm [&_h2]:font-semibold [&_h2]:tracking-tight [&_h2]:text-heading [&_h3]:mt-4 [&_h3]:text-[13px] [&_h3]:font-semibold [&_h3]:text-heading [&_li]:my-1 [&_ol]:list-decimal [&_ol]:pl-5 [&_strong]:font-medium [&_strong]:text-heading [&_table]:text-xs [&_ul]:list-disc [&_ul]:pl-5">
                             <MessageMarkdown text={selectedReadme} />
                           </article>
                         ) : (
@@ -1037,7 +1043,7 @@ export function DesktopPlugins({
                             </div>
                           </div>
 
-                          <dl className="mt-4 grid grid-cols-1 gap-2 border-t border-contrast/[0.06] pt-3.5 text-xs sm:grid-cols-[112px_minmax(0,1fr)]">
+                          <dl className="mt-3.5 grid grid-cols-1 gap-2 rounded-lg bg-surface/75 px-3 py-2.5 text-xs dark:bg-contrast/[0.03] sm:grid-cols-[112px_minmax(0,1fr)]">
                             <dt className="text-subtle">{t("plugins:detail.runtimeManager")}</dt>
                             <dd className="text-strong">
                               {selected.runtime.binaryAvailable
@@ -1065,7 +1071,7 @@ export function DesktopPlugins({
                   {/* Right Metadata Sidebar */}
                   <aside className="self-start divide-y divide-contrast/[0.06] rounded-xl bg-contrast/[0.03] px-3.5 py-1 text-xs">
                     <section className="space-y-2.5 py-3">
-                      <h3 className="text-[11px] font-medium text-subtle">
+                      <h3 className="text-[11px] font-medium text-muted">
                         {t("plugins:detail.metaInstallation")}
                       </h3>
                       <dl className="grid grid-cols-[64px_minmax(0,1fr)] items-center gap-x-2 gap-y-2">
@@ -1081,7 +1087,9 @@ export function DesktopPlugins({
                         </dd>
 
                         <dt className="text-subtle">{t("plugins:detail.metaVersion")}</dt>
-                        <dd className="font-mono text-[11px] text-strong">{selected.version}</dd>
+                        <dd className="font-mono text-[11px] tabular-nums text-strong">
+                          {selected.version}
+                        </dd>
 
                         <dt className="text-subtle">{t("plugins:detail.metaStatus")}</dt>
                         <dd className="text-strong">
@@ -1106,7 +1114,9 @@ export function DesktopPlugins({
                         {selected.runtime?.estimatedSize && (
                           <>
                             <dt className="text-subtle">{t("plugins:detail.metaSize")}</dt>
-                            <dd className="text-strong">{selected.runtime.estimatedSize}</dd>
+                            <dd className="tabular-nums text-strong">
+                              {selected.runtime.estimatedSize}
+                            </dd>
                           </>
                         )}
 
@@ -1121,7 +1131,7 @@ export function DesktopPlugins({
 
                     {categoryTags.length > 0 && (
                       <section className="space-y-2 py-3">
-                        <h3 className="text-[11px] font-medium text-subtle">
+                        <h3 className="text-[11px] font-medium text-muted">
                           {t("plugins:detail.metaCategories")}
                         </h3>
                         <div className="flex flex-wrap gap-1.5">
@@ -1138,39 +1148,39 @@ export function DesktopPlugins({
                     )}
 
                     <section className="space-y-1 py-3">
-                      <h3 className="pb-1 text-[11px] font-medium text-subtle">
+                      <h3 className="pb-0.5 text-[11px] font-medium text-muted">
                         {t("plugins:detail.metaResources")}
                       </h3>
-                      <div className="flex flex-col items-start gap-0.5">
-                        <Button
-                          variant="link"
-                          size="compact"
+                      <div className="-mx-1.5 flex flex-col gap-0.5">
+                        <button
+                          type="button"
                           onClick={() => void window.eta.pluginsOpenFolder(selected.id)}
+                          className="flex h-[26px] w-full cursor-pointer items-center gap-2 rounded-md px-2 text-left text-xs text-subtle outline-none transition-colors duration-(--eta-duration-fast) hover:bg-contrast/[0.06] hover:text-heading focus-visible:ring-2 focus-visible:ring-focus-ring-400 motion-safe:active:scale-[0.985]"
                         >
-                          <FolderOpen size={12} />
-                          {t("plugins:detail.openFolder")}
-                        </Button>
+                          <FolderOpen size={12.5} aria-hidden="true" className="shrink-0" />
+                          <span className="truncate">{t("plugins:detail.openFolder")}</span>
+                        </button>
                         {selected.supportsHealthCheck &&
                           (!selected.runtime || selected.runtime.installed) && (
-                            <Button
-                              variant="link"
-                              size="compact"
+                            <button
+                              type="button"
                               disabled={busy || checkingId === selected.id || Boolean(selectedTask)}
                               onClick={() => void checkHealth(selected.id)}
+                              className="flex h-[26px] w-full cursor-pointer items-center gap-2 rounded-md px-2 text-left text-xs text-subtle outline-none transition-colors duration-(--eta-duration-fast) hover:bg-contrast/[0.06] hover:text-heading focus-visible:ring-2 focus-visible:ring-focus-ring-400 disabled:pointer-events-none disabled:opacity-40 motion-safe:active:scale-[0.985]"
                             >
-                              <HeartPulse size={12} />
-                              {t("plugins:detail.checkHealth")}
-                            </Button>
+                              <HeartPulse size={12.5} aria-hidden="true" className="shrink-0" />
+                              <span className="truncate">{t("plugins:detail.checkHealth")}</span>
+                            </button>
                           )}
-                        <Button
-                          variant="link"
-                          size="compact"
+                        <button
+                          type="button"
                           disabled={busy || loading}
                           onClick={() => void refreshPlugins()}
+                          className="flex h-[26px] w-full cursor-pointer items-center gap-2 rounded-md px-2 text-left text-xs text-subtle outline-none transition-colors duration-(--eta-duration-fast) hover:bg-contrast/[0.06] hover:text-heading focus-visible:ring-2 focus-visible:ring-focus-ring-400 disabled:pointer-events-none disabled:opacity-40 motion-safe:active:scale-[0.985]"
                         >
-                          <RefreshCw size={12} />
-                          {t("plugins:sidebar.refresh")}
-                        </Button>
+                          <RefreshCw size={12.5} aria-hidden="true" className="shrink-0" />
+                          <span className="truncate">{t("plugins:sidebar.refresh")}</span>
+                        </button>
                       </div>
                     </section>
                   </aside>

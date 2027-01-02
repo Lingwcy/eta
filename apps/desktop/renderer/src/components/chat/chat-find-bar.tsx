@@ -86,6 +86,20 @@ export function ChatFindBar({
         }}
         className="h-6 w-44 bg-transparent px-1 text-xs text-heading outline-none placeholder:text-muted"
       />
+      {query.length > 0 && (
+        <button
+          type="button"
+          aria-label={t("common:searchInput.clear")}
+          title={t("common:searchInput.clear")}
+          onClick={() => {
+            onQueryChange("");
+            inputRef.current?.focus();
+          }}
+          className="flex size-4 shrink-0 cursor-pointer items-center justify-center rounded-full bg-contrast/[0.08] text-subtle outline-none transition-[background-color,color] duration-(--eta-duration-fast) hover:bg-contrast/[0.14] hover:text-heading focus-visible:ring-2 focus-visible:ring-focus-ring-400"
+        >
+          <X size={10} strokeWidth={2.2} aria-hidden="true" />
+        </button>
+      )}
       <span className="sr-only" aria-live="polite">
         {countLabel}
       </span>

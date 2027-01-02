@@ -97,13 +97,14 @@ export function StorageSettings({ active }: { active: boolean }) {
               {t("settings:storageSettings.sessionStorage")}
             </h2>
             <span
-              className="text-[13px] font-semibold tabular-nums text-heading"
+              className="inline-flex items-center gap-1.5 text-[13px] font-semibold tabular-nums text-heading"
               title={
                 report?.issues.length
                   ? t("settings:storageSettings.onlyIncludesSessionFilesThatCouldBe")
                   : undefined
               }
             >
+              {!report && busy && <Spinner size="xs" />}
               {report
                 ? bytes(report.sessionBytes)
                 : busy
@@ -154,18 +155,20 @@ export function StorageSettings({ active }: { active: boolean }) {
                 type="button"
                 title={`${path}\n${finder}`}
                 onClick={() => void reveal(target)}
-                className="group flex w-full cursor-pointer items-center gap-3 px-3.5 py-2 text-left text-xs outline-none transition-colors duration-(--eta-duration-fast) hover:bg-contrast/[0.035] focus-visible:bg-contrast/[0.05]"
+                className="group flex w-full cursor-pointer items-center gap-3 px-3.5 py-2 text-left text-xs outline-none transition-colors duration-(--eta-duration-fast) hover:bg-contrast/[0.035] focus-visible:bg-contrast/[0.05] focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-focus-ring-400"
               >
                 <span className="grid size-6 shrink-0 place-items-center rounded-md bg-contrast/[0.045] text-muted">
                   <Icon size={13} aria-hidden="true" />
                 </span>
-                <span className="min-w-20 shrink-0 font-medium text-heading">{label}</span>
+                <span className="w-32 shrink-0 truncate font-medium text-heading sm:w-36">
+                  {label}
+                </span>
                 <span className="min-w-0 flex-1 truncate font-mono text-[11px] text-subtle">
                   {path}
                 </span>
                 <ArrowUpRight
                   size={13}
-                  className="shrink-0 text-subtle opacity-0 transition-opacity duration-(--eta-duration-fast) group-hover:opacity-100 group-focus-visible:opacity-100"
+                  className="shrink-0 text-subtle opacity-0 transition-opacity duration-(--eta-duration-fast) group-hover:opacity-100 group-focus-visible:opacity-100 [@media(hover:none)]:opacity-100"
                   aria-hidden="true"
                 />
               </button>
@@ -174,7 +177,7 @@ export function StorageSettings({ active }: { active: boolean }) {
         )}
       </section>
       <div className="overflow-hidden rounded-xl bg-contrast/[0.028]">
-        <div className="flex items-center gap-2 border-b border-contrast/[0.06] px-2.5 py-2">
+        <div className="flex items-center gap-2 px-2.5 pt-2.5 pb-1.5">
           <div className="min-w-0 flex-1">
             <SearchInput
               placeholder={t("settings:storageSettings.searchSessionsOrProjects")}
@@ -195,9 +198,10 @@ export function StorageSettings({ active }: { active: boolean }) {
             onValueChange={setSort}
           />
         </div>
-        <ScrollAreaRoot className="max-h-[min(420px,50vh)]">
+        <ScrollAreaRoot>
           <ScrollAreaViewport
             ref={viewport}
+            className="h-auto max-h-[min(420px,50vh)]"
             onScroll={(event) => {
               const { scrollTop, scrollHeight, clientHeight } = event.currentTarget;
               if (scrollHeight - scrollTop - clientHeight < 120)
@@ -217,7 +221,7 @@ export function StorageSettings({ active }: { active: boolean }) {
                       title: session.title || t("settings:storageSettings.unnamedSession"),
                     })}
                     onClick={() => void reveal({ kind: "session", id: session.id })}
-                    className="group flex w-full cursor-pointer items-center gap-4 px-3.5 py-2.5 text-left outline-none transition-colors duration-(--eta-duration-fast) hover:bg-contrast/[0.035] focus-visible:bg-contrast/[0.05] disabled:cursor-default"
+                    className="group flex w-full cursor-pointer items-center gap-4 px-3.5 py-2.5 text-left outline-none transition-colors duration-(--eta-duration-fast) hover:bg-contrast/[0.035] focus-visible:bg-contrast/[0.05] focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-focus-ring-400 disabled:cursor-default"
                   >
                     <span className="min-w-0 flex-1">
                       <span className="block truncate text-[13px] font-medium text-heading">
@@ -233,7 +237,7 @@ export function StorageSettings({ active }: { active: boolean }) {
                       </span>
                       <ArrowUpRight
                         size={12}
-                        className="text-subtle opacity-0 transition-opacity duration-(--eta-duration-fast) group-hover:opacity-100 group-focus-visible:opacity-100"
+                        className="text-subtle opacity-0 transition-opacity duration-(--eta-duration-fast) group-hover:opacity-100 group-focus-visible:opacity-100 [@media(hover:none)]:opacity-100"
                         aria-hidden="true"
                       />
                     </span>

@@ -16,7 +16,7 @@ export function SettingsRow({
   children,
 }: {
   icon?: ReactNode;
-  title: string;
+  title: ReactNode;
   description?: ReactNode;
   children: ReactNode;
 }) {

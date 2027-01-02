@@ -63,7 +63,7 @@ export function FileFindBar({
       role="search"
       data-file-find-bar
       aria-label={t("inspector:fileViewer.find")}
-      className="flex h-8 shrink-0 items-center gap-1 border-b border-border-soft bg-surface-soft/80 px-2.5"
+      className="mx-2.5 my-1 flex h-8 shrink-0 items-center gap-1 rounded-[9px] bg-contrast/[0.045] px-2 transition-[background-color,box-shadow] duration-(--eta-duration-fast) focus-within:bg-contrast/[0.065] focus-within:ring-1 focus-within:ring-contrast/[0.08] motion-safe:transition-[opacity,translate,background-color,box-shadow] motion-safe:ease-(--eta-ease-out) motion-safe:starting:-translate-y-1 motion-safe:starting:opacity-0"
     >
       <Search size={13} aria-hidden="true" className="shrink-0 text-subtle" />
       <input
@@ -90,6 +90,20 @@ export function FileFindBar({
         }}
         className="h-6 min-w-0 flex-1 bg-transparent px-1 text-xs text-heading outline-none placeholder:text-muted"
       />
+      {hasQuery && (
+        <button
+          type="button"
+          aria-label={t("common:searchInput.clear")}
+          title={t("common:searchInput.clear")}
+          onClick={() => {
+            onQueryChange("");
+            inputRef.current?.focus();
+          }}
+          className="flex size-4 shrink-0 cursor-pointer items-center justify-center rounded-full bg-contrast/[0.08] text-subtle outline-none transition-[background-color,color] duration-(--eta-duration-fast) hover:bg-contrast/[0.14] hover:text-heading focus-visible:ring-2 focus-visible:ring-focus-ring-400"
+        >
+          <X size={10} strokeWidth={2.2} aria-hidden="true" />
+        </button>
+      )}
       <span className="sr-only" aria-live="polite">
         {countLabel}
       </span>
