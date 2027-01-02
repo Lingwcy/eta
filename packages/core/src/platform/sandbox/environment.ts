@@ -79,18 +79,26 @@ export class SandboxedExecutionEnv implements ExecutionEnv {
     this.cwd = launch.cwd;
     this.ready = new Promise((resolve, reject) => {
       let ready = false;
+      const killChild = () => {
+        try {
+          child.kill();
+        } catch {
+          // Child may have already exited.
+        }
+      };
       const timeout = setTimeout(() => {
         this.fail("沙盒执行进程启动超时");
         reject(new Error("沙盒执行进程启动超时"));
-        child.kill();
+        killChild();
       }, 10000);
+      timeout.unref();
       child.on("message", (raw) => {
         let message: WorkerMessage;
         try {
           message = Schema.decodeUnknownSync(MessageSchema)(raw);
         } catch {
           this.fail("沙盒执行进程返回了无效消息");
-          child.kill();
+          killChild();
           return;
         }
         if (message.event === "ready") {
@@ -180,13 +188,19 @@ export class SandboxedExecutionEnv implements ExecutionEnv {
           ]
         : []);
     const launch = await prepareSandboxLaunch(policy, workerPath, runtimeRoots);
-    const child = spawn(launch.command, launch.args, {
-      cwd: launch.cwd,
-      env: launch.env,
-      stdio: ["ignore", "ignore", "pipe", "ipc"],
-      detached: process.platform !== "win32",
-      windowsHide: true,
-    });
+    let child: ChildProcess;
+    try {
+      child = spawn(launch.command, launch.args, {
+        cwd: launch.cwd,
+        env: launch.env,
+        stdio: ["ignore", "ignore", "pipe", "ipc"],
+        detached: process.platform !== "win32",
+        windowsHide: true,
+      });
+    } catch (error) {
+      await launch.cleanup().catch(() => {});
+      throw error;
+    }
     const env = new SandboxedExecutionEnv(
       child,
       launch,
@@ -222,12 +236,19 @@ export class SandboxedExecutionEnv implements ExecutionEnv {
     if (this.closed) return;
     this.closed = true;
     this.fail(message, code);
-    if (this.child.pid) {
+    const pid = this.child.pid;
+    if (typeof pid === "number" && Number.isInteger(pid) && pid > 1) {
       try {
-        process.kill(process.platform === "win32" ? this.child.pid : -this.child.pid, "SIGKILL");
+        process.kill(process.platform === "win32" ? pid : -pid, "SIGKILL");
+        return;
       } catch {
-        this.child.kill("SIGKILL");
+        // Fall back to direct child.kill if process-group signaling fails.
       }
+    }
+    try {
+      this.child.kill("SIGKILL");
+    } catch {
+      // Child may have already exited.
     }
   }
 
@@ -244,7 +265,13 @@ export class SandboxedExecutionEnv implements ExecutionEnv {
     if (onChange) this.watchers.set(id, onChange);
     const abort = () => {
       if (request.method === "exec") this.terminate("aborted", "Command aborted");
-      else if (this.child.connected) this.child.send({ id, method: "cancel" });
+      else if (this.child.connected) {
+        try {
+          this.child.send({ id, method: "cancel" }, () => {});
+        } catch {
+          // IPC channel may have closed concurrently during cancellation.
+        }
+      }
     };
     context.abortSignal?.addEventListener("abort", abort, { once: true });
     try {
