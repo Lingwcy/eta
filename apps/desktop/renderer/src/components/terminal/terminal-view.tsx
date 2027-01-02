@@ -843,7 +843,7 @@ export function TerminalView({
       {searchOpen && (
         <div
           role="search"
-          className="absolute top-2.5 right-3 z-20 flex items-center gap-1 rounded-xl bg-raised/92 px-2.5 py-1 ring-1 ring-contrast/[0.08] shadow-popup backdrop-blur-xl"
+          className="absolute top-2.5 right-3 z-20 flex items-center gap-1 rounded-xl bg-raised/92 px-2.5 py-1 ring-1 ring-contrast/[0.08] shadow-popup backdrop-blur-xl transition-[box-shadow] duration-(--eta-duration-fast) focus-within:ring-contrast/[0.14] motion-safe:transition-[opacity,translate,box-shadow] motion-safe:ease-(--eta-ease-out) motion-safe:starting:-translate-y-1 motion-safe:starting:opacity-0"
         >
           <Search size={13} aria-hidden="true" className="shrink-0 text-subtle" />
           <input
@@ -871,10 +871,10 @@ export function TerminalView({
           />
           {searchQuery.length > 0 && (
             <span
-              className={`min-w-10 px-1 text-right text-[11px] tabular-nums ${
+              className={`shrink-0 text-[11px] tabular-nums ${
                 searchResult.count > 0 && searchResult.index >= 0
-                  ? "text-subtle"
-                  : "text-danger-text-600"
+                  ? "min-w-10 px-1 text-right text-subtle"
+                  : "rounded-full bg-danger-tint-50 px-1.5 py-0.5 font-medium text-danger-text-700"
               }`}
             >
               {searchResult.count > 0 && searchResult.index >= 0

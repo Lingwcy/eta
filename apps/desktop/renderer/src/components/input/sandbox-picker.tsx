@@ -66,7 +66,7 @@ export function SandboxPicker({
             : options()[mode].description
         }
       >
-        <Icon size={16} aria-hidden="true" />
+        <Icon size={15} aria-hidden="true" />
         <span
           className={cn(
             "truncate",

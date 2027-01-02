@@ -6,6 +6,7 @@ import type { SshBinding, SshDiscoverySnapshot, SshTarget } from "@eta/core/shar
 import { t } from "@/i18n";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverSeparator, PopoverTrigger } from "@/components/ui/popover";
+import { Spinner } from "@/components/ui/spinner";
 import { Tooltip } from "@/components/ui/tooltip";
 import {
   Command,
@@ -220,11 +221,11 @@ export function EnvironmentPicker({
             title={sshTriggerTitle}
           >
             {environment === "cloud" ? (
-              <Cloud size={18} aria-hidden="true" />
+              <Cloud size={15.5} aria-hidden="true" />
             ) : environment === "ssh" ? (
-              <Terminal size={17} aria-hidden="true" />
+              <Terminal size={14.5} aria-hidden="true" />
             ) : (
-              <Laptop size={18} aria-hidden="true" />
+              <Laptop size={15.5} aria-hidden="true" />
             )}
             <span className="max-w-44 truncate">{triggerLabel}</span>
             {environment === "ssh" && sshTarget && <SshStatusDot connection={sshConnection} />}
@@ -289,6 +290,7 @@ export function EnvironmentPicker({
                     aria-label={t("chat:sshPicker.searchHosts")}
                     placeholder={t("chat:sshPicker.searchHosts")}
                   />
+                  <PopoverSeparator />
                   <CommandList size="menu">
                     {filtered.length > 0 ? (
                       <CommandGroup>
@@ -307,15 +309,18 @@ export function EnvironmentPicker({
                           </CommandItem>
                         ))}
                       </CommandGroup>
+                    ) : loading && !snapshot ? (
+                      <p className="flex items-center gap-2 px-2 py-3 text-xs text-muted">
+                        <Spinner size="xs" />
+                        <span>{t("chat:sshPicker.scanning")}</span>
+                      </p>
                     ) : (
                       <p className="px-2 py-3 text-xs text-muted">
-                        {loading && !snapshot
-                          ? t("chat:sshPicker.scanning")
-                          : snapshot && !snapshot.sshAvailable
-                            ? t("chat:sshPicker.sshUnavailable")
-                            : query.trim()
-                              ? t("chat:sshPicker.noMatchingHosts")
-                              : (snapshot?.error ?? t("chat:sshPicker.noHostsFound"))}
+                        {snapshot && !snapshot.sshAvailable
+                          ? t("chat:sshPicker.sshUnavailable")
+                          : query.trim()
+                            ? t("chat:sshPicker.noMatchingHosts")
+                            : (snapshot?.error ?? t("chat:sshPicker.noHostsFound"))}
                       </p>
                     )}
                   </CommandList>
