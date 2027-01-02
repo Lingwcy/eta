@@ -620,3 +620,88 @@ test.skipIf(process.platform === "win32")(
     ]);
   },
 );
+
+test("failed subdirectory worktree creation deletes the newly created branch so retries can reuse its name", async () => {
+  const { core, root, project, base } = await fixture({ subdirectory: true });
+  const first = (await git(root, "rev-list", "--max-parents=0", "HEAD")).trim();
+  await expect(
+    core.createWorktree({
+      projectId: project.id,
+      baseWorkspaceId: base.id,
+      branch: { kind: "new", name: "eta/retryable-sub", baseRef: first },
+      requestId: "sub-rollback-1",
+    }),
+  ).rejects.toMatchObject({ message: expect.stringContaining("基线中不存在项目目录 app") });
+
+  const branches = (await git(root, "branch", "--list", "eta/retryable-sub")).trim();
+  expect(branches).toBe("");
+
+  // Retrying with the same branch name on a valid base succeeds without branch-exists conflicts.
+  const created = await core.createWorktree({
+    projectId: project.id,
+    baseWorkspaceId: base.id,
+    branch: { kind: "new", name: "eta/retryable-sub" },
+    requestId: "sub-rollback-2",
+  });
+  expect(created.status).toBe("ready");
+  expect(created.branch).toBe("eta/retryable-sub");
+});
+
+test("settle marks creating/removing receipts with missing directories as needs_reconciliation instead of ready", async () => {
+  const { core, directory, project, base } = await fixture();
+  const created = await core.createWorktree({
+    projectId: project.id,
+    baseWorkspaceId: base.id,
+    branch: { kind: "new", name: "eta/missing-dir" },
+    requestId: "missing-dir",
+  });
+  await rm(created.path, { recursive: true, force: true });
+
+  const storePath = join(directory, "data", "git.json");
+  for (const staleStatus of ["removing", "creating"] as const) {
+    const raw = JSON.parse(await readFile(storePath, "utf8")) as {
+      worktrees: Record<string, { status: string; reason?: string }>;
+    };
+    raw.worktrees["missing-dir"]!.status = staleStatus;
+    delete raw.worktrees["missing-dir"]!.reason;
+    await writeFile(storePath, JSON.stringify(raw, null, 2));
+
+    const [settled] = await core.listWorktrees(project.id);
+    expect(settled).toMatchObject({
+      requestId: "missing-dir",
+      status: "needs_reconciliation",
+    });
+  }
+});
+
+test("failed removal of a needs_reconciliation worktree preserves its reconciliation status", async () => {
+  const { core, directory, root, project, base } = await fixture();
+  const created = await core.createWorktree({
+    projectId: project.id,
+    baseWorkspaceId: base.id,
+    branch: { kind: "new", name: "eta/locked-reconcile" },
+    requestId: "locked-reconcile",
+  });
+  // Lock the worktree in Git so non-forced `git worktree remove` refuses to remove it.
+  await git(root, "worktree", "lock", created.path);
+
+  const storePath = join(directory, "data", "git.json");
+  const raw = JSON.parse(await readFile(storePath, "utf8")) as {
+    worktrees: Record<string, { status: string; reason?: string }>;
+  };
+  raw.worktrees["locked-reconcile"]!.status = "needs_reconciliation";
+  raw.worktrees["locked-reconcile"]!.reason = "保留核对状态";
+  await writeFile(storePath, JSON.stringify(raw, null, 2));
+
+  await expect(
+    core.removeWorktree(created.workspaceId!, "remove-locked-reconcile"),
+  ).rejects.toMatchObject({ code: "InvalidInput" });
+
+  const persisted = JSON.parse(await readFile(storePath, "utf8")) as {
+    worktrees: Record<string, { status: string; reason?: string }>;
+  };
+  expect(persisted.worktrees["locked-reconcile"]).toMatchObject({
+    status: "needs_reconciliation",
+    reason: "保留核对状态",
+  });
+});
