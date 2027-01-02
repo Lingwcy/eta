@@ -597,4 +597,79 @@ export async function checkHealth() {
       await manager.dispose();
     }
   });
+
+  test("isolates multiple disposers on throw, safely stringifies circular tool details, and rejects concurrent uninstalls", async () => {
+    const dataRoot = await makeTempDir();
+    const fakeRoot = await makeTempDir("eta-plugin-robust-");
+    const extDir = join(fakeRoot, "extensions");
+    await mkdir(extDir, { recursive: true });
+
+    const pluginDir = join(extDir, "robust-demo");
+    await mkdir(join(pluginDir, "src"), { recursive: true });
+    await writeFile(
+      join(pluginDir, "src", "plugin.mjs"),
+      `export default function (api) {
+  api.registerTool({
+    name: "circular_tool",
+    description: "Returns circular details without content",
+    parameters: { type: "object", properties: {} },
+    async execute() {
+      const cyclic = { name: "loop" };
+      cyclic.self = cyclic;
+      return { details: cyclic };
+    },
+  });
+  return () => {
+    globalThis.__etaPluginRobustCleanupCount = (globalThis.__etaPluginRobustCleanupCount || 0) + 1;
+    throw new Error("returned disposer exploded");
+  };
+}
+export function dispose() {
+  globalThis.__etaPluginRobustDisposeCount = (globalThis.__etaPluginRobustDisposeCount || 0) + 1;
+}
+`,
+    );
+    await writeFile(
+      join(pluginDir, "package.json"),
+      JSON.stringify({
+        name: "robust-demo",
+        version: "0.1.0",
+        etaPlugin: { id: "robust-demo", name: "Robust Demo", entry: "./src/plugin.mjs" },
+      }),
+    );
+
+    const globals = globalThis as unknown as Record<string, number | undefined>;
+    globals.__etaPluginRobustCleanupCount = 0;
+    globals.__etaPluginRobustDisposeCount = 0;
+
+    const manager = new DesktopPluginManager({ root: fakeRoot, dataRoot });
+    try {
+      await manager.setEnabled("robust-demo", true);
+      const [ext] = await manager.activeExtensions();
+      const tool = ext!.tools![0]!;
+      const result = await tool.execute(
+        {},
+        { callId: "c1" } as never,
+        {
+          abortSignal: new AbortController().signal,
+        } as never,
+      );
+      expect(result.isError).not.toBe(true);
+      expect(result.output?.[0]).toMatchObject({ type: "text", text: "OK" });
+
+      // Disabling must still invoke module.dispose even when the returned cleanup throws.
+      await manager.setEnabled("robust-demo", false);
+      expect(globals.__etaPluginRobustCleanupCount).toBe(1);
+      expect(globals.__etaPluginRobustDisposeCount).toBe(1);
+
+      // Concurrent uninstalls must reject rather than clobbering activeTasks.
+      const first = manager.uninstall("robust-demo");
+      await expect(manager.uninstall("robust-demo")).rejects.toThrow(/already being uninstalled/);
+      await first;
+    } finally {
+      delete globals.__etaPluginRobustCleanupCount;
+      delete globals.__etaPluginRobustDisposeCount;
+      await manager.dispose();
+    }
+  });
 });

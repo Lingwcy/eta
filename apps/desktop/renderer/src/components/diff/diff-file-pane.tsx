@@ -20,7 +20,7 @@ export function DiffFilePane({ children }: { children: ReactNode }) {
     <div
       ref={resize.ref}
       style={{ width: resize.width }}
-      className="relative min-h-0 min-w-0 shrink-0 overflow-hidden border-l border-border/70 bg-surface-soft"
+      className="relative min-h-0 min-w-0 shrink-0 overflow-hidden border-l border-contrast/[0.06] bg-surface-soft"
     >
       <div
         role="separator"

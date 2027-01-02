@@ -103,3 +103,43 @@ test("startup discards a previous target's pixels and a stuck presentation proce
   expect(stopped).toEqual(["two"]);
   expect(host.pid()).toBeUndefined();
 });
+
+test("cleans up temp dir on synchronous spawn throw and isolates synchronous IPC send/disconnect/kill throws", () => {
+  const { host, stopped, reasons } = fixture();
+
+  // 1) Synchronous spawn failure cleans up the temp data directory and notifies failed stop.
+  fake.spawn.mockImplementationOnce(() => {
+    throw new Error("ENOENT spawn");
+  });
+  expect(() => host.update({ type: "start", id: "spawn-fail" })).not.toThrow();
+  expect(fake.remove).toHaveBeenCalledWith("/tmp/eta-overlay-test-unused", {
+    recursive: true,
+    force: true,
+  });
+  expect(stopped).toEqual(["spawn-fail"]);
+  expect(reasons).toEqual(["failed"]);
+
+  // 2) Synchronous send/disconnect/kill throws are isolated and fail the admission cleanly.
+  host.update({ type: "start", id: "ipc-fail" });
+  const child = fake.children[0]!;
+  child.emit("message", "ready");
+  child.send = () => {
+    throw new Error("ERR_IPC_CHANNEL_CLOSED");
+  };
+  child.disconnect = () => {
+    throw new Error("already disconnected");
+  };
+  child.kill = () => {
+    throw new Error("ESRCH");
+  };
+  expect(() =>
+    host.update({
+      type: "frame",
+      id: "ipc-fail",
+      image: { type: "image", data: "x", mimeType: "image/png" },
+    }),
+  ).not.toThrow();
+  expect(stopped).toEqual(["spawn-fail", "ipc-fail"]);
+  expect(reasons).toEqual(["failed", "failed"]);
+  expect(() => vi.advanceTimersByTime(2500)).not.toThrow();
+});

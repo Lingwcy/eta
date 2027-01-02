@@ -114,6 +114,12 @@ export function App() {
                         workspace={shell.diff.workspace}
                         onWorkspaceSelect={shell.diff.showWorkspace}
                         connectionKey={shell.diff.connectionKey}
+                        onAddToChat={
+                          conversation
+                            ? (snippet) =>
+                                shell.appendTerminalContextToDraft(conversation.id, snippet)
+                            : undefined
+                        }
                       />
                     </Suspense>
                   ) : undefined

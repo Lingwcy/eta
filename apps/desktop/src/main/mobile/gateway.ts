@@ -51,6 +51,7 @@ export function mobileInterfaces(interfaces = networkInterfaces()) {
 // bound to the phone's independent nonce and frame number, including heartbeats.
 function decrypt(key: string, challenge: string, text: string) {
   const bytes = Buffer.from(text, "base64");
+  if (bytes.length < 28) throw new Error("Invalid ciphertext");
   const cipher = createDecipheriv("aes-256-gcm", Buffer.from(key, "hex"), bytes.subarray(0, 12));
   cipher.setAAD(Buffer.from(`eta:1:request:${challenge}`));
   cipher.setAuthTag(bytes.subarray(-16));
@@ -101,7 +102,13 @@ export async function startMobileGateway(options: Options) {
   let retry: ReturnType<typeof setTimeout> | undefined;
   const changed = () => {
     invitation = undefined;
-    for (const notify of directories) notify();
+    for (const notify of directories) {
+      try {
+        notify();
+      } catch {
+        // Isolate subscriber errors so other connected mobile clients still receive updates.
+      }
+    }
     scheduleRetry();
   };
   let invitation: { id: string; key: string; expiresAt: number } | undefined;
@@ -144,6 +151,7 @@ export async function startMobileGateway(options: Options) {
     const { signal } = lifetime;
     let heartbeat: ReturnType<typeof setInterval> | undefined;
     const deadline = setTimeout(() => socket.terminate(), 15000);
+    deadline.unref();
     const abort = () => {
       clearTimeout(deadline);
       clearInterval(heartbeat);
@@ -160,10 +168,25 @@ export async function startMobileGateway(options: Options) {
           ? invitation.key
           : state.devices.find((device) => device.id === id)?.key;
       if (!key) return socket.close(4001);
-      socket.send(encrypt(key, probe, -1, challenge));
-    } else socket.send(challenge);
+      try {
+        socket.send(encrypt(key, probe, -1, challenge));
+      } catch {
+        socket.terminate();
+        return;
+      }
+    } else {
+      try {
+        socket.send(challenge);
+      } catch {
+        socket.terminate();
+        return;
+      }
+    }
     socket.once("message", (raw) => {
-      const ticket = invitation?.id === id ? invitation : undefined;
+      const ticket =
+        invitation && invitation.id === id && invitation.expiresAt > Date.now()
+          ? invitation
+          : undefined;
       const key = ticket?.key ?? state.devices.find((device) => device.id === id)?.key;
       if (!key || !Buffer.isBuffer(raw) || closed || servers.get(address) !== owner)
         return socket.close(4001);
@@ -237,6 +260,7 @@ export async function startMobileGateway(options: Options) {
             socket.ping();
             if (!socket.bufferedAmount) void emit("heartbeat", "").catch(() => {});
           }, 15000);
+          heartbeat.unref();
           if (path === "/v1/library/events") {
             const notify = () => {
               void emit("changed", "").catch(() => {});

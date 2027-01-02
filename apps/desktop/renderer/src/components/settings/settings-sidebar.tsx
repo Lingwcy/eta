@@ -1,4 +1,5 @@
 import { useTranslation } from "react-i18next";
+import { ArrowLeft } from "lucide-react";
 import { t } from "@/i18n";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { SearchInput } from "@/components/ui/search-input";
@@ -44,8 +45,10 @@ export function SettingsSidebar({
             );
             if (!items.length) return null;
             return (
-              <div key={group.id} className="mb-4">
-                <h2 className="px-2 pt-1.5 pb-1 text-xs font-medium text-subtle">{group.label}</h2>
+              <div key={group.id} className="mb-3">
+                <h2 className="px-2 pt-1.5 pb-1 text-[11px] font-medium text-subtle">
+                  {group.label}
+                </h2>
                 {items.map((item) => (
                   <TabsTrigger key={item.id} variant="sidebar" value={item.id}>
                     <item.icon aria-hidden="true" />
@@ -68,6 +71,7 @@ export function SettingsSidebar({
           )}
       </ScrollArea>
       <Button variant="ghost" size="row-sm" onClick={onClose}>
+        <ArrowLeft size={14} className="text-muted" aria-hidden="true" />
         {t("settings:settingsSidebar.backToChat")}
       </Button>
     </aside>

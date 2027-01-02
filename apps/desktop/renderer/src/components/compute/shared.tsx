@@ -51,7 +51,7 @@ export function CodeEditor(props: Omit<ComponentProps<"textarea">, "className">)
     <textarea
       spellCheck={false}
       {...props}
-      className="block w-full resize-y rounded-xl bg-contrast/[0.035] px-3 py-2 font-mono text-xs/5 text-heading ring-1 ring-inset ring-contrast/[0.06] outline-none transition-[background-color,box-shadow] placeholder:text-subtle focus:bg-surface focus:ring-2 focus:ring-focus-ring-400/50"
+      className="block w-full resize-y rounded-xl bg-contrast/[0.04] px-3 py-2.5 font-mono text-xs/5 text-heading outline-none transition-[background-color,box-shadow] duration-(--eta-duration-fast) placeholder:text-subtle hover:bg-contrast/[0.06] focus:bg-surface focus:ring-2 focus:ring-focus-ring-400/50"
     />
   );
 }

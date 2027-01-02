@@ -352,3 +352,45 @@ test("closeToRight removes trailing tabs, updates active tab when needed, and su
   expect(tabs.activeTab.id).toBe(first);
   expect(tabs.getSnapshot().history.at(-1)).toBe(first);
 });
+
+test("close and closeToRight collapse consecutive duplicate navigation history entries", () => {
+  const tabs = setup();
+  const first = tabs.activeTab.id;
+  const second = tabs.newBrowser("https://a.example");
+  tabs.select(first);
+  expect(tabs.getSnapshot().history).toEqual([first, second, first]);
+
+  tabs.close(second);
+  expect(tabs.getSnapshot().history).toEqual([first]);
+  expect(tabs.getSnapshot().historyIndex).toBe(0);
+
+  const third = tabs.newBrowser("https://b.example");
+  const fourth = tabs.newBrowser("https://c.example");
+  tabs.select(first);
+  expect(tabs.getSnapshot().history).toEqual([first, third, fourth, first]);
+
+  tabs.closeToRight(first);
+  expect(tabs.getSnapshot().history).toEqual([first]);
+  expect(tabs.getSnapshot().historyIndex).toBe(0);
+});
+
+test("DesktopTabs falls back cleanly when restored tabs are empty or activeId is stale", () => {
+  let seq = 0;
+  const fromEmpty = new DesktopTabs(() => `restored-${++seq}`, {
+    tabs: [],
+    activeId: "missing",
+  });
+  expect(fromEmpty.getSnapshot().tabs).toHaveLength(1);
+  expect(fromEmpty.activeTab.id).toBe("restored-1");
+  expect(fromEmpty.getSnapshot().history).toEqual(["restored-1"]);
+
+  const fromStaleActive = new DesktopTabs(() => `restored-${++seq}`, {
+    tabs: [
+      { id: "kept-1", kind: "conversation", workspaceId: null, draft: "" },
+      { id: "kept-2", kind: "settings" },
+    ],
+    activeId: "deleted-tab",
+  });
+  expect(fromStaleActive.activeTab.id).toBe("kept-1");
+  expect(fromStaleActive.getSnapshot().history).toEqual(["kept-1"]);
+});

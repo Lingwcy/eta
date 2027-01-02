@@ -22,8 +22,8 @@ export function Sheet({
       <Dialog.Portal>
         <Dialog.Backdrop className="fixed inset-0 z-30 bg-black/15 transition-opacity duration-(--eta-duration-panel) ease-(--eta-ease-out) data-starting-style:opacity-0 data-ending-style:duration-(--eta-duration-exit) data-ending-style:ease-(--eta-ease-in) data-ending-style:opacity-0 motion-reduce:duration-(--eta-duration-fast)" />
         <Dialog.Popup className="fixed inset-y-0 right-0 z-40 flex w-full max-w-md flex-col bg-raised/95 ring-1 ring-contrast/[0.08] shadow-2xl backdrop-blur-xl outline-none transition-[translate,opacity] duration-(--eta-duration-panel) ease-(--eta-ease-out) motion-safe:data-starting-style:translate-x-full data-starting-style:opacity-0 data-ending-style:duration-[180ms] data-ending-style:ease-(--eta-ease-in) motion-safe:data-ending-style:translate-x-full data-ending-style:opacity-0 motion-reduce:duration-(--eta-duration-fast)">
-          <div className="flex items-center justify-between border-b border-border-soft px-6 py-4">
-            <Dialog.Title className="font-semibold text-heading">{title}</Dialog.Title>
+          <div className="flex items-center justify-between border-b border-contrast/[0.07] px-5 py-3.5">
+            <Dialog.Title className="text-sm font-semibold text-heading">{title}</Dialog.Title>
             <Dialog.Close
               render={
                 <Button
@@ -33,10 +33,10 @@ export function Sheet({
                 />
               }
             >
-              <X size={17} />
+              <X size={15} />
             </Dialog.Close>
           </div>
-          <div className="min-h-0 flex-1 overflow-y-auto p-6">{children}</div>
+          <div className="min-h-0 flex-1 overflow-y-auto p-5">{children}</div>
         </Dialog.Popup>
       </Dialog.Portal>
     </Dialog.Root>
