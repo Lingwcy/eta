@@ -165,7 +165,7 @@ test("the menu selects tabs, marks the active one and keeps long titles in the i
   expect(popup.className).toContain("w-64");
   const scroller = popup.querySelector<HTMLElement>(".max-h-\\[45vh\\]");
   expect(scroller).not.toBeNull();
-  expect(scroller!.className).toContain("overflow-y-auto");
+  expect(scroller!.style.overflow).toBe("scroll");
 
   const active = item("Active conversation");
   expect(active.textContent).toContain("当前");

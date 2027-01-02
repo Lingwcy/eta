@@ -59,22 +59,24 @@ function ToastViewport() {
               className="eta-toast-motion pointer-events-auto rounded-[14px] bg-raised/92 px-3 py-2.5 text-heading ring-1 ring-contrast/[0.08] shadow-popup backdrop-blur-xl motion-safe:data-starting-style:translate-x-4 motion-safe:data-starting-style:scale-[0.97] data-starting-style:opacity-0 data-ending-style:duration-(--eta-duration-exit) data-ending-style:ease-(--eta-ease-in) motion-safe:data-ending-style:translate-x-4 data-ending-style:opacity-0 data-limited:hidden"
             >
               <Toast.Content className="flex items-start gap-2.5">
-                <Icon size={15} className={`mt-0.5 shrink-0 ${iconTone}`} aria-hidden="true" />
+                <Icon size={15} className={`mt-[1px] shrink-0 ${iconTone}`} aria-hidden="true" />
                 <div className="min-w-0 flex-1">
-                  <Toast.Title className="text-xs font-medium" />
-                  <Toast.Description className="mt-1 text-xs leading-relaxed break-words whitespace-pre-wrap text-subtle" />
+                  <Toast.Title className="text-xs/4 font-medium text-heading" />
+                  <Toast.Description className="mt-0.5 text-xs/4.5 break-words whitespace-pre-wrap text-subtle" />
                   {toast.actionProps && (
                     <div className="mt-2">
                       <Toast.Action render={<Button variant="secondary" size="compact" />} />
                     </div>
                   )}
                 </div>
-                <Toast.Close
-                  aria-label={t("common:toast.closeNotification")}
-                  render={<Button variant="ghost-muted" size="icon-tiny" />}
-                >
-                  <X size={12} aria-hidden="true" />
-                </Toast.Close>
+                <span className="-mt-0.5 -mr-1 shrink-0">
+                  <Toast.Close
+                    aria-label={t("common:toast.closeNotification")}
+                    render={<Button variant="ghost-muted" size="icon-tiny" />}
+                  >
+                    <X size={12} aria-hidden="true" />
+                  </Toast.Close>
+                </span>
               </Toast.Content>
             </Toast.Root>
           );

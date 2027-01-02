@@ -13,6 +13,8 @@ import { Dialog, DialogContent, DialogFooter, DialogHeader } from "@/components/
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Spinner } from "@/components/ui/spinner";
+import { cn } from "@/lib/utils";
 import {
   ScrollAreaContent,
   ScrollAreaRoot,
@@ -182,6 +184,7 @@ export function SshConnectDialog({
                   />
                 </div>
                 <Button type="submit" variant="default" size="compact" disabled={authSubmitting}>
+                  {authSubmitting && <Spinner size="xs" />}
                   {authSubmitting ? t("chat:sshAuth.submitting") : t("chat:sshAuth.continue")}
                 </Button>
               </form>
@@ -201,6 +204,7 @@ export function SshConnectDialog({
                   disabled={authSubmitting}
                   onClick={() => onAnswerAuth?.("yes")}
                 >
+                  {authSubmitting && <Spinner size="xs" />}
                   {authSubmitting ? t("chat:sshAuth.submitting") : t("chat:sshAuth.continue")}
                 </Button>
               </DialogFooter>
@@ -236,7 +240,7 @@ export function SshConnectDialog({
               </Button>
             </form>
 
-            {(error || snapshot?.error) && <Alert>{error ?? snapshot?.error}</Alert>}
+            {(error || snapshot?.error) && <Alert size="compact">{error ?? snapshot?.error}</Alert>}
 
             <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-contrast/[0.035] px-3 py-1.5 text-xs">
               <div className="flex min-w-0 items-center gap-1.5">
@@ -247,6 +251,7 @@ export function SshConnectDialog({
                 >
                   {formatConfigDisplay(snapshot, configPath)}
                 </span>
+                {loading && snapshot && <Spinner size="xs" />}
               </div>
               <div className="flex shrink-0 items-center gap-1">
                 <Button variant="link" size="toolbar" onClick={onChooseConfigFile}>
@@ -262,13 +267,21 @@ export function SshConnectDialog({
 
             <div className="flex flex-col gap-1">
               {loading && !snapshot ? (
-                <p className="px-1 py-2 text-xs text-muted">{t("chat:sshPicker.scanning")}</p>
+                <p className="flex items-center gap-2 px-1 py-2 text-xs text-muted">
+                  <Spinner size="xs" />
+                  <span>{t("chat:sshPicker.scanning")}</span>
+                </p>
               ) : snapshot && !snapshot.sshAvailable ? (
                 <p className="px-1 py-2 text-xs text-muted">{t("chat:sshPicker.sshUnavailable")}</p>
               ) : hosts.length === 0 ? (
                 <p className="px-1 py-2 text-xs text-muted">{t("chat:sshDialog.noHosts")}</p>
               ) : (
-                <ScrollAreaRoot className="rounded-xl bg-contrast/[0.03]">
+                <ScrollAreaRoot
+                  className={cn(
+                    "rounded-xl bg-contrast/[0.03] transition-opacity duration-(--eta-duration-fast)",
+                    loading && "opacity-60",
+                  )}
+                >
                   <ScrollAreaViewport className="h-auto max-h-[210px]" overscroll="auto">
                     <ScrollAreaContent gutter="overlay">
                       <div className="flex flex-col gap-0.5 p-1">

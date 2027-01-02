@@ -18,7 +18,7 @@ import { t } from "@/i18n";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader } from "@/components/ui/dialog";
-import { Input } from "@/components/ui/input";
+import { SearchInput } from "@/components/ui/search-input";
 import {
   ScrollAreaContent,
   ScrollAreaRoot,
@@ -26,6 +26,7 @@ import {
   ScrollAreaViewport,
 } from "@/components/ui/scroll-area";
 import { Spinner } from "@/components/ui/spinner";
+import { cn } from "@/lib/utils";
 
 function formatFolderTrigger(remoteCwd: string | undefined, homeDir: string | undefined): string {
   const path = remoteCwd?.trim();
@@ -157,7 +158,7 @@ export function SshFolderPicker({
         title={fullPath}
         onClick={() => setOpen(true)}
       >
-        <Folder size={17} aria-hidden="true" />
+        <Folder size={15} aria-hidden="true" />
         <span className="max-w-36 truncate">{triggerLabel}</span>
       </Button>
 
@@ -256,11 +257,10 @@ export function SshFolderPicker({
                   <EyeOff size={14} aria-hidden="true" />
                 )}
               </Button>
-              <div className="w-36">
-                <Input
-                  variant="tonal-compact"
+              <div className="w-40">
+                <SearchInput
                   value={filter}
-                  onChange={(event) => setFilter(event.target.value)}
+                  onValueChange={setFilter}
                   placeholder={t("chat:sshFolder.filterPlaceholder")}
                   aria-label={t("chat:sshFolder.filterPlaceholder")}
                 />
@@ -347,7 +347,12 @@ export function SshFolderPicker({
                 )}
               </div>
             ) : (
-              <ScrollAreaRoot>
+              <ScrollAreaRoot
+                className={cn(
+                  "transition-opacity duration-(--eta-duration-fast)",
+                  loading && "opacity-55",
+                )}
+              >
                 <ScrollAreaViewport className="h-[280px]" overscroll="auto">
                   <ScrollAreaContent gutter="overlay">
                     <div className="flex flex-col gap-0.5 p-1">

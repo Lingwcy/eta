@@ -10,6 +10,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { Alert } from "@/components/ui/alert";
+import { ScrollArea } from "@/components/ui/scroll-area";
 import { Spinner } from "@/components/ui/spinner";
 import { ProviderLogo } from "./provider-logo";
 
@@ -68,6 +69,7 @@ function LoginPromptForm({
           type="submit"
           disabled={busy || (prompt.type === "select" && !value)}
         >
+          {busy && <Spinner size="xs" />}
           {busy ? t("settings:loginDialog.submitting") : t("settings:loginDialog.continue")}
         </Button>
       </DialogFooter>
@@ -120,12 +122,12 @@ export function LoginDialog({
           disabled={auth.busy}
           onClose={() => void auth.close()}
         />
-        <p className="mt-1 mb-3 text-xs/4 text-subtle">
+        <p className="mt-1 mb-3 shrink-0 text-xs/4 text-subtle">
           {login?.method === "oauth"
             ? t("settings:loginDialog.continueWithYourAccount")
             : t("settings:loginDialog.configureYourApiKeyAndProviderParameters")}
         </p>
-        <div className="min-h-0 overflow-y-auto">
+        <ScrollArea gutter="overlay" className="min-h-0 flex-1">
           {auth.error && (
             <div className="mb-3">
               <Alert size="compact">{renderMessage(auth.error)}</Alert>
@@ -180,7 +182,7 @@ export function LoginDialog({
               )}
               {login?.deviceCode && (
                 <div className="flex items-center justify-between rounded-xl bg-contrast/[0.04] px-3 py-2">
-                  <code className="font-mono text-base font-semibold tracking-[0.16em]">
+                  <code className="select-all font-mono text-base font-semibold tracking-[0.16em] tabular-nums">
                     {login.deviceCode}
                   </code>
                   <Button
@@ -236,7 +238,7 @@ export function LoginDialog({
               </p>
             </div>
           )}
-        </div>
+        </ScrollArea>
       </DialogContent>
     </Dialog>
   );

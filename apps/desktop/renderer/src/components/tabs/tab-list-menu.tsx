@@ -13,6 +13,12 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from "@/components/ui/menu";
+import {
+  ScrollAreaContent,
+  ScrollAreaRoot,
+  ScrollAreaScrollbar,
+  ScrollAreaViewport,
+} from "@/components/ui/scroll-area";
 import type { DesktopTabs } from "@/agent/desktop-tabs";
 import type { TabPresentation } from "@/agent/tab-presentations";
 import { TabIcon } from "./tab-icon";
@@ -91,28 +97,38 @@ export function TabListMenu({
           {t("navigation:tabContextMenu.closeTabsToRight")}
         </MenuItem>
         <MenuSeparator />
-        <div className="max-h-[45vh] overflow-y-auto">
-          {items.map((item) => {
-            const tab = state.tabs.find((tab) => tab.id === item.id);
-            return (
-              <ThreadContextMenu
-                key={item.id}
-                id={tab?.kind === "conversation" ? tab.threadId : undefined}
-              >
-                <MenuItem label={item.title} onClick={() => onSelect(item.id)}>
-                  <TabIcon item={item} />
-                  <span className="min-w-0 flex-1 truncate">{item.title}</span>
-                  {item.id === state.activeId && (
-                    <span className="ml-auto inline-flex shrink-0 items-center gap-1 text-[11px] font-medium text-subtle group-data-highlighted:text-white/85">
-                      <Check size={11} strokeWidth={2.4} className="size-3!" aria-hidden="true" />
-                      {t("navigation:tabListMenu.current")}
-                    </span>
-                  )}
-                </MenuItem>
-              </ThreadContextMenu>
-            );
-          })}
-        </div>
+        <ScrollAreaRoot>
+          <ScrollAreaViewport className="h-auto max-h-[45vh]">
+            <ScrollAreaContent gutter="overlay">
+              {items.map((item) => {
+                const tab = state.tabs.find((tab) => tab.id === item.id);
+                return (
+                  <ThreadContextMenu
+                    key={item.id}
+                    id={tab?.kind === "conversation" ? tab.threadId : undefined}
+                  >
+                    <MenuItem label={item.title} onClick={() => onSelect(item.id)}>
+                      <TabIcon item={item} />
+                      <span className="min-w-0 flex-1 truncate">{item.title}</span>
+                      {item.id === state.activeId && (
+                        <span className="ml-auto inline-flex shrink-0 items-center gap-1 text-[11px] font-medium text-subtle group-data-highlighted:text-white/85">
+                          <Check
+                            size={11}
+                            strokeWidth={2.4}
+                            className="size-3!"
+                            aria-hidden="true"
+                          />
+                          {t("navigation:tabListMenu.current")}
+                        </span>
+                      )}
+                    </MenuItem>
+                  </ThreadContextMenu>
+                );
+              })}
+            </ScrollAreaContent>
+          </ScrollAreaViewport>
+          <ScrollAreaScrollbar />
+        </ScrollAreaRoot>
       </MenuContent>
     </Menu>
   );

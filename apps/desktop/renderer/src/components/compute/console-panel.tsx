@@ -27,6 +27,7 @@ export function ConsolePanel({ accountId, sessions, onExec, onUpload, onDownload
   const [sessionName, setSessionName] = useState(() => pickRuntime(sessions, ""));
   const [code, setCode] = useState("import torch\nprint('CUDA:', torch.cuda.is_available())");
   const [running, setRunning] = useState(false);
+  const [transferring, setTransferring] = useState<"upload" | "download" | null>(null);
   const [result, setResult] = useState<ComputeExecResult | null>(null);
   const [localPath, setLocalPath] = useState("");
   const [remotePath, setRemotePath] = useState("/content/");
@@ -36,8 +37,10 @@ export function ConsolePanel({ accountId, sessions, onExec, onUpload, onDownload
     setSessionName((current) => pickRuntime(sessions, current));
   }, [sessions]);
 
+  const busy = running || transferring !== null;
+
   const exec = async () => {
-    if (!sessionName || !code.trim() || running) return;
+    if (!sessionName || !code.trim() || busy) return;
     setRunning(true);
     try {
       const next = await onExec({ accountId, sessionName, code });
@@ -48,8 +51,8 @@ export function ConsolePanel({ accountId, sessions, onExec, onUpload, onDownload
   };
 
   const transfer = async (mode: "upload" | "download") => {
-    if (!sessionName || !localPath.trim() || !remotePath.trim()) return;
-    setRunning(true);
+    if (!sessionName || !localPath.trim() || !remotePath.trim() || busy) return;
+    setTransferring(mode);
     setTransferred(null);
     try {
       const input = {
@@ -60,11 +63,11 @@ export function ConsolePanel({ accountId, sessions, onExec, onUpload, onDownload
       };
       if (await (mode === "upload" ? onUpload(input) : onDownload(input))) setTransferred(mode);
     } finally {
-      setRunning(false);
+      setTransferring(null);
     }
   };
 
-  const canTransfer = !running && Boolean(sessionName && localPath.trim() && remotePath.trim());
+  const canTransfer = !busy && Boolean(sessionName && localPath.trim() && remotePath.trim());
 
   return (
     <div className="flex flex-col gap-4">
@@ -100,7 +103,7 @@ export function ConsolePanel({ accountId, sessions, onExec, onUpload, onDownload
           <Button
             size="compact"
             title="⌘↵"
-            disabled={running || !sessionName || !code.trim()}
+            disabled={busy || !sessionName || !code.trim()}
             onClick={() => void exec()}
           >
             {running && <Spinner size="xs" />}
@@ -108,14 +111,14 @@ export function ConsolePanel({ accountId, sessions, onExec, onUpload, onDownload
           </Button>
         </div>
         {result && (result.stdout || result.stderr) && (
-          <pre className="max-h-72 overflow-y-auto whitespace-pre-wrap break-words rounded-xl bg-contrast/[0.03] p-3 font-mono text-xs/5 text-heading">
+          <pre className="max-h-72 overflow-y-auto whitespace-pre-wrap break-words rounded-xl bg-contrast/[0.035] p-3 font-mono text-xs/5 text-heading">
             {result.stdout}
             {result.stderr && <span className="text-danger-text-600">{result.stderr}</span>}
           </pre>
         )}
       </section>
 
-      <div className="flex items-center gap-1.5 rounded-xl bg-contrast/[0.035] p-1.5 transition-[background-color,box-shadow] duration-(--eta-duration-fast) focus-within:bg-surface focus-within:ring-2 focus-within:ring-focus-ring-400/50">
+      <div className="flex items-center gap-1.5 rounded-xl bg-contrast/[0.035] p-1.5">
         <div className="min-w-0 flex-1">
           <Input
             variant="tonal-compact"
@@ -146,10 +149,12 @@ export function ConsolePanel({ accountId, sessions, onExec, onUpload, onDownload
             disabled={!canTransfer}
             onClick={() => void transfer("upload")}
           >
-            {transferred === "upload" ? (
-              <Check size={14} className="text-success-text-600" />
+            {transferring === "upload" ? (
+              <Spinner size="xs" />
+            ) : transferred === "upload" ? (
+              <Check size={13.5} className="text-success-text-600" />
             ) : (
-              <Upload size={14} />
+              <Upload size={13.5} />
             )}
           </Button>
           <Button
@@ -164,10 +169,12 @@ export function ConsolePanel({ accountId, sessions, onExec, onUpload, onDownload
             disabled={!canTransfer}
             onClick={() => void transfer("download")}
           >
-            {transferred === "download" ? (
-              <Check size={14} className="text-success-text-600" />
+            {transferring === "download" ? (
+              <Spinner size="xs" />
+            ) : transferred === "download" ? (
+              <Check size={13.5} className="text-success-text-600" />
             ) : (
-              <Download size={14} />
+              <Download size={13.5} />
             )}
           </Button>
         </div>

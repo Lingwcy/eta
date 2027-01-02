@@ -8,6 +8,7 @@ import { Dialog, DialogContent, DialogFooter, DialogHeader } from "@/components/
 import { Button } from "@/components/ui/button";
 import { IconInput } from "@/components/ui/icon-input";
 import { Alert } from "@/components/ui/alert";
+import { Spinner } from "@/components/ui/spinner";
 
 export function CreateProjectDialog({
   open,
@@ -145,7 +146,7 @@ function CreateProjectForm({
           </p>
         ) : (
           <section className="flex flex-col gap-1.5" aria-labelledby="project-source-label">
-            <h2 id="project-source-label" className="text-xs font-medium text-subtle">
+            <h2 id="project-source-label" className="text-[11px] font-medium text-muted">
               {t("navigation:createProjectDialog.sourceFolder")}
             </h2>
             <div className="flex min-w-0 items-center gap-2 rounded-xl bg-contrast/[0.035] px-3 py-2">
@@ -185,6 +186,7 @@ function CreateProjectForm({
             type="submit"
             disabled={busy || (!cloud && !rootPath) || !name.trim()}
           >
+            {busy && <Spinner size="xs" />}
             {busy
               ? t("navigation:createProjectDialog.pleaseWait")
               : t("navigation:createProjectDialog.createProject")}

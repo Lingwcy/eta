@@ -14,6 +14,8 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Select } from "@/components/ui/select";
 import { Button } from "@/components/ui/button";
+import { ScrollArea } from "@/components/ui/scroll-area";
+import { Spinner } from "@/components/ui/spinner";
 import { ChevronRight, Monitor, Cloud } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Dialog, DialogContent, DialogFooter, DialogHeader } from "@/components/ui/dialog";
@@ -282,202 +284,212 @@ export function ScheduleForm({
             disabled={busy}
             onClose={onCancel}
           />
-          <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto pr-0.5">
-            <label className="flex flex-col gap-1.5">
-              <span className="text-xs font-medium text-subtle">
-                {t("schedules:scheduleForm.taskTitle")}
-              </span>
-              <Input
-                variant="compact"
-                value={name}
-                onChange={(event) => setName(event.target.value)}
-                disabled={busy}
-              />
-            </label>
-            <label className="flex flex-col gap-1.5">
-              <span className="text-xs font-medium text-subtle">
-                {t("schedules:scheduleForm.instructions")}
-              </span>
-              <Textarea
-                variant="field"
-                value={prompt}
-                onChange={(event) => setPrompt(event.target.value)}
-                disabled={busy}
-              />
-            </label>
-            <section className="flex flex-col gap-2.5 rounded-xl bg-contrast/[0.03] p-3">
-              <div className="grid grid-cols-2 items-start gap-2.5">
-                <label className="flex min-w-0 flex-col gap-1.5">
-                  <span className="text-xs font-medium text-subtle">
-                    {t("schedules:scheduleForm.repeat")}
-                  </span>
-                  <Select
-                    size="compact"
-                    label={t("schedules:scheduleForm.repeat")}
-                    value={kind}
-                    options={[
-                      { value: "once", label: t("schedules:scheduleForm.once") },
-                      { value: "interval", label: t("schedules:scheduleForm.atAnInterval") },
-                      { value: "daily", label: t("schedules:scheduleForm.daily") },
-                      { value: "weekly", label: t("schedules:scheduleForm.weekly") },
-                    ]}
-                    onValueChange={setKind}
-                    disabled={busy}
-                  />
-                </label>
-                {kind === "once" && (
-                  <label className="flex min-w-0 flex-col gap-1.5">
-                    <span className="text-xs font-medium text-subtle">
-                      {t("schedules:scheduleForm.localTime")}
+          <ScrollArea gutter="overlay" className="min-h-0 flex-1">
+            <div className="flex flex-col gap-2.5 pr-1">
+              <label className="flex flex-col gap-1">
+                <span className="text-[11px] font-medium text-muted">
+                  {t("schedules:scheduleForm.taskTitle")}
+                </span>
+                <Input
+                  variant="compact"
+                  value={name}
+                  onChange={(event) => setName(event.target.value)}
+                  disabled={busy}
+                />
+              </label>
+              <label className="flex flex-col gap-1">
+                <span className="text-[11px] font-medium text-muted">
+                  {t("schedules:scheduleForm.instructions")}
+                </span>
+                <Textarea
+                  variant="field"
+                  value={prompt}
+                  onChange={(event) => setPrompt(event.target.value)}
+                  disabled={busy}
+                />
+              </label>
+              <section className="flex flex-col gap-2.5 rounded-xl bg-contrast/[0.03] p-3">
+                <div className="grid grid-cols-2 items-start gap-2.5">
+                  <label className="flex min-w-0 flex-col gap-1">
+                    <span className="text-[11px] font-medium text-muted">
+                      {t("schedules:scheduleForm.repeat")}
                     </span>
-                    <ScheduleDatePicker value={at} onChange={setAt} disabled={busy} />
-                  </label>
-                )}
-                {kind === "interval" && (
-                  <label className="flex min-w-0 flex-col gap-1.5">
-                    <span className="text-xs font-medium text-subtle">
-                      {t("schedules:scheduleForm.intervalMinutesAtLeast5")}
-                    </span>
-                    <Input
-                      variant="compact"
-                      type="number"
-                      min={5}
-                      step="any"
-                      value={minutes}
-                      onChange={(event) => setMinutes(event.target.value)}
+                    <Select
+                      size="compact"
+                      label={t("schedules:scheduleForm.repeat")}
+                      value={kind}
+                      options={[
+                        { value: "once", label: t("schedules:scheduleForm.once") },
+                        { value: "interval", label: t("schedules:scheduleForm.atAnInterval") },
+                        { value: "daily", label: t("schedules:scheduleForm.daily") },
+                        { value: "weekly", label: t("schedules:scheduleForm.weekly") },
+                      ]}
+                      onValueChange={setKind}
                       disabled={busy}
                     />
                   </label>
-                )}
-                {(kind === "daily" || kind === "weekly") && (
-                  <label className="flex min-w-0 flex-col gap-1.5">
-                    <span className="text-xs font-medium text-subtle">
-                      {t("schedules:scheduleForm.runTime")}
-                    </span>
-                    <ScheduleTimePicker value={time} onChange={setTime} disabled={busy} />
-                  </label>
-                )}
-              </div>
-              {kind === "weekly" && (
-                <fieldset className="flex items-center gap-3">
-                  <legend className="sr-only">{t("schedules:scheduleForm.daysOfTheWeek")}</legend>
-                  <span className="shrink-0 text-subtle">
-                    {t("schedules:scheduleForm.daysOfTheWeek")}
-                  </span>
-                  <div className="grid min-w-0 flex-1 grid-cols-7 gap-1">
-                    {[
-                      t("schedules:scheduleForm.sun"),
-                      t("schedules:scheduleForm.mon"),
-                      t("schedules:scheduleForm.tue"),
-                      t("schedules:scheduleForm.wed"),
-                      t("schedules:scheduleForm.thu"),
-                      t("schedules:scheduleForm.fri"),
-                      t("schedules:scheduleForm.sat"),
-                    ].map((day, index) => {
-                      const active = days.includes(index);
-                      return (
-                        <Button
-                          key={day}
-                          variant={active ? "default" : "ghost"}
-                          size="compact"
-                          aria-label={t("schedules:scheduleForm.label", { day: day })}
-                          aria-pressed={active}
-                          disabled={busy}
-                          onClick={() =>
-                            setDays(
-                              active
-                                ? days.filter((value) => value !== index)
-                                : [...days, index].toSorted((a, b) => a - b),
-                            )
-                          }
-                        >
-                          {day}
-                        </Button>
-                      );
-                    })}
-                  </div>
-                </fieldset>
-              )}
-            </section>
-            <Collapsible open={advanced} onOpenChange={setAdvanced}>
-              <CollapsibleTrigger variant="ghost-muted" size="compact">
-                <ChevronRight
-                  size={13}
-                  aria-hidden="true"
-                  className={cn(
-                    "transition-transform duration-(--eta-duration-fast)",
-                    advanced && "rotate-90",
+                  {kind === "once" && (
+                    <label className="flex min-w-0 flex-col gap-1">
+                      <span className="text-[11px] font-medium text-muted">
+                        {t("schedules:scheduleForm.localTime")}
+                      </span>
+                      <ScheduleDatePicker value={at} onChange={setAt} disabled={busy} />
+                    </label>
                   )}
-                />
-                {t("schedules:scheduleForm.advanced")}
-              </CollapsibleTrigger>
-              <CollapsibleContent>
-                <div className="pt-2">
-                  <section className="flex flex-col gap-2.5 rounded-xl bg-contrast/[0.03] p-3">
-                    <div className="flex items-center justify-between gap-3">
-                      <div className="min-w-0 flex-1">
-                        {threadId ? (
-                          <div className="flex items-center gap-2">
-                            {workspaceIcon(workspace)}
-                            <span>{workspaceLabel(workspace)}</span>
-                          </div>
-                        ) : (
-                          <Select
-                            label={t("schedules:scheduleForm.executionWorkspace")}
-                            variant="menu"
-                            popupSizing="content"
-                            size="compact"
-                            value={workspace}
-                            options={library.workspaces.map((item) => ({
-                              value: item.id,
-                              label: workspaceLabel(item.id),
-                              icon: workspaceIcon(item.id),
-                            }))}
-                            onValueChange={setWorkspace}
+                  {kind === "interval" && (
+                    <label className="flex min-w-0 flex-col gap-1">
+                      <span className="text-[11px] font-medium text-muted">
+                        {t("schedules:scheduleForm.intervalMinutesAtLeast5")}
+                      </span>
+                      <Input
+                        variant="tonal-compact"
+                        type="number"
+                        min={5}
+                        step="any"
+                        value={minutes}
+                        onChange={(event) => setMinutes(event.target.value)}
+                        disabled={busy}
+                      />
+                    </label>
+                  )}
+                  {(kind === "daily" || kind === "weekly") && (
+                    <label className="flex min-w-0 flex-col gap-1">
+                      <span className="text-[11px] font-medium text-muted">
+                        {t("schedules:scheduleForm.runTime")}
+                      </span>
+                      <ScheduleTimePicker value={time} onChange={setTime} disabled={busy} />
+                    </label>
+                  )}
+                </div>
+                {kind === "weekly" && (
+                  <fieldset className="flex items-center gap-2.5">
+                    <legend className="sr-only">{t("schedules:scheduleForm.daysOfTheWeek")}</legend>
+                    <span className="shrink-0 text-[11px] font-medium text-muted">
+                      {t("schedules:scheduleForm.daysOfTheWeek")}
+                    </span>
+                    <div className="grid min-w-0 flex-1 grid-cols-7 gap-1">
+                      {[
+                        t("schedules:scheduleForm.sun"),
+                        t("schedules:scheduleForm.mon"),
+                        t("schedules:scheduleForm.tue"),
+                        t("schedules:scheduleForm.wed"),
+                        t("schedules:scheduleForm.thu"),
+                        t("schedules:scheduleForm.fri"),
+                        t("schedules:scheduleForm.sat"),
+                      ].map((day, index) => {
+                        const active = days.includes(index);
+                        return (
+                          <button
+                            key={day}
+                            type="button"
+                            aria-label={t("schedules:scheduleForm.label", { day: day })}
+                            aria-pressed={active}
                             disabled={busy}
+                            onClick={() =>
+                              setDays(
+                                active
+                                  ? days.filter((value) => value !== index)
+                                  : [...days, index].toSorted((a, b) => a - b),
+                              )
+                            }
+                            className={cn(
+                              "eta-press-motion flex h-7 cursor-pointer items-center justify-center rounded-lg text-xs font-medium outline-none transition-colors duration-(--eta-duration-fast) focus-visible:ring-2 focus-visible:ring-focus-ring-400 disabled:cursor-not-allowed disabled:opacity-40 motion-safe:enabled:active:scale-[0.96]",
+                              active
+                                ? "bg-solid text-on-solid hover:bg-solid-hover"
+                                : "bg-contrast/[0.045] text-subtle hover:bg-contrast/[0.09] hover:text-heading",
+                            )}
+                          >
+                            {day}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </fieldset>
+                )}
+              </section>
+              <Collapsible open={advanced} onOpenChange={setAdvanced}>
+                <CollapsibleTrigger variant="ghost-muted" size="compact">
+                  <ChevronRight
+                    size={13}
+                    aria-hidden="true"
+                    className={cn(
+                      "transition-transform duration-(--eta-duration-fast)",
+                      advanced && "rotate-90",
+                    )}
+                  />
+                  {t("schedules:scheduleForm.advanced")}
+                  {loadingModel && <Spinner size="xs" />}
+                </CollapsibleTrigger>
+                <CollapsibleContent>
+                  <div className="pt-1.5">
+                    <section className="flex flex-col gap-2 rounded-xl bg-contrast/[0.03] p-3">
+                      <div className="flex items-center justify-between gap-3">
+                        <div className="min-w-0 flex-1">
+                          {threadId ? (
+                            <div className="flex items-center gap-2 text-xs text-heading">
+                              {workspaceIcon(workspace)}
+                              <span className="truncate font-medium">
+                                {workspaceLabel(workspace)}
+                              </span>
+                            </div>
+                          ) : (
+                            <Select
+                              label={t("schedules:scheduleForm.executionWorkspace")}
+                              variant="menu"
+                              popupSizing="content"
+                              size="compact"
+                              value={workspace}
+                              options={library.workspaces.map((item) => ({
+                                value: item.id,
+                                label: workspaceLabel(item.id),
+                                icon: workspaceIcon(item.id),
+                              }))}
+                              onValueChange={setWorkspace}
+                              disabled={busy}
+                            />
+                          )}
+                        </div>
+                        <div className="flex shrink-0 items-center gap-1.5">
+                          <span className="text-[11px] font-medium text-muted">
+                            {t("schedules:scheduleForm.permissions")}
+                          </span>
+                          <SandboxPicker
+                            mode={effectiveSandboxMode}
+                            defaultMode={preferredSandboxMode}
+                            allowedModes={allowedModes}
+                            disabled={busy || loadingModel}
+                            side="bottom"
+                            onChange={(mode) => {
+                              setSandboxMode(mode);
+                              setPermissionChanged(true);
+                            }}
                           />
-                        )}
+                        </div>
                       </div>
-                      <div className="flex shrink-0 items-center gap-1">
-                        <span className="text-subtle">
-                          {t("schedules:scheduleForm.permissions")}
+                      <div className="flex items-center justify-between gap-3">
+                        <span className="text-[11px] font-medium text-muted">
+                          {t("schedules:scheduleForm.modelAndThinkingLevel")}
                         </span>
-                        <SandboxPicker
-                          mode={effectiveSandboxMode}
-                          defaultMode={preferredSandboxMode}
-                          allowedModes={allowedModes}
-                          disabled={busy || loadingModel}
+                        <ModelPicker
+                          model={model}
+                          models={library.models}
+                          providers={library.providers}
+                          thinkingLevel={level}
                           side="bottom"
-                          onChange={(mode) => {
-                            setSandboxMode(mode);
-                            setPermissionChanged(true);
+                          disabled={busy || loadingModel}
+                          onChange={(next, thinking) => {
+                            setModel(next);
+                            setLevel(thinking);
+                            setModelChanged(true);
                           }}
                         />
                       </div>
-                    </div>
-                    <div className="flex items-center justify-between gap-3">
-                      <span className="text-subtle">
-                        {t("schedules:scheduleForm.modelAndThinkingLevel")}
-                      </span>
-                      <ModelPicker
-                        model={model}
-                        models={library.models}
-                        providers={library.providers}
-                        thinkingLevel={level}
-                        side="bottom"
-                        disabled={busy || loadingModel}
-                        onChange={(next, thinking) => {
-                          setModel(next);
-                          setLevel(thinking);
-                          setModelChanged(true);
-                        }}
-                      />
-                    </div>
-                  </section>
-                </div>
-              </CollapsibleContent>
-            </Collapsible>
-          </div>
+                    </section>
+                  </div>
+                </CollapsibleContent>
+              </Collapsible>
+            </div>
+          </ScrollArea>
           {!available && (
             <Alert tone="warning" size="compact">
               {(environment?.messageKey
@@ -504,6 +516,7 @@ export function ScheduleForm({
               type="submit"
               disabled={busy || !available || loadingModel || !allowedModes.length}
             >
+              {busy && <Spinner size="xs" />}
               {busy
                 ? t("schedules:scheduleForm.processing")
                 : schedule

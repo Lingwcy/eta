@@ -133,7 +133,7 @@ export function ScheduleDatePicker({
           </div>
           <PopoverSeparator />
           <div className="flex items-center gap-1.5 pt-1">
-            <label htmlFor={timeId} className="shrink-0 text-[11px] text-subtle">
+            <label htmlFor={timeId} className="shrink-0 text-[11px] font-medium text-muted">
               {t("schedules:scheduleDatePicker.time")}
             </label>
             <div className="min-w-0 flex-1">
@@ -147,6 +147,12 @@ export function ScheduleDatePicker({
                 required
                 value={value.split("T")[1] ?? ""}
                 onChange={(event) => onChange(`${selectedKey}T${event.target.value}`)}
+                onKeyDown={(event) => {
+                  if (event.key === "Enter" && !event.nativeEvent.isComposing) {
+                    event.preventDefault();
+                    setOpen(false);
+                  }
+                }}
               />
             </div>
             <Button size="compact" onClick={() => setOpen(false)}>

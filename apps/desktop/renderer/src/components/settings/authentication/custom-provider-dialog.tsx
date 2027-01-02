@@ -31,6 +31,14 @@ import { Button } from "@/components/ui/button";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { Dialog, DialogContent, DialogFooter, DialogHeader } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import {
+  ScrollArea,
+  ScrollAreaContent,
+  ScrollAreaRoot,
+  ScrollAreaScrollbar,
+  ScrollAreaViewport,
+} from "@/components/ui/scroll-area";
+import { SearchInput } from "@/components/ui/search-input";
 import { Select } from "@/components/ui/select";
 import { Spinner } from "@/components/ui/spinner";
 import { Switch } from "@/components/ui/switch";
@@ -555,547 +563,560 @@ function CustomProviderForm({
           disabled={saving}
           onClose={handleClose}
         />
-        <p className="text-xs/4 text-subtle">{t("settings:customProvider.subtitle")}</p>
+        <p className="-mt-1.5 shrink-0 text-xs/4 text-subtle">
+          {t("settings:customProvider.subtitle")}
+        </p>
 
-        <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto pr-0.5">
-          <div className="grid grid-cols-1 gap-2.5 min-[420px]:grid-cols-2">
-            <label className="flex min-w-0 flex-col gap-1.5">
-              <span className="text-xs font-medium text-subtle">
-                {t("settings:customProvider.nameLabel")}
+        <ScrollArea gutter="overlay" className="min-h-0 flex-1">
+          <div className="flex flex-col gap-3 pr-1">
+            <div className="grid grid-cols-1 gap-2.5 min-[420px]:grid-cols-2">
+              <label className="flex min-w-0 flex-col gap-1">
+                <span className="text-[11px] font-medium text-muted">
+                  {t("settings:customProvider.nameLabel")}
+                </span>
+                <Input
+                  ref={nameInput}
+                  variant="compact"
+                  aria-label={t("settings:customProvider.nameLabel")}
+                  placeholder={t("settings:customProvider.namePlaceholder")}
+                  value={name}
+                  onValueChange={setName}
+                  disabled={locked}
+                  required
+                />
+              </label>
+              <div className="flex min-w-0 flex-col gap-1">
+                <span className="text-[11px] font-medium text-muted">
+                  {t("settings:customProvider.wireApiLabel")}
+                </span>
+                <Select
+                  variant="menu"
+                  size="compact"
+                  label={t("settings:customProvider.wireApiLabel")}
+                  value={wireApi}
+                  options={customProviderWireApis.map((api) => ({
+                    value: api,
+                    label: wireApiLabel(api),
+                  }))}
+                  disabled={locked}
+                  onValueChange={(next) => {
+                    setWireApi(next);
+                    invalidateTest();
+                  }}
+                />
+              </div>
+            </div>
+
+            <label className="flex min-w-0 flex-col gap-1">
+              <span className="text-[11px] font-medium text-muted">
+                {t("settings:customProvider.baseUrlLabel")}
               </span>
               <Input
-                ref={nameInput}
                 variant="compact"
-                aria-label={t("settings:customProvider.nameLabel")}
-                placeholder={t("settings:customProvider.namePlaceholder")}
-                value={name}
-                onValueChange={setName}
+                aria-label={t("settings:customProvider.baseUrlLabel")}
+                placeholder={defaultBaseUrlPlaceholder(wireApi)}
+                value={baseUrl}
+                onValueChange={(next) => {
+                  setBaseUrl(next);
+                  invalidateTest();
+                }}
                 disabled={locked}
                 required
               />
-            </label>
-            <div className="flex min-w-0 flex-col gap-1.5">
-              <span className="text-xs font-medium text-subtle">
-                {t("settings:customProvider.wireApiLabel")}
-              </span>
-              <Select
-                variant="menu"
-                size="compact"
-                label={t("settings:customProvider.wireApiLabel")}
-                value={wireApi}
-                options={customProviderWireApis.map((api) => ({
-                  value: api,
-                  label: wireApiLabel(api),
-                }))}
-                disabled={locked}
-                onValueChange={(next) => {
-                  setWireApi(next);
-                  invalidateTest();
-                }}
-              />
-            </div>
-          </div>
-
-          <label className="flex min-w-0 flex-col gap-1.5">
-            <span className="text-xs font-medium text-subtle">
-              {t("settings:customProvider.baseUrlLabel")}
-            </span>
-            <Input
-              variant="compact"
-              aria-label={t("settings:customProvider.baseUrlLabel")}
-              placeholder={defaultBaseUrlPlaceholder(wireApi)}
-              value={baseUrl}
-              onValueChange={(next) => {
-                setBaseUrl(next);
-                invalidateTest();
-              }}
-              disabled={locked}
-              required
-            />
-            {baseUrlInvalid && (
-              <span className="text-[11px]/4 text-danger-text-600">
-                {t("settings:customProvider.baseUrlInvalid")}
-              </span>
-            )}
-          </label>
-
-          <div className="flex min-w-0 flex-col gap-1.5">
-            <div className="flex items-center justify-between gap-2">
-              <label htmlFor="custom-provider-api-key" className="text-xs font-medium text-subtle">
-                {t("settings:customProvider.apiKeyLabel")}
-              </label>
-              {isEdit && provider?.hasApiKey && !apiKey && (
-                <div className="flex items-center gap-2">
-                  {!clearApiKey && provider.apiKeyPreview && (
-                    <span className="font-mono text-[11px] text-muted">
-                      {t("settings:customProvider.apiKeySavedHint", {
-                        preview: provider.apiKeyPreview,
-                      })}
-                    </span>
-                  )}
-                  <Button
-                    variant="link"
-                    size="toolbar"
-                    disabled={locked}
-                    onClick={() => {
-                      setClearApiKey((current) => !current);
-                      invalidateTest();
-                    }}
-                  >
-                    {clearApiKey
-                      ? t("settings:customProvider.apiKeyUndoClear")
-                      : t("settings:customProvider.apiKeyClear")}
-                  </Button>
-                </div>
-              )}
-            </div>
-            <div className="flex items-center gap-1.5">
-              <div className="min-w-0 flex-1">
-                <Input
-                  id="custom-provider-api-key"
-                  variant="compact"
-                  type={showApiKey ? "text" : "password"}
-                  autoComplete="off"
-                  aria-label={t("settings:customProvider.apiKeyLabel")}
-                  placeholder={
-                    isEdit && provider?.hasApiKey && !clearApiKey
-                      ? t("settings:customProvider.apiKeyKeepExisting")
-                      : keyOptional
-                        ? t("settings:customProvider.apiKeyOptionalPlaceholder")
-                        : t("settings:customProvider.apiKeyPlaceholder")
-                  }
-                  value={apiKey}
-                  onValueChange={(next) => {
-                    setApiKey(next);
-                    if (next.length > 0 && clearApiKey) setClearApiKey(false);
-                    invalidateTest();
-                  }}
-                  disabled={locked}
-                />
-              </div>
-              <Button
-                variant="ghost-muted"
-                size="icon-xs"
-                aria-label={
-                  showApiKey
-                    ? t("settings:customProvider.apiKeyHide")
-                    : t("settings:customProvider.apiKeyShow")
-                }
-                disabled={locked}
-                onClick={() => setShowApiKey((current) => !current)}
-              >
-                {showApiKey ? (
-                  <EyeOff size={14} aria-hidden="true" />
-                ) : (
-                  <Eye size={14} aria-hidden="true" />
-                )}
-              </Button>
-            </div>
-            {clearApiKey && !apiKey && (
-              <span className="text-[11px]/4 text-warning-text-900">
-                {missingRequiredApiKey
-                  ? t("settings:customProvider.apiKeyRequired")
-                  : t("settings:customProvider.apiKeyWillClear")}
-              </span>
-            )}
-            {apiKeyValidationError && (
-              <span className="text-[11px]/4 text-danger-text-600">
-                {renderMessage(apiKeyValidationError)}
-              </span>
-            )}
-          </div>
-
-          <section className="flex flex-col gap-2.5 rounded-xl bg-contrast/[0.035] p-3">
-            <div className="flex items-center justify-between gap-3">
-              <span className="text-xs font-medium text-heading">
-                {t("settings:customProvider.autoDiscover")}
-              </span>
-              <Switch
-                aria-label={t("settings:customProvider.autoDiscover")}
-                checked={modelDiscovery}
-                disabled={locked}
-                onCheckedChange={(checked) => {
-                  setModelDiscovery(checked);
-                  invalidateTest();
-                }}
-              />
-            </div>
-
-            <div className="flex flex-wrap items-center gap-1.5">
-              <div className="min-w-0 flex-1">
-                <Input
-                  variant="compact"
-                  aria-label={t("settings:customProvider.testModelLabel")}
-                  placeholder={
-                    defaultProbeModel ?? t("settings:customProvider.testModelPlaceholder")
-                  }
-                  value={testModelId}
-                  onValueChange={setTestModelId}
-                  disabled={locked || testing}
-                />
-              </div>
-              <Button
-                variant="secondary"
-                size="compact"
-                disabled={locked || testing || !canTest}
-                onClick={() => void runTest("discover")}
-              >
-                {testingMode === "discover" && <Spinner size="xs" />}
-                {testingMode === "discover"
-                  ? t("settings:customProvider.fetchingModels")
-                  : t("settings:customProvider.fetchModels")}
-              </Button>
-              <Button
-                variant="secondary"
-                size="compact"
-                disabled={locked || testing || !canTest}
-                onClick={() => void runTest("probe")}
-              >
-                {testingMode === "probe" && <Spinner size="xs" />}
-                {testingMode === "probe"
-                  ? t("settings:customProvider.testingConnection")
-                  : t("settings:customProvider.testConnection")}
-              </Button>
-            </div>
-
-            {testResult?.result.ok && (
-              <Alert tone="success" size="compact">
-                <span className="tabular-nums">
-                  {testResult.mode === "probe" && testResult.result.testedModelId
-                    ? testResult.result.latencyMs !== undefined
-                      ? t("settings:customProvider.probeSuccessWithMs", {
-                          model: testResult.result.testedModelId,
-                          ms: testResult.result.latencyMs,
-                        })
-                      : t("settings:customProvider.probeSuccess", {
-                          model: testResult.result.testedModelId,
-                        })
-                    : testResult.result.latencyMs !== undefined
-                      ? t("settings:customProvider.fetchSuccessWithMs", {
-                          count: testResult.result.discoveredModels.length,
-                          ms: testResult.result.latencyMs,
-                        })
-                      : t("settings:customProvider.fetchSuccess", {
-                          count: testResult.result.discoveredModels.length,
-                        })}
-                  {testResult.mode === "probe" &&
-                    testResult.result.discoveredModels.length > 0 &&
-                    ` · ${t("settings:customProvider.discoveredCount", {
-                      count: testResult.result.discoveredModels.length,
-                    })}`}
+              {baseUrlInvalid && (
+                <span className="text-[11px]/4 text-danger-text-600">
+                  {t("settings:customProvider.baseUrlInvalid")}
                 </span>
-              </Alert>
-            )}
+              )}
+            </label>
 
-            {testResult?.result.ok && testResult.result.discoveryError && (
-              <Alert tone="warning" size="compact">
-                {testResult.result.discoveryError}
-              </Alert>
-            )}
-
-            {testErrorText && (
-              <Alert tone="error" size="compact">
-                {testErrorText}
-              </Alert>
-            )}
-
-            <div className="flex flex-col gap-1.5">
-              <span className="text-xs font-medium text-subtle">
-                {t("settings:customProvider.manualModelsLabel")}
-              </span>
+            <div className="flex min-w-0 flex-col gap-1">
+              <div className="flex items-center justify-between gap-2">
+                <label
+                  htmlFor="custom-provider-api-key"
+                  className="text-[11px] font-medium text-muted"
+                >
+                  {t("settings:customProvider.apiKeyLabel")}
+                </label>
+                {isEdit && provider?.hasApiKey && !apiKey && (
+                  <div className="flex items-center gap-2">
+                    {!clearApiKey && provider.apiKeyPreview && (
+                      <span className="font-mono text-[11px] text-muted">
+                        {t("settings:customProvider.apiKeySavedHint", {
+                          preview: provider.apiKeyPreview,
+                        })}
+                      </span>
+                    )}
+                    <Button
+                      variant="link"
+                      size="toolbar"
+                      disabled={locked}
+                      onClick={() => {
+                        setClearApiKey((current) => !current);
+                        invalidateTest();
+                      }}
+                    >
+                      {clearApiKey
+                        ? t("settings:customProvider.apiKeyUndoClear")
+                        : t("settings:customProvider.apiKeyClear")}
+                    </Button>
+                  </div>
+                )}
+              </div>
               <div className="flex items-center gap-1.5">
                 <div className="min-w-0 flex-1">
                   <Input
+                    id="custom-provider-api-key"
                     variant="compact"
-                    aria-label={t("settings:customProvider.manualModelsLabel")}
-                    placeholder={t("settings:customProvider.manualModelsPlaceholder")}
-                    value={manualDraft}
-                    onValueChange={setManualDraft}
-                    disabled={locked}
-                    onKeyDown={(event) => {
-                      if (event.key === "Enter") {
-                        event.preventDefault();
-                        addManualFromDraft();
-                      }
+                    type={showApiKey ? "text" : "password"}
+                    autoComplete="off"
+                    aria-label={t("settings:customProvider.apiKeyLabel")}
+                    placeholder={
+                      isEdit && provider?.hasApiKey && !clearApiKey
+                        ? t("settings:customProvider.apiKeyKeepExisting")
+                        : keyOptional
+                          ? t("settings:customProvider.apiKeyOptionalPlaceholder")
+                          : t("settings:customProvider.apiKeyPlaceholder")
+                    }
+                    value={apiKey}
+                    onValueChange={(next) => {
+                      setApiKey(next);
+                      if (next.length > 0 && clearApiKey) setClearApiKey(false);
+                      invalidateTest();
                     }}
+                    disabled={locked}
+                  />
+                </div>
+                <Button
+                  variant="ghost-muted"
+                  size="icon-xs"
+                  aria-label={
+                    showApiKey
+                      ? t("settings:customProvider.apiKeyHide")
+                      : t("settings:customProvider.apiKeyShow")
+                  }
+                  disabled={locked}
+                  onClick={() => setShowApiKey((current) => !current)}
+                >
+                  {showApiKey ? (
+                    <EyeOff size={14} aria-hidden="true" />
+                  ) : (
+                    <Eye size={14} aria-hidden="true" />
+                  )}
+                </Button>
+              </div>
+              {clearApiKey && !apiKey && (
+                <span className="text-[11px]/4 text-warning-text-900">
+                  {missingRequiredApiKey
+                    ? t("settings:customProvider.apiKeyRequired")
+                    : t("settings:customProvider.apiKeyWillClear")}
+                </span>
+              )}
+              {apiKeyValidationError && (
+                <span className="text-[11px]/4 text-danger-text-600">
+                  {renderMessage(apiKeyValidationError)}
+                </span>
+              )}
+            </div>
+
+            <section className="flex flex-col gap-2.5 rounded-xl bg-contrast/[0.035] p-3">
+              <div className="flex items-center justify-between gap-3">
+                <span className="text-xs font-medium text-heading">
+                  {t("settings:customProvider.autoDiscover")}
+                </span>
+                <Switch
+                  aria-label={t("settings:customProvider.autoDiscover")}
+                  checked={modelDiscovery}
+                  disabled={locked}
+                  onCheckedChange={(checked) => {
+                    setModelDiscovery(checked);
+                    invalidateTest();
+                  }}
+                />
+              </div>
+
+              <div className="flex flex-wrap items-center gap-1.5">
+                <div className="min-w-0 flex-1">
+                  <Input
+                    variant="compact"
+                    aria-label={t("settings:customProvider.testModelLabel")}
+                    placeholder={
+                      defaultProbeModel ?? t("settings:customProvider.testModelPlaceholder")
+                    }
+                    value={testModelId}
+                    onValueChange={setTestModelId}
+                    disabled={locked || testing}
                   />
                 </div>
                 <Button
                   variant="secondary"
                   size="compact"
-                  disabled={locked || !manualDraft.trim()}
-                  onClick={addManualFromDraft}
+                  disabled={locked || testing || !canTest}
+                  onClick={() => void runTest("discover")}
                 >
-                  {t("settings:customProvider.addModel")}
+                  {testingMode === "discover" && <Spinner size="xs" />}
+                  {testingMode === "discover"
+                    ? t("settings:customProvider.fetchingModels")
+                    : t("settings:customProvider.fetchModels")}
+                </Button>
+                <Button
+                  variant="secondary"
+                  size="compact"
+                  disabled={locked || testing || !canTest}
+                  onClick={() => void runTest("probe")}
+                >
+                  {testingMode === "probe" && <Spinner size="xs" />}
+                  {testingMode === "probe"
+                    ? t("settings:customProvider.testingConnection")
+                    : t("settings:customProvider.testConnection")}
                 </Button>
               </div>
-              {manualModels.length > 0 && (
-                <div className="flex flex-wrap gap-1.5 pt-0.5">
-                  {manualModels.map((model) => (
-                    <span
-                      key={model.id}
-                      className="inline-flex items-center gap-0.5 rounded-md bg-contrast/[0.06] py-0.5 pr-0.5 pl-2 font-mono text-[11px] text-heading"
-                    >
-                      <span className="max-w-52 truncate">{model.id}</span>
-                      <Button
-                        variant="ghost-muted"
-                        size="icon-tiny"
-                        aria-label={t("settings:customProvider.removeModel", { id: model.id })}
-                        disabled={locked}
-                        onClick={() => removeManualModel(model.id)}
-                      >
-                        <X size={11} aria-hidden="true" />
-                      </Button>
-                    </span>
-                  ))}
-                </div>
-              )}
-            </div>
 
-            {discoveredModels.length > 0 && (
-              <div className="flex flex-col gap-1.5">
-                <div className="flex items-center justify-between gap-2 text-xs">
-                  <span className="text-subtle">
-                    {t("settings:customProvider.discoveredCount", {
-                      count: discoveredModels.length,
-                    })}
-                    {enabledModelIds !== null && (
-                      <span>
-                        {" "}
-                        ·{" "}
-                        {t("settings:customProvider.selectedCount", {
-                          selected: enabledDiscoveredCount,
-                          total: discoveredModels.length,
-                        })}
-                      </span>
-                    )}
+              {testResult?.result.ok && (
+                <Alert tone="success" size="compact">
+                  <span className="tabular-nums">
+                    {testResult.mode === "probe" && testResult.result.testedModelId
+                      ? testResult.result.latencyMs !== undefined
+                        ? t("settings:customProvider.probeSuccessWithMs", {
+                            model: testResult.result.testedModelId,
+                            ms: testResult.result.latencyMs,
+                          })
+                        : t("settings:customProvider.probeSuccess", {
+                            model: testResult.result.testedModelId,
+                          })
+                      : testResult.result.latencyMs !== undefined
+                        ? t("settings:customProvider.fetchSuccessWithMs", {
+                            count: testResult.result.discoveredModels.length,
+                            ms: testResult.result.latencyMs,
+                          })
+                        : t("settings:customProvider.fetchSuccess", {
+                            count: testResult.result.discoveredModels.length,
+                          })}
+                    {testResult.mode === "probe" &&
+                      testResult.result.discoveredModels.length > 0 &&
+                      ` · ${t("settings:customProvider.discoveredCount", {
+                        count: testResult.result.discoveredModels.length,
+                      })}`}
                   </span>
-                  <div className="flex items-center gap-2">
-                    {enabledModelIds !== null && (
-                      <Button
-                        variant="link"
-                        size="toolbar"
-                        disabled={locked}
-                        onClick={() => setEnabledModelIds(null)}
-                      >
-                        {t("settings:customProvider.selectAllModels")}
-                      </Button>
-                    )}
-                    {enabledDiscoveredCount > 0 && (
-                      <Button
-                        variant="link"
-                        size="toolbar"
-                        disabled={locked}
-                        onClick={() => setEnabledModelIds([])}
-                      >
-                        {t("settings:customProvider.clearSelectedModels")}
-                      </Button>
-                    )}
-                  </div>
-                </div>
-                {discoveredModels.length > 8 && (
-                  <Input
-                    variant="compact"
-                    aria-label={t("settings:customProvider.filterModelsPlaceholder")}
-                    placeholder={t("settings:customProvider.filterModelsPlaceholder")}
-                    value={modelFilter}
-                    onValueChange={setModelFilter}
-                    disabled={locked}
-                  />
-                )}
-                <div className="max-h-36 overflow-y-auto rounded-lg bg-surface/85 p-1">
-                  {filteredDiscovered.length > 0 ? (
-                    filteredDiscovered.map((model) => {
-                      const checked =
-                        enabledModelIds === null || enabledModelIds.includes(model.id);
-                      return (
-                        <label
-                          key={model.id}
-                          className="flex cursor-pointer items-center gap-2 rounded-md px-2 py-1 text-xs text-heading transition-colors hover:bg-contrast/[0.04]"
-                        >
-                          <input
-                            type="checkbox"
-                            className="peer sr-only"
-                            aria-label={model.id}
-                            checked={checked}
-                            disabled={locked}
-                            onChange={() => toggleDiscoveredModel(model.id)}
-                          />
-                          <span
-                            aria-hidden="true"
-                            className={cn(
-                              "grid size-3.5 shrink-0 place-items-center rounded-[4px] transition-[background-color,box-shadow] duration-(--eta-duration-fast) peer-focus-visible:ring-2 peer-focus-visible:ring-focus-ring-400 peer-focus-visible:ring-offset-1",
-                              checked
-                                ? "bg-solid text-on-solid"
-                                : "bg-surface/75 ring-1 ring-inset ring-contrast/18",
-                            )}
-                          >
-                            {checked && <Check size={10} strokeWidth={3} />}
-                          </span>
-                          <span className="min-w-0 flex-1 truncate font-mono text-[11px]">
-                            {model.id}
-                          </span>
-                          {model.name && model.name !== model.id && (
-                            <span className="max-w-36 truncate text-[11px] text-subtle">
-                              {model.name}
-                            </span>
-                          )}
-                        </label>
-                      );
-                    })
-                  ) : (
-                    <p className="py-3 text-center text-xs text-subtle">
-                      {t("settings:customProvider.noMatchingModels")}
-                    </p>
-                  )}
-                </div>
-              </div>
-            )}
-          </section>
+                </Alert>
+              )}
 
-          <Collapsible open={advancedOpen} onOpenChange={setAdvancedOpen}>
-            <CollapsibleTrigger variant="ghost-muted" size="compact">
-              <ChevronRight
-                size={13}
-                aria-hidden="true"
-                className={cn(
-                  "transition-transform duration-(--eta-duration-fast) motion-reduce:transition-none",
-                  advancedOpen && "rotate-90",
-                )}
-              />
-              {t("settings:customProvider.advanced")}
-            </CollapsibleTrigger>
-            <CollapsibleContent>
-              <div className="pt-2">
-                <section className="flex flex-col gap-3 rounded-xl bg-contrast/[0.035] p-3">
-                  {wireApi === "anthropic-messages" && (
-                    <div className="flex flex-col gap-1.5">
-                      <span className="text-xs font-medium text-subtle">
-                        {t("settings:customProvider.anthropicAuthHeaderLabel")}
-                      </span>
-                      <Select
-                        variant="menu"
-                        size="compact"
-                        label={t("settings:customProvider.anthropicAuthHeaderLabel")}
-                        value={authHeader}
-                        options={customProviderAnthropicAuthHeaders.map((value) => ({
-                          value,
-                          label: t(`settings:customProvider.anthropicAuthHeader.${value}`),
-                        }))}
-                        disabled={locked}
-                        onValueChange={(next) => {
-                          setAuthHeader(next);
-                          invalidateTest();
-                        }}
-                      />
-                    </div>
-                  )}
+              {testResult?.result.ok && testResult.result.discoveryError && (
+                <Alert tone="warning" size="compact">
+                  {testResult.result.discoveryError}
+                </Alert>
+              )}
 
-                  <label className="flex min-w-0 flex-col gap-1.5">
-                    <span className="text-xs font-medium text-subtle">
-                      {t("settings:customProvider.modelCatalogUrlLabel")}
-                    </span>
+              {testErrorText && (
+                <Alert tone="error" size="compact">
+                  {testErrorText}
+                </Alert>
+              )}
+
+              <div className="flex flex-col gap-1">
+                <span className="text-[11px] font-medium text-muted">
+                  {t("settings:customProvider.manualModelsLabel")}
+                </span>
+                <div className="flex items-center gap-1.5">
+                  <div className="min-w-0 flex-1">
                     <Input
                       variant="compact"
-                      aria-label={t("settings:customProvider.modelCatalogUrlLabel")}
-                      placeholder={derivedCatalogUrl || "https://api.example.com/v1/models"}
-                      value={modelCatalogUrl}
-                      onValueChange={(next) => {
-                        setModelCatalogUrl(next);
-                        invalidateTest();
+                      aria-label={t("settings:customProvider.manualModelsLabel")}
+                      placeholder={t("settings:customProvider.manualModelsPlaceholder")}
+                      value={manualDraft}
+                      onValueChange={setManualDraft}
+                      disabled={locked}
+                      onKeyDown={(event) => {
+                        if (event.key === "Enter") {
+                          event.preventDefault();
+                          addManualFromDraft();
+                        }
                       }}
+                    />
+                  </div>
+                  <Button
+                    variant="secondary"
+                    size="compact"
+                    disabled={locked || !manualDraft.trim()}
+                    onClick={addManualFromDraft}
+                  >
+                    {t("settings:customProvider.addModel")}
+                  </Button>
+                </div>
+                {manualModels.length > 0 && (
+                  <div className="flex flex-wrap gap-1.5 pt-1">
+                    {manualModels.map((model) => (
+                      <span
+                        key={model.id}
+                        className="inline-flex h-6 items-center gap-1 rounded-md bg-contrast/[0.06] pr-1 pl-2 font-mono text-[11px] text-heading"
+                      >
+                        <span className="max-w-52 truncate">{model.id}</span>
+                        <button
+                          type="button"
+                          aria-label={t("settings:customProvider.removeModel", { id: model.id })}
+                          disabled={locked}
+                          onClick={() => removeManualModel(model.id)}
+                          className="inline-flex size-4 shrink-0 cursor-pointer items-center justify-center rounded text-subtle outline-none transition-colors duration-(--eta-duration-fast) hover:bg-contrast/10 hover:text-heading focus-visible:ring-2 focus-visible:ring-focus-ring-400/70 disabled:cursor-not-allowed disabled:opacity-40"
+                        >
+                          <X size={11} aria-hidden="true" />
+                        </button>
+                      </span>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              {discoveredModels.length > 0 && (
+                <div className="flex flex-col gap-1.5">
+                  <div className="flex items-center justify-between gap-2 text-[11px] tabular-nums">
+                    <span className="text-muted">
+                      {t("settings:customProvider.discoveredCount", {
+                        count: discoveredModels.length,
+                      })}
+                      {enabledModelIds !== null && (
+                        <span>
+                          {" "}
+                          ·{" "}
+                          {t("settings:customProvider.selectedCount", {
+                            selected: enabledDiscoveredCount,
+                            total: discoveredModels.length,
+                          })}
+                        </span>
+                      )}
+                    </span>
+                    <div className="flex items-center gap-2">
+                      {enabledModelIds !== null && (
+                        <Button
+                          variant="link"
+                          size="toolbar"
+                          disabled={locked}
+                          onClick={() => setEnabledModelIds(null)}
+                        >
+                          {t("settings:customProvider.selectAllModels")}
+                        </Button>
+                      )}
+                      {enabledDiscoveredCount > 0 && (
+                        <Button
+                          variant="link"
+                          size="toolbar"
+                          disabled={locked}
+                          onClick={() => setEnabledModelIds([])}
+                        >
+                          {t("settings:customProvider.clearSelectedModels")}
+                        </Button>
+                      )}
+                    </div>
+                  </div>
+                  {discoveredModels.length > 8 && (
+                    <SearchInput
+                      aria-label={t("settings:customProvider.filterModelsPlaceholder")}
+                      placeholder={t("settings:customProvider.filterModelsPlaceholder")}
+                      value={modelFilter}
+                      onValueChange={setModelFilter}
                       disabled={locked}
                     />
-                    {catalogUrlInvalid && (
-                      <span className="text-[11px]/4 text-danger-text-600">
-                        {t("settings:customProvider.modelCatalogUrlInvalid")}
-                      </span>
-                    )}
-                  </label>
-
-                  <div className="flex flex-col gap-2">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-xs font-medium text-subtle">
-                        {t("settings:customProvider.headersLabel")}
-                      </span>
-                      <Button
-                        variant="ghost-muted"
-                        size="compact"
-                        disabled={locked}
-                        onClick={addHeaderRow}
-                      >
-                        <Plus size={13} aria-hidden="true" />
-                        {t("settings:customProvider.addHeader")}
-                      </Button>
-                    </div>
-                    {headers.map((row) => {
-                      const valuePlaceholder = row.preserveExisting
-                        ? row.maskedValue
-                          ? t("settings:customProvider.headerSecretPreserved", {
-                              preview: row.maskedValue,
+                  )}
+                  <ScrollAreaRoot className="rounded-lg bg-surface/85">
+                    <ScrollAreaViewport className="h-auto max-h-36">
+                      <ScrollAreaContent gutter="overlay">
+                        <div className="p-1">
+                          {filteredDiscovered.length > 0 ? (
+                            filteredDiscovered.map((model) => {
+                              const checked =
+                                enabledModelIds === null || enabledModelIds.includes(model.id);
+                              return (
+                                <label
+                                  key={model.id}
+                                  className="flex cursor-pointer items-center gap-2 rounded-md px-2 py-1 text-xs text-heading transition-colors duration-(--eta-duration-fast) hover:bg-contrast/[0.04]"
+                                >
+                                  <input
+                                    type="checkbox"
+                                    className="peer sr-only"
+                                    aria-label={model.id}
+                                    checked={checked}
+                                    disabled={locked}
+                                    onChange={() => toggleDiscoveredModel(model.id)}
+                                  />
+                                  <span
+                                    aria-hidden="true"
+                                    className={cn(
+                                      "grid size-3.5 shrink-0 place-items-center rounded-[4px] transition-[background-color,box-shadow] duration-(--eta-duration-fast) peer-focus-visible:ring-2 peer-focus-visible:ring-focus-ring-400 peer-focus-visible:ring-offset-1",
+                                      checked
+                                        ? "bg-solid text-on-solid"
+                                        : "bg-surface/75 ring-1 ring-inset ring-contrast/18",
+                                    )}
+                                  >
+                                    {checked && <Check size={10} strokeWidth={3} />}
+                                  </span>
+                                  <span className="min-w-0 flex-1 truncate font-mono text-[11px]">
+                                    {model.id}
+                                  </span>
+                                  {model.name && model.name !== model.id && (
+                                    <span className="max-w-36 truncate text-[11px] text-subtle">
+                                      {model.name}
+                                    </span>
+                                  )}
+                                </label>
+                              );
                             })
-                          : t("settings:customProvider.headerSecretPreservedPlain")
-                        : t("settings:customProvider.headerValuePlaceholder");
-                      return (
-                        <div key={row.rowId} className="flex items-center gap-1.5">
-                          <div className="w-40 shrink-0">
-                            <Input
-                              variant="compact"
-                              aria-label={t("settings:customProvider.headerNameLabel")}
-                              placeholder={t("settings:customProvider.headerNamePlaceholder")}
-                              value={row.name}
-                              onValueChange={(next) => {
-                                updateHeaderRow(row.rowId, { name: next });
-                                invalidateTest();
-                              }}
-                              disabled={locked}
-                            />
-                          </div>
-                          <div className="min-w-0 flex-1">
-                            <Input
-                              variant="compact"
-                              type="text"
-                              autoComplete="off"
-                              aria-label={t("settings:customProvider.headerValueLabel")}
-                              placeholder={valuePlaceholder}
-                              value={row.value}
-                              onValueChange={(next) => {
-                                updateHeaderRow(row.rowId, { value: next });
-                                invalidateTest();
-                              }}
-                              disabled={locked}
-                            />
-                          </div>
-                          <Button
-                            variant="ghost-muted"
-                            size="icon-xs"
-                            aria-label={t("settings:customProvider.removeHeader")}
-                            disabled={locked}
-                            onClick={() => {
-                              removeHeaderRow(row.rowId);
-                              invalidateTest();
-                            }}
-                          >
-                            <X size={13} aria-hidden="true" />
-                          </Button>
+                          ) : (
+                            <p className="py-3 text-center text-xs text-subtle">
+                              {t("settings:customProvider.noMatchingModels")}
+                            </p>
+                          )}
                         </div>
-                      );
-                    })}
-                    {!headerValidation.ok && (
-                      <span className="text-[11px]/4 text-danger-text-600">
-                        {renderMessage(headerValidation.error)}
-                      </span>
+                      </ScrollAreaContent>
+                    </ScrollAreaViewport>
+                    <ScrollAreaScrollbar />
+                  </ScrollAreaRoot>
+                </div>
+              )}
+            </section>
+
+            <Collapsible open={advancedOpen} onOpenChange={setAdvancedOpen}>
+              <CollapsibleTrigger variant="ghost-muted" size="compact">
+                <ChevronRight
+                  size={13}
+                  aria-hidden="true"
+                  className={cn(
+                    "transition-transform duration-(--eta-duration-fast) motion-reduce:transition-none",
+                    advancedOpen && "rotate-90",
+                  )}
+                />
+                {t("settings:customProvider.advanced")}
+              </CollapsibleTrigger>
+              <CollapsibleContent>
+                <div className="pt-2">
+                  <section className="flex flex-col gap-3 rounded-xl bg-contrast/[0.035] p-3">
+                    {wireApi === "anthropic-messages" && (
+                      <div className="flex flex-col gap-1">
+                        <span className="text-[11px] font-medium text-muted">
+                          {t("settings:customProvider.anthropicAuthHeaderLabel")}
+                        </span>
+                        <Select
+                          variant="menu"
+                          size="compact"
+                          label={t("settings:customProvider.anthropicAuthHeaderLabel")}
+                          value={authHeader}
+                          options={customProviderAnthropicAuthHeaders.map((value) => ({
+                            value,
+                            label: t(`settings:customProvider.anthropicAuthHeader.${value}`),
+                          }))}
+                          disabled={locked}
+                          onValueChange={(next) => {
+                            setAuthHeader(next);
+                            invalidateTest();
+                          }}
+                        />
+                      </div>
                     )}
-                  </div>
-                </section>
-              </div>
-            </CollapsibleContent>
-          </Collapsible>
-        </div>
 
-        {error && <Alert>{renderMessage(error)}</Alert>}
+                    <label className="flex min-w-0 flex-col gap-1">
+                      <span className="text-[11px] font-medium text-muted">
+                        {t("settings:customProvider.modelCatalogUrlLabel")}
+                      </span>
+                      <Input
+                        variant="compact"
+                        aria-label={t("settings:customProvider.modelCatalogUrlLabel")}
+                        placeholder={derivedCatalogUrl || "https://api.example.com/v1/models"}
+                        value={modelCatalogUrl}
+                        onValueChange={(next) => {
+                          setModelCatalogUrl(next);
+                          invalidateTest();
+                        }}
+                        disabled={locked}
+                      />
+                      {catalogUrlInvalid && (
+                        <span className="text-[11px]/4 text-danger-text-600">
+                          {t("settings:customProvider.modelCatalogUrlInvalid")}
+                        </span>
+                      )}
+                    </label>
 
-        <p className="text-[11px]/4 text-muted">
+                    <div className="flex flex-col gap-2">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[11px] font-medium text-muted">
+                          {t("settings:customProvider.headersLabel")}
+                        </span>
+                        <Button
+                          variant="ghost-muted"
+                          size="compact"
+                          disabled={locked}
+                          onClick={addHeaderRow}
+                        >
+                          <Plus size={13} aria-hidden="true" />
+                          {t("settings:customProvider.addHeader")}
+                        </Button>
+                      </div>
+                      {headers.map((row) => {
+                        const valuePlaceholder = row.preserveExisting
+                          ? row.maskedValue
+                            ? t("settings:customProvider.headerSecretPreserved", {
+                                preview: row.maskedValue,
+                              })
+                            : t("settings:customProvider.headerSecretPreservedPlain")
+                          : t("settings:customProvider.headerValuePlaceholder");
+                        return (
+                          <div key={row.rowId} className="flex items-center gap-1.5">
+                            <div className="w-40 shrink-0">
+                              <Input
+                                variant="compact"
+                                aria-label={t("settings:customProvider.headerNameLabel")}
+                                placeholder={t("settings:customProvider.headerNamePlaceholder")}
+                                value={row.name}
+                                onValueChange={(next) => {
+                                  updateHeaderRow(row.rowId, { name: next });
+                                  invalidateTest();
+                                }}
+                                disabled={locked}
+                              />
+                            </div>
+                            <div className="min-w-0 flex-1">
+                              <Input
+                                variant="compact"
+                                type="text"
+                                autoComplete="off"
+                                aria-label={t("settings:customProvider.headerValueLabel")}
+                                placeholder={valuePlaceholder}
+                                value={row.value}
+                                onValueChange={(next) => {
+                                  updateHeaderRow(row.rowId, { value: next });
+                                  invalidateTest();
+                                }}
+                                disabled={locked}
+                              />
+                            </div>
+                            <Button
+                              variant="ghost-muted"
+                              size="icon-xs"
+                              aria-label={t("settings:customProvider.removeHeader")}
+                              disabled={locked}
+                              onClick={() => {
+                                removeHeaderRow(row.rowId);
+                                invalidateTest();
+                              }}
+                            >
+                              <X size={13} aria-hidden="true" />
+                            </Button>
+                          </div>
+                        );
+                      })}
+                      {!headerValidation.ok && (
+                        <span className="text-[11px]/4 text-danger-text-600">
+                          {renderMessage(headerValidation.error)}
+                        </span>
+                      )}
+                    </div>
+                  </section>
+                </div>
+              </CollapsibleContent>
+            </Collapsible>
+          </div>
+        </ScrollArea>
+
+        {error && <Alert size="compact">{renderMessage(error)}</Alert>}
+
+        <p className="shrink-0 text-[11px]/4 text-muted">
           {t("settings:loginDialog.credentialsAreSavedOnlyOnThisComputer")}
         </p>
 
@@ -1104,6 +1125,7 @@ function CustomProviderForm({
             {t("settings:customProvider.cancel")}
           </Button>
           <Button size="compact" type="submit" disabled={locked || !canSubmit}>
+            {saving && <Spinner size="xs" />}
             {saving ? t("settings:customProvider.saving") : t("settings:customProvider.save")}
           </Button>
         </DialogFooter>
