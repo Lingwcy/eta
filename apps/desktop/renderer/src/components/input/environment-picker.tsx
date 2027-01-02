@@ -289,6 +289,7 @@ export function EnvironmentPicker({
                     variant="menu-search"
                     aria-label={t("chat:sshPicker.searchHosts")}
                     placeholder={t("chat:sshPicker.searchHosts")}
+                    onClear={query ? () => setQuery("") : undefined}
                   />
                   <PopoverSeparator />
                   <CommandList size="menu">
@@ -335,8 +336,10 @@ export function EnvironmentPicker({
                     setDialogOpen(true);
                   }}
                 >
-                  <Plus size={16} aria-hidden="true" />
-                  {t("chat:sshPicker.connectToSshHost")}
+                  <Plus size={14} aria-hidden="true" />
+                  <span className="min-w-0 flex-1 truncate">
+                    {t("chat:sshPicker.connectToSshHost")}
+                  </span>
                 </Button>
               </PopoverContent>
             </Popover>

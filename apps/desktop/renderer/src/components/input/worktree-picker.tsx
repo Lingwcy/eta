@@ -268,6 +268,7 @@ export function WorktreePicker({
                     onKeyDown={(event) => {
                       if (event.key === "Enter") {
                         event.preventDefault();
+                        if (event.nativeEvent.isComposing || event.keyCode === 229) return;
                         confirmBranch();
                       }
                     }}
@@ -299,7 +300,9 @@ export function WorktreePicker({
                       variant="menu-search"
                       aria-label={t("chat:worktreePicker.searchBranches")}
                       placeholder={t("chat:worktreePicker.searchBranches")}
+                      onClear={query ? () => setQuery("") : undefined}
                     />
+                    <PopoverSeparator />
                     <CommandList size="menu">
                       {group("local", t("chat:worktreePicker.localBranches"))}
                       {group("remote", t("chat:worktreePicker.remoteTrackingBranches"))}
@@ -316,9 +319,17 @@ export function WorktreePicker({
                     </CommandList>
                   </Command>
                   <PopoverSeparator />
-                  <Button variant="menu" size="menu-item" onClick={newBranch} disabled={!ready}>
-                    <Plus size={16} aria-hidden="true" />
-                    {t("chat:worktreePicker.createAndCheckOutANewBranch")}
+                  <Button
+                    variant="menu"
+                    size="menu-item"
+                    title={t("chat:worktreePicker.createAndCheckOutANewBranch")}
+                    onClick={newBranch}
+                    disabled={!ready}
+                  >
+                    <Plus size={14} aria-hidden="true" />
+                    <span className="min-w-0 flex-1 truncate">
+                      {t("chat:worktreePicker.createAndCheckOutANewBranch")}
+                    </span>
                   </Button>
                 </>
               )}

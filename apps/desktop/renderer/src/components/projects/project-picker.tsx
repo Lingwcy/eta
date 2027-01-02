@@ -127,6 +127,7 @@ export function ProjectPicker({
                 variant="menu-search"
                 aria-label={t("navigation:projectPicker.searchProjects")}
                 placeholder={t("navigation:projectPicker.searchProjects")}
+                onClear={query ? () => setQuery("") : undefined}
               />
               <PopoverSeparator />
               <CommandList size="menu">
@@ -142,9 +143,9 @@ export function ProjectPicker({
                       setQuery("");
                     }}
                   >
-                    <FolderClosed size={17} aria-hidden="true" />
+                    <FolderClosed size={14} aria-hidden="true" />
                     <span className="min-w-0 flex-1 truncate">{option.label}</span>
-                    {option.id === workspaceId && <Check size={17} aria-hidden="true" />}
+                    {option.id === workspaceId && <Check size={14} aria-hidden="true" />}
                   </CommandItem>
                 ))}
                 {!options.length && (
@@ -169,10 +170,12 @@ export function ProjectPicker({
                   setCreating(true);
                 }}
               >
-                <Plus size={18} aria-hidden="true" />
-                {cloud
-                  ? t("navigation:projectPicker.newCloudProject")
-                  : t("navigation:projectPicker.newLocalProject")}
+                <Plus size={14} aria-hidden="true" />
+                <span className="min-w-0 flex-1 truncate">
+                  {cloud
+                    ? t("navigation:projectPicker.newCloudProject")
+                    : t("navigation:projectPicker.newLocalProject")}
+                </span>
               </Button>
               <Button
                 variant="menu"
@@ -184,9 +187,11 @@ export function ProjectPicker({
                   setQuery("");
                 }}
               >
-                <X size={17} aria-hidden="true" />
-                {t("navigation:projectPicker.workWithoutProject")}
-                {!workspaceId && <Check size={17} aria-hidden="true" />}
+                <X size={14} aria-hidden="true" />
+                <span className="min-w-0 flex-1 truncate">
+                  {t("navigation:projectPicker.workWithoutProject")}
+                </span>
+                {!workspaceId && <Check size={14} aria-hidden="true" />}
               </Button>
             </div>
           </PopoverContent>

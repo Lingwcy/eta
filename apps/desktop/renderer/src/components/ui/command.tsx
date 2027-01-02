@@ -62,7 +62,8 @@ export function CommandInput({
           "w-full border-0 bg-transparent px-4 pt-4 pb-3 text-[15px] text-heading outline-none placeholder:text-subtle",
           variant === "search" &&
             (onClear ? "h-11 py-0 pr-9 pl-10 text-sm" : "h-11 py-0 pr-4 pl-10 text-sm"),
-          variant === "menu-search" && "h-7 px-2 py-0 pl-7 text-xs",
+          variant === "menu-search" &&
+            (onClear ? "h-7 py-0 pr-6 pl-7 text-xs" : "h-7 px-2 py-0 pl-7 text-xs"),
         )}
         {...props}
       />
@@ -70,6 +71,7 @@ export function CommandInput({
         <button
           type="button"
           aria-label={clearLabel ?? t("common:searchInput.clear")}
+          title={clearLabel ?? t("common:searchInput.clear")}
           onClick={() => {
             onClear();
             inputRef.current?.focus();
@@ -77,6 +79,20 @@ export function CommandInput({
           className="absolute top-1/2 right-2.5 z-10 flex size-6 -translate-y-1/2 cursor-pointer items-center justify-center rounded-md text-muted outline-none transition-[color,background-color] duration-(--eta-duration-fast) hover:bg-contrast/[0.08] hover:text-heading focus-visible:ring-2 focus-visible:ring-focus-ring-400"
         >
           <X size={13} aria-hidden="true" />
+        </button>
+      )}
+      {variant === "menu-search" && onClear && (
+        <button
+          type="button"
+          aria-label={clearLabel ?? t("common:searchInput.clear")}
+          title={clearLabel ?? t("common:searchInput.clear")}
+          onClick={() => {
+            onClear();
+            inputRef.current?.focus();
+          }}
+          className="absolute top-1/2 right-1 z-10 flex size-4 -translate-y-1/2 cursor-pointer items-center justify-center rounded-full bg-contrast/[0.08] text-subtle outline-none transition-[color,background-color] duration-(--eta-duration-fast) hover:bg-contrast/[0.14] hover:text-heading focus-visible:ring-2 focus-visible:ring-focus-ring-400"
+        >
+          <X size={10} strokeWidth={2.2} aria-hidden="true" />
         </button>
       )}
     </div>
@@ -103,10 +119,7 @@ export function CommandList({
         }
         render={<Autocomplete.List {...props} role="listbox" />}
       >
-        <ScrollAreaContent
-          gutter={size === "menu" ? "reserved" : "overlay"}
-          className={size === "menu" ? "pr-0" : "px-1.5 pb-2"}
-        >
+        <ScrollAreaContent gutter="overlay" className={size === "menu" ? undefined : "px-1.5 pb-2"}>
           {children}
         </ScrollAreaContent>
       </ScrollAreaViewport>

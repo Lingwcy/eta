@@ -82,7 +82,17 @@ test("project selection can be searched, cleared from both entry points and sele
   });
   const options = document.querySelectorAll<HTMLElement>('[role="option"]');
   expect(options).toHaveLength(1);
-  await act(async () => options[0].click());
+  const clearSearch = document.querySelector<HTMLButtonElement>('button[aria-label="清除搜索"]')!;
+  expect(clearSearch).not.toBeNull();
+  await act(async () => clearSearch.click());
+  expect(input.value).toBe("");
+  expect(document.activeElement).toBe(input);
+  expect(document.querySelectorAll('[role="option"]')).toHaveLength(2);
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, "eta");
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await act(async () => document.querySelectorAll<HTMLElement>('[role="option"]')[0]!.click());
   expect(selected).toBe("eta-root");
   await click("不在项目中工作");
   expect(selected).toBeNull();
