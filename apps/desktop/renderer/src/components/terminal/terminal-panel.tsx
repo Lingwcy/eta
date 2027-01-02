@@ -400,7 +400,7 @@ export function TerminalPanel({
             </Tooltip>
             <PopoverContent variant="menu" side="bottom">
               {showMenuSearch && (
-                <div className="mb-1 flex items-center gap-1.5 border-b border-contrast/8 px-2 pb-1">
+                <div className="mb-1 flex items-center gap-1.5 border-b border-contrast/[0.06] px-2 pb-1">
                   <Search size={12} className="shrink-0 text-subtle" aria-hidden="true" />
                   <Input
                     variant="embedded-compact"
@@ -497,7 +497,7 @@ export function TerminalPanel({
       {active && showFallbackWarning && (
         <div
           role="status"
-          className="flex shrink-0 items-center gap-1.5 border-b border-warning-border-200 bg-warning-tint-50 px-3 py-1 text-[11px] text-warning-text-600"
+          className="flex shrink-0 items-center gap-1.5 border-b border-contrast/[0.05] bg-warning-tint-50/85 px-3 py-1.5 text-[11px] font-medium text-warning-text-600"
         >
           <AlertTriangle size={12} className="shrink-0" aria-hidden="true" />
           <span className="truncate">{t("terminal:drawer.fallbackHomeWarning")}</span>
@@ -507,9 +507,9 @@ export function TerminalPanel({
       {active && activeSession && activeSession.status === "exited" && (
         <div
           role="status"
-          className="flex shrink-0 items-center justify-between gap-2 border-b border-warning-border-200 bg-warning-tint-50 px-3 py-1.5 text-xs text-warning-text-600"
+          className="flex shrink-0 items-center justify-between gap-2 border-b border-contrast/[0.05] bg-warning-tint-50/85 px-3 py-1.5 text-xs font-medium text-warning-text-600"
         >
-          <span className="truncate">{exitStatusLabel(activeSession)}</span>
+          <span className="truncate tabular-nums">{exitStatusLabel(activeSession)}</span>
           <Button
             variant="secondary"
             size="compact"
@@ -524,7 +524,7 @@ export function TerminalPanel({
       {active && activeSession && activeSession.status === "error" && (
         <div
           role="alert"
-          className="flex shrink-0 items-center justify-between gap-2 border-b border-danger-border-200 bg-danger-tint-50 px-3 py-1.5 text-xs text-danger-text-600"
+          className="flex shrink-0 items-center justify-between gap-2 border-b border-contrast/[0.05] bg-danger-tint-50/85 px-3 py-1.5 text-xs font-medium text-danger-text-600"
         >
           <span className="min-w-0 truncate" title={errorText}>
             {errorText}
@@ -574,8 +574,8 @@ export function TerminalPanel({
         })}
 
         {active && activeSession && hasSelection && (
-          <div className="absolute right-3 bottom-3 z-20">
-            <Button variant="secondary" size="compact" onClick={handleAddToChat}>
+          <div className="absolute right-3 bottom-3 z-20 rounded-lg bg-raised/90 shadow-popup ring-1 ring-contrast/[0.08] backdrop-blur-md">
+            <Button variant="ghost" size="compact" onClick={handleAddToChat}>
               <MessageSquarePlus size={13} aria-hidden="true" />
               {t("terminal:drawer.addToChat")}
             </Button>
@@ -587,8 +587,8 @@ export function TerminalPanel({
             role="status"
             className="relative z-10 flex min-h-0 flex-1 flex-col items-start justify-center gap-2.5 px-6 py-8 text-xs text-subtle"
           >
-            <div className="flex size-9 items-center justify-center rounded-xl bg-surface-subtle text-subtle">
-              <SquareTerminal size={18} aria-hidden="true" />
+            <div className="flex size-10 items-center justify-center rounded-xl bg-contrast/[0.04] text-subtle">
+              <SquareTerminal size={19} strokeWidth={1.6} aria-hidden="true" />
             </div>
             <p className="text-[13px] font-medium text-heading">
               {noticeKind === "cloud-unsupported"
@@ -620,8 +620,8 @@ export function TerminalPanel({
 
         {active && !noticeKind && tabSessions.length === 0 && (
           <div className="relative z-10 flex min-h-0 flex-1 flex-col items-center justify-center gap-2.5 px-6 py-8 text-center text-xs text-subtle">
-            <div className="flex size-9 items-center justify-center rounded-xl bg-surface-subtle text-subtle">
-              <SquareTerminal size={18} aria-hidden="true" />
+            <div className="flex size-10 items-center justify-center rounded-xl bg-contrast/[0.04] text-subtle">
+              <SquareTerminal size={19} strokeWidth={1.6} aria-hidden="true" />
             </div>
             <p className="text-[13px] font-medium text-heading">
               {t("terminal:drawer.emptyState")}

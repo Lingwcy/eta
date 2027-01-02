@@ -22,11 +22,29 @@ export function ScheduleRunNotice({
   const status = scheduleRunStatus([run], scoped.data.schedules, scoped.environment);
   if (!status) return null;
   return (
-    <div role="status" aria-live="polite" className="pb-2 text-xs text-subtle">
-      <p>
-        {t("schedules:scheduleMenu.runNow")} · {scheduleTime(run.scheduledAt)} · {status.label}
+    <div
+      role="status"
+      aria-live="polite"
+      className="mb-2 flex flex-col gap-0.5 rounded-lg bg-contrast/[0.035] px-2.5 py-1.5 text-xs tabular-nums text-subtle"
+    >
+      <p className="flex items-center gap-1.5">
+        <span
+          aria-hidden="true"
+          className={`size-1.5 shrink-0 rounded-full ${
+            status.state === "running"
+              ? "bg-info-fill-500"
+              : status.state === "succeeded"
+                ? "bg-positive-fill-500"
+                : status.state === "failed"
+                  ? "bg-danger-fill-500"
+                  : "bg-control-muted"
+          }`}
+        />
+        <span className="truncate">
+          {t("schedules:scheduleMenu.runNow")} · {scheduleTime(run.scheduledAt)} · {status.label}
+        </span>
       </p>
-      {status.detail && <p>{status.detail}</p>}
+      {status.detail && <p className="pl-3 text-[11px]/4 text-muted">{status.detail}</p>}
     </div>
   );
 }

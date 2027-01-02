@@ -90,13 +90,13 @@ export function StorageSettings({ active }: { active: boolean }) {
     <div className="space-y-6">
       <ToastNotice message={error} />
       <section>
-        <div className="mb-2.5 flex items-center justify-between gap-3">
-          <div className="flex items-baseline gap-2.5">
-            <h2 className="text-sm font-medium text-heading">
+        <div className="mb-2 flex items-center justify-between gap-3 px-1">
+          <div className="flex items-baseline gap-2">
+            <h2 className="text-xs font-medium text-subtle">
               {t("settings:storageSettings.sessionStorage")}
             </h2>
             <span
-              className="text-sm font-semibold tabular-nums text-heading"
+              className="text-[13px] font-semibold tabular-nums text-heading"
               title={
                 report?.issues.length
                   ? t("settings:storageSettings.onlyIncludesSessionFilesThatCouldBe")
@@ -110,7 +110,7 @@ export function StorageSettings({ active }: { active: boolean }) {
                   : "—"}
             </span>
             {report && (
-              <span className="rounded-full bg-contrast/[0.06] px-2 py-px text-[11px] font-medium tabular-nums text-subtle">
+              <span className="rounded-full bg-contrast/[0.055] px-2 py-px text-[11px] font-medium tabular-nums text-subtle">
                 {t("settings:storageSettings.sessions", { count: report.sessions.length })}
               </span>
             )}
