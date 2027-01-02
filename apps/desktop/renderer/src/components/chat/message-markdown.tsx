@@ -2,6 +2,7 @@ import { useContext, type ComponentPropsWithoutRef } from "react";
 import ReactMarkdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { CodeBlock } from "./code-block";
+import { MarkdownTableBlock } from "./markdown-table-block";
 import {
   FileLinkBlock,
   GitHubReferenceBlock,
@@ -85,11 +86,7 @@ function createMarkdownComponents(preview: boolean): Components {
       );
     },
     code: ({ node: _node, ...props }) => <MarkdownInlineCode {...props} preview={preview} />,
-    table: ({ node: _node, ...props }) => (
-      <div className="my-4 max-w-full overflow-x-auto">
-        <table {...props} className="w-full border-collapse text-left text-[13px]/5 tabular-nums" />
-      </div>
-    ),
+    table: ({ node: _node, ...props }) => <MarkdownTableBlock {...props} preview={preview} />,
     th: ({ node: _node, ...props }) => (
       <th
         {...props}

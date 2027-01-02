@@ -292,7 +292,7 @@ test("preview mode renders non-interactive spans without context menu triggers o
     root?.render(
       createElement(MessageMarkdown, {
         preview: true,
-        text: "See `apps/desktop/src/main.ts` and https://github.com/Lingwcy/eta/pull/648",
+        text: "See `apps/desktop/src/main.ts` and https://github.com/Lingwcy/eta/pull/648\n\n| Col | Val |\n| --- | --- |\n| a | 1 |",
       }),
     ),
   );
@@ -305,4 +305,160 @@ test("preview mode renders non-interactive spans without context menu triggers o
   expect(element.querySelector('span[data-markdown-block="github-pr"]')?.textContent).toBe(
     "eta#648",
   );
+  expect(element.querySelector("table")).not.toBeNull();
+});
+
+test("renders Markdown tables with a scrollable keyboard region and copy format menu", async () => {
+  stubMenuEnvironment();
+  vi.useFakeTimers();
+  await i18n.changeLanguage("en");
+  const writeText = vi.fn().mockResolvedValue(undefined);
+  Object.defineProperty(navigator, "clipboard", {
+    value: { writeText },
+    configurable: true,
+  });
+
+  const element = document.createElement("div");
+  document.body.append(element);
+  root = createRoot(element);
+  await act(async () =>
+    root?.render(
+      createElement(MessageMarkdown, {
+        text: [
+          "| Name | Score | Notes |",
+          "| :--- | ---: | :---: |",
+          "| Alpha | 98 | `ok \\| fast` |",
+          '| Beta, Jr. | 85 | "quoted" |',
+        ].join("\n"),
+      }),
+    ),
+  );
+
+  const region = element.querySelector<HTMLElement>(
+    '[role="region"][aria-label="Scrollable table"]',
+  );
+  expect(region).not.toBeNull();
+  expect(region?.getAttribute("tabindex")).toBe("0");
+
+  const actionRow = element.querySelector<HTMLElement>("[data-chat-find-ignore][data-copy-state]");
+  expect(actionRow?.getAttribute("data-copy-state")).toBe("idle");
+
+  const openCopyMenu = async (label = "Copy table") => {
+    const button = element.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`);
+    if (!button) throw new Error(`Missing table copy button: ${label}`);
+    await act(async () => {
+      button.click();
+    });
+  };
+
+  // Copy as Markdown
+  await openCopyMenu("Copy table");
+  await clickMenuItem("Copy as Markdown");
+  expect(writeText).toHaveBeenLastCalledWith(
+    [
+      "| Name | Score | Notes |",
+      "| :--- | ---: | :---: |",
+      "| Alpha | 98 | `ok \\| fast` |",
+      '| Beta, Jr. | 85 | "quoted" |',
+    ].join("\n"),
+  );
+  const status = element.querySelector<HTMLElement>('[role="status"]');
+  expect(status?.textContent).toBe("Copied table as Markdown");
+  expect(actionRow?.getAttribute("data-copy-state")).toBe("copied");
+  // Trigger stays enabled during feedback so users can immediately copy another format.
+  expect(element.querySelector<HTMLButtonElement>('button[aria-label="Copied"]')?.disabled).toBe(
+    false,
+  );
+
+  // Repeat identical copy appends NBSP so VoiceOver re-announces the live region.
+  await openCopyMenu("Copied");
+  await clickMenuItem("Copy as Markdown");
+  expect(status?.textContent).toBe("Copied table as Markdown\u00A0");
+
+  // Copy as CSV
+  await openCopyMenu("Copied");
+  await clickMenuItem("Copy as CSV");
+  expect(writeText).toHaveBeenLastCalledWith(
+    ["Name,Score,Notes", "Alpha,98,ok | fast", '"Beta, Jr.",85,"""quoted"""'].join("\n"),
+  );
+  expect(status?.textContent).toBe("Copied table as CSV");
+
+  // Copy as TSV
+  await openCopyMenu("Copied");
+  await clickMenuItem("Copy as TSV");
+  expect(writeText).toHaveBeenLastCalledWith(
+    ["Name\tScore\tNotes", "Alpha\t98\tok | fast", 'Beta, Jr.\t85\t"""quoted"""'].join("\n"),
+  );
+  expect(status?.textContent).toBe("Copied table as TSV");
+
+  // Copy as HTML (falls back to writeText when ClipboardItem is unavailable)
+  await openCopyMenu("Copied");
+  await clickMenuItem("Copy as HTML");
+  expect(writeText).toHaveBeenLastCalledWith(expect.stringContaining("<table"));
+  expect(status?.textContent).toBe("Copied table as HTML");
+
+  // Resets feedback cleanly after timeout
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(1500);
+  });
+  expect(actionRow?.getAttribute("data-copy-state")).toBe("idle");
+  expect(status?.textContent).toBe("");
+  expect(element.querySelector('button[aria-label="Copy table"]')).not.toBeNull();
+
+  // Failure path shows and announces Copy failed
+  writeText.mockRejectedValueOnce(new Error("clipboard denied"));
+  await openCopyMenu("Copy table");
+  await clickMenuItem("Copy as CSV");
+  expect(actionRow?.getAttribute("data-copy-state")).toBe("failed");
+  expect(status?.textContent).toBe("Copy failed");
+  expect(element.querySelector('button[aria-label="Copy failed"]')).not.toBeNull();
+});
+
+test("ignores stale table copy completions when a newer copy finishes first", async () => {
+  stubMenuEnvironment();
+  await i18n.changeLanguage("en");
+  let rejectFirst!: (reason?: unknown) => void;
+  const firstPromise = new Promise<void>((_resolve, reject) => {
+    rejectFirst = reject;
+  });
+  const writeText = vi
+    .fn<() => Promise<void>>()
+    .mockReturnValueOnce(firstPromise)
+    .mockResolvedValueOnce(undefined);
+  Object.defineProperty(navigator, "clipboard", {
+    value: { writeText },
+    configurable: true,
+  });
+
+  const element = document.createElement("div");
+  document.body.append(element);
+  root = createRoot(element);
+  await act(async () =>
+    root?.render(
+      createElement(MessageMarkdown, {
+        text: "| Col |\n| --- |\n| Val |",
+      }),
+    ),
+  );
+
+  const actionRow = element.querySelector<HTMLElement>("[data-chat-find-ignore][data-copy-state]");
+  const trigger = () => element.querySelector<HTMLButtonElement>("button[aria-label]")!;
+
+  await act(async () => {
+    trigger().click();
+  });
+  await clickMenuItem("Copy as Markdown");
+
+  await act(async () => {
+    trigger().click();
+  });
+  await clickMenuItem("Copy as CSV");
+  expect(actionRow?.getAttribute("data-copy-state")).toBe("copied");
+
+  await act(async () => {
+    rejectFirst(new Error("stale failure"));
+    await Promise.resolve();
+  });
+  expect(actionRow?.getAttribute("data-copy-state")).toBe("copied");
+  expect(element.querySelector('[role="status"]')?.textContent).toBe("Copied table as CSV");
 });
