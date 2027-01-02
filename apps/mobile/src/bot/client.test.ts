@@ -596,3 +596,31 @@ test("snapshot-delta preserves unchanged transcript references and still rejects
     fatal: true,
   });
 });
+
+test("malformed 200 OK JSON responses fail with BotError InvalidResponse instead of raw SyntaxError", async () => {
+  const client = new BotClient(
+    { url: "https://bot", token: "secret" },
+    async () => new Response("<html>proxy error</html>", { status: 200 }),
+  );
+  await expect(client.library()).rejects.toMatchObject({
+    code: "InvalidResponse",
+  });
+});
+
+test("mid-body stream failures during JSON parsing fail with BotError NetworkError", async () => {
+  const client = new BotClient(
+    { url: "https://bot", token: "secret" },
+    async () =>
+      new Response(
+        new ReadableStream({
+          start(controller) {
+            controller.error(new TypeError("network reset"));
+          },
+        }),
+        { status: 200, headers: { "content-type": "application/json" } },
+      ),
+  );
+  await expect(client.library()).rejects.toMatchObject({
+    code: "NetworkError",
+  });
+});
