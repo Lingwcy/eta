@@ -4,6 +4,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vite-plus/test";
 import { i18n } from "@/i18n";
 import { ChatMessage } from "./chat-message";
+import { ImageLightbox } from "./image-lightbox";
 import {
   buildImageDownloadName,
   dataUrlToBlob,
@@ -290,4 +291,51 @@ test("ComposerAttachments and ToolDetails open ImageLightbox without interfering
   expect(legacyDialog).not.toBeNull();
   expect(legacyDialog.textContent).toContain("capture.png");
   expect(legacyDialog.querySelector("img")?.src).toBe("data:image/png;base64,Aw==");
+});
+
+test("ImageLightbox attaches Ctrl/Meta+wheel zoom immediately when the portal stage mounts", async () => {
+  const images = [{ src: "data:image/png;base64,AA==", alt: "diagram.png" }];
+  const onIndexChange = vi.fn();
+
+  await act(async () =>
+    root!.render(createElement(ImageLightbox, { images, index: null, onIndexChange })),
+  );
+  await act(async () =>
+    root!.render(createElement(ImageLightbox, { images, index: 0, onIndexChange })),
+  );
+
+  const stage = document.querySelector<HTMLElement>("[data-image-lightbox-stage]");
+  expect(stage).not.toBeNull();
+  expect(document.querySelector("[data-image-lightbox-zoom]")?.textContent).toBe("100%");
+
+  const plainWheel = new WheelEvent("wheel", { deltaY: -100, cancelable: true, bubbles: true });
+  await act(async () => {
+    stage!.dispatchEvent(plainWheel);
+  });
+  expect(plainWheel.defaultPrevented).toBe(false);
+  expect(document.querySelector("[data-image-lightbox-zoom]")?.textContent).toBe("100%");
+
+  const zoomInWheel = new WheelEvent("wheel", {
+    deltaY: -100,
+    ctrlKey: true,
+    cancelable: true,
+    bubbles: true,
+  });
+  await act(async () => {
+    stage!.dispatchEvent(zoomInWheel);
+  });
+  expect(zoomInWheel.defaultPrevented).toBe(true);
+  expect(document.querySelector("[data-image-lightbox-zoom]")?.textContent).toBe("150%");
+
+  const zoomOutWheel = new WheelEvent("wheel", {
+    deltaY: 100,
+    metaKey: true,
+    cancelable: true,
+    bubbles: true,
+  });
+  await act(async () => {
+    stage!.dispatchEvent(zoomOutWheel);
+  });
+  expect(zoomOutWheel.defaultPrevented).toBe(true);
+  expect(document.querySelector("[data-image-lightbox-zoom]")?.textContent).toBe("100%");
 });
