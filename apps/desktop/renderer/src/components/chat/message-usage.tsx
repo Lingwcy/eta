@@ -90,7 +90,7 @@ function UsageItem({
     <Tooltip content={<span className="block max-w-xs select-none leading-5">{description}</span>}>
       <div
         tabIndex={0}
-        className="flex cursor-default items-center gap-1 rounded-sm outline-none hover:text-heading focus-visible:ring-2 focus-visible:ring-focus-ring-400"
+        className="flex cursor-default items-center gap-1 rounded-sm outline-none transition-colors duration-(--eta-duration-fast) hover:text-heading focus-visible:ring-2 focus-visible:ring-focus-ring-400"
       >
         <dt>
           <Icon size={12} aria-hidden="true" />

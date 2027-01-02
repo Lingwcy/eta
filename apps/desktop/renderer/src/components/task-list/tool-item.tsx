@@ -5,7 +5,7 @@ import {
   scheduleToolResult,
 } from "@/components/schedules/schedule-tool-notice";
 import { useMessageExpansion } from "@/components/chat/chat-message-state";
-import { CircleX, Clock3, FileDiff } from "lucide-react";
+import { CircleX, FileDiff } from "lucide-react";
 import type { SnapshotTool } from "@eta/core/agent/protocol";
 import { cn } from "@/lib/utils";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
@@ -25,7 +25,9 @@ export function ToolItem({ tool }: { tool: SnapshotTool }) {
   if (tool.toolName === "schedule" && tool.args.action !== "list" && tool.status === "running")
     return (
       <div className="flex items-center gap-2 py-1 text-xs text-subtle">
-        <Clock3 size={14} aria-hidden="true" />
+        <span className="flex size-3.5 shrink-0 items-center justify-center">
+          <Spinner size="xs" tone="brand" />
+        </span>
         <span>
           {t("chat:toolItem.processingScheduledTask")}
           {typeof tool.args.name === "string" ? ` · ${tool.args.name}` : ""}
@@ -132,7 +134,7 @@ function GenericToolItem({ tool }: { tool: SnapshotTool }) {
               title={t("inspector:fileChange.view")}
               onClick={openDiff}
             >
-              <FileDiff size={14} aria-hidden="true" />
+              <FileDiff size={13} aria-hidden="true" />
             </Button>
           )}
         </div>
