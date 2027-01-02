@@ -29,6 +29,12 @@ function fromField(raw: string): number | null {
   return raw.trim() && Number.isFinite(value) && value > 0 ? value : null;
 }
 
+function fromPollInterval(raw: string): number {
+  const value = Number(raw.trim());
+  if (!raw.trim() || !Number.isFinite(value) || value <= 0) return 60;
+  return Math.max(15, Math.min(3600, Math.round(value)));
+}
+
 interface Props {
   accountId: string;
   currencyLabel?: string;
@@ -80,7 +86,7 @@ export function CostGuardPanel({
       sessionSpendCapCu: fromField(draft.sessionSpendCapCu),
       maxRuntimeMinutes: fromField(draft.maxRuntimeMinutes),
       idleStopMinutes: fromField(draft.idleStopMinutes),
-      pollIntervalSec: Math.max(15, Number(draft.pollIntervalSec) || 60),
+      pollIntervalSec: fromPollInterval(draft.pollIntervalSec),
     });
 
   return (
@@ -105,6 +111,7 @@ export function CostGuardPanel({
                 unit={limit.unit}
                 value={draft[limit.key]}
                 placeholder={t("compute:guard.off")}
+                disabled={busy}
                 onChange={(value) => setDraft((current) => ({ ...current, [limit.key]: value }))}
               />
             </SettingsRow>
@@ -115,6 +122,8 @@ export function CostGuardPanel({
               unit={t("compute:unit.seconds")}
               value={draft.pollIntervalSec}
               min={15}
+              max={3600}
+              disabled={busy}
               onChange={(value) => setDraft((current) => ({ ...current, pollIntervalSec: value }))}
             />
           </SettingsRow>
@@ -171,6 +180,8 @@ function LimitInput({
   value,
   placeholder,
   min = 0,
+  max,
+  disabled,
   onChange,
 }: {
   label: string;
@@ -178,6 +189,8 @@ function LimitInput({
   value: string;
   placeholder?: string;
   min?: number;
+  max?: number;
+  disabled?: boolean;
   onChange: (value: string) => void;
 }) {
   return (
@@ -187,6 +200,8 @@ function LimitInput({
           variant="tonal-compact"
           type="number"
           min={min}
+          max={max}
+          disabled={disabled}
           aria-label={label}
           placeholder={placeholder}
           value={value}

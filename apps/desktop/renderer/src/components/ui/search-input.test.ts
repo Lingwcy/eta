@@ -51,3 +51,35 @@ test("hides clear button when empty and clears plus refocuses input on click", (
   expect(container.querySelector('button[aria-label="Clear filter"]')).toBeNull();
   expect(document.activeElement).toBe(input);
 });
+
+test("hides clear button when SearchInput is disabled or readOnly", () => {
+  const container = document.createElement("div");
+  document.body.appendChild(container);
+  root = createRoot(container);
+
+  act(() => {
+    root.render(
+      createElement(SearchInput, {
+        "aria-label": "Filter items",
+        clearLabel: "Clear filter",
+        value: "claude",
+        readOnly: true,
+        onValueChange: vi.fn(),
+      }),
+    );
+  });
+  expect(container.querySelector('button[aria-label="Clear filter"]')).toBeNull();
+
+  act(() => {
+    root.render(
+      createElement(SearchInput, {
+        "aria-label": "Filter items",
+        clearLabel: "Clear filter",
+        value: "claude",
+        disabled: true,
+        onValueChange: vi.fn(),
+      }),
+    );
+  });
+  expect(container.querySelector('button[aria-label="Clear filter"]')).toBeNull();
+});
