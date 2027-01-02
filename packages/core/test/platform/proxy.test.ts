@@ -97,3 +97,36 @@ test.each(["0", "65536", "not-a-port", "1.5"])("malformed system port %s is igno
     {},
   );
 });
+
+test("mixed-case proxy env vars are inherited and degenerate macOS proxy hosts/exceptions are skipped", async () => {
+  expect(
+    await proxyEnvironment(
+      {
+        Http_Proxy: "http://127.0.0.1:8080",
+        No_Proxy: "internal.test",
+      },
+      "win32",
+    ),
+  ).toEqual({
+    http_proxy: "http://127.0.0.1:8080",
+    HTTP_PROXY: "http://127.0.0.1:8080",
+    no_proxy: "internal.test",
+    NO_PROXY: "internal.test",
+  });
+
+  expect(
+    macProxyEnvironment(`<dictionary> {
+  HTTPEnable : 1
+  HTTPProxy : 127.0.0.1\\evil
+  HTTPPort : 8080
+  ExceptionsList : <array> {
+    0 : *.
+    1 : .
+    2 : bad,entry
+    3 : *.corp.local
+  }
+}`),
+  ).toEqual({
+    no_proxy: ".corp.local",
+  });
+});
