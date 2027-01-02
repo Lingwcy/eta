@@ -268,7 +268,7 @@ export function ScheduleSidebar({
                   </Button>
                   {!!group.plans.length && (
                     <div
-                      className={`absolute top-1/2 right-1 -translate-y-1/2 transition-opacity duration-150 ${
+                      className={`absolute top-1/2 right-1 -translate-y-1/2 transition-opacity duration-(--eta-duration-fast) motion-reduce:transition-none ${
                         isSelected
                           ? "opacity-100"
                           : "opacity-0 group-hover/row:opacity-100 group-focus-within/row:opacity-100"

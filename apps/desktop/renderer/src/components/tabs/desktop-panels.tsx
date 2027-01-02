@@ -56,7 +56,7 @@ export function DesktopPanels({ shell }: { shell: DesktopShell }) {
                 "min-h-0 flex-1 flex-col",
                 active ? "flex" : "hidden",
                 tab.kind === "browser" &&
-                  "ml-1.5 mb-1.5 overflow-hidden border border-contrast/6 bg-surface transition-[margin-right,border-radius] duration-180 ease-out motion-reduce:transition-none",
+                  "ml-1.5 mb-1.5 overflow-hidden border border-contrast/6 bg-surface transition-[margin-right,border-radius] duration-(--eta-duration-panel) ease-(--eta-ease-out) motion-reduce:transition-none",
                 tab.kind === "browser" &&
                   (shell.inspectorOpen ? "rounded-l-xl" : "mr-1.5 rounded-xl"),
               )}

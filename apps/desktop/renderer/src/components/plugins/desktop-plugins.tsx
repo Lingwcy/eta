@@ -5,7 +5,6 @@ import {
   BookOpen,
   Check,
   CheckCircle2,
-  ChevronDown,
   ChevronRight,
   CircleAlert,
   Copy,
@@ -269,11 +268,18 @@ function SidebarSectionHeader({
   return (
     <button
       type="button"
+      aria-expanded={open}
       onClick={onToggle}
-      className="flex w-full cursor-pointer items-center justify-between rounded px-1.5 py-1 text-[11px] font-medium text-subtle transition-colors hover:text-heading"
+      className="flex w-full cursor-pointer items-center justify-between rounded px-1.5 py-1 text-[11px] font-medium text-subtle outline-none transition-colors hover:text-heading focus-visible:ring-2 focus-visible:ring-focus-ring-400"
     >
       <span className="flex items-center gap-1">
-        {open ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
+        <ChevronRight
+          size={12}
+          aria-hidden="true"
+          className={`transition-transform duration-(--eta-duration-fast) motion-reduce:transition-none ${
+            open ? "rotate-90" : ""
+          }`}
+        />
         <span>{label}</span>
       </span>
       <span className="text-[11px] text-subtle/80 tabular-nums">{count}</span>
@@ -648,13 +654,13 @@ export function DesktopPlugins({
 
                     <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-subtle">
                       <span className="text-muted">{selected.publisher ?? "Eta Extensions"}</span>
-                      <span aria-hidden="true" className="text-border-control">
+                      <span aria-hidden="true" className="text-muted/50">
                         ·
                       </span>
                       <code className="font-mono text-[11px]">{selected.id}</code>
                       {selected.runtime?.estimatedSize && (
                         <>
-                          <span aria-hidden="true" className="text-border-control">
+                          <span aria-hidden="true" className="text-muted/50">
                             ·
                           </span>
                           <span>{selected.runtime.estimatedSize}</span>
@@ -764,7 +770,7 @@ export function DesktopPlugins({
                     </div>
                     <div className="h-1 w-full overflow-hidden rounded-full bg-surface-subtle">
                       <div
-                        className="h-full rounded-full bg-heading/80 transition-[width] duration-300 ease-out"
+                        className="h-full rounded-full bg-heading/80 transition-[width] duration-(--eta-duration-panel) ease-(--eta-ease-out) motion-reduce:transition-none"
                         style={{
                           width: `${Math.min(100, Math.max(12, Math.round((selectedTask.step / Math.max(1, selectedTask.totalSteps)) * 100)))}%`,
                         }}

@@ -3,16 +3,7 @@ import { t } from "@/i18n";
 import { useRef, useState } from "react";
 import { Popover } from "@base-ui/react/popover";
 import { Button as BaseButton } from "@base-ui/react/button";
-import {
-  Brain,
-  ChevronDown,
-  ChevronRight,
-  ChevronUp,
-  Gauge,
-  Grid2X2,
-  Search,
-  Check,
-} from "lucide-react";
+import { Brain, ChevronDown, ChevronRight, Gauge, Grid2X2, Search, Check } from "lucide-react";
 import type { ThinkingLevel } from "@eta/core/agent/protocol";
 import type { QuotaConnection } from "@eta/core/shared/subscription-quota";
 import { isExternalHarnessProvider } from "@eta/harness/types";
@@ -171,11 +162,14 @@ export function ModelPicker({
         <span
           className={cn("inline-flex", responsive && "hidden @min-[520px]/composer:inline-flex")}
         >
-          {open ? (
-            <ChevronUp size={14} aria-hidden="true" />
-          ) : (
-            <ChevronDown size={14} aria-hidden="true" />
-          )}
+          <ChevronDown
+            size={13.5}
+            aria-hidden="true"
+            className={cn(
+              "transition-transform duration-(--eta-duration-normal) ease-(--eta-ease-out) motion-reduce:transition-none",
+              open && "rotate-180",
+            )}
+          />
         </span>
       </Popover.Trigger>
       <Popover.Portal>

@@ -51,7 +51,11 @@ export function ActivitySummary({
             );
           })}
         </span>
-        {failed && <span className="shrink-0 pl-1 text-danger-text-600">{failed}</span>}
+        {failed && (
+          <span className="ml-1 shrink-0 rounded-full bg-danger-tint-50 px-1.5 py-px text-[11px] font-medium text-danger-text-700">
+            {failed}
+          </span>
+        )}
       </Button>
     </div>
   );

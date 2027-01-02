@@ -39,7 +39,7 @@ function CommandCopyButton({ command }: { command: string }) {
   return (
     <span
       className={cn(
-        "absolute top-1 right-1 transition-opacity duration-150",
+        "absolute top-1 right-1 transition-opacity duration-(--eta-duration-fast) motion-reduce:transition-none",
         copied
           ? "opacity-100"
           : "opacity-0 group-hover/cmd:opacity-100 group-focus-within/cmd:opacity-100 [@media(hover:none)]:opacity-100",
@@ -254,7 +254,7 @@ export function ApprovalNotice({
                   <ChevronRight
                     size={12}
                     strokeWidth={1.7}
-                    className="mt-0.5 shrink-0 transition-transform group-open:rotate-90"
+                    className="mt-0.5 shrink-0 transition-transform duration-(--eta-duration-fast) group-open:rotate-90 motion-reduce:transition-none"
                     aria-hidden="true"
                   />
                   <span className="min-w-0 flex-1 truncate leading-4 group-open:whitespace-normal group-open:break-all">
@@ -279,7 +279,7 @@ export function ApprovalNotice({
               <ChevronRight
                 size={12}
                 strokeWidth={1.7}
-                className="shrink-0 transition-transform group-open/history:rotate-90"
+                className="shrink-0 transition-transform duration-(--eta-duration-fast) group-open/history:rotate-90 motion-reduce:transition-none"
                 aria-hidden="true"
               />
             </summary>
@@ -289,7 +289,7 @@ export function ApprovalNotice({
                   <ChevronRight
                     size={12}
                     strokeWidth={1.7}
-                    className="mt-0.5 shrink-0 transition-transform group-open:rotate-90"
+                    className="mt-0.5 shrink-0 transition-transform duration-(--eta-duration-fast) group-open:rotate-90 motion-reduce:transition-none"
                     aria-hidden="true"
                   />
                   <span className="min-w-0 flex-1 truncate group-open:whitespace-normal group-open:break-all">

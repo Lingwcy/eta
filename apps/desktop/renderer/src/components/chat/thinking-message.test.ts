@@ -79,7 +79,7 @@ test("thinking starts as its first line and preserves expanded details across st
   expect(container.textContent).toContain("Check the concurrency configuration");
   expect(container.textContent).not.toContain("Inspect worker capacity");
   expect(container.querySelectorAll("button")).toHaveLength(1);
-  expect(trigger.querySelectorAll("svg")).toHaveLength(1);
+  expect(trigger.querySelectorAll("svg")).toHaveLength(2);
   await act(async () => trigger.click());
   const viewport = container.querySelector<HTMLElement>('[role="region"]')!;
   expect(viewport.textContent).toContain(text);
