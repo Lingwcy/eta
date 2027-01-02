@@ -1,7 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { formatSize, truncateHead } from "../src/truncate.ts";
+import { formatSize, truncateHead, truncateHeadOf } from "../src/truncate.ts";
 
 const encoder = new TextEncoder();
 
@@ -88,6 +88,31 @@ describe("truncate utilities", () => {
 		expect(result.truncated).toBe(true);
 		expect(result.truncatedBy).toBe("bytes");
 		expect(result.firstLineExceedsLimit).toBe(true);
+	});
+
+	it("handles empty prefixes and invalid/negative limit options without throwing", () => {
+		expect(truncateHeadOf("", { lines: 5, bytes: 100 }, { maxBytes: 50, maxLines: 10 })).toMatchObject({
+			content: "",
+			truncated: true,
+			truncatedBy: "bytes",
+			outputLines: 0,
+			outputBytes: 0,
+			firstLineExceedsLimit: true,
+		});
+		expect(truncateHead("", { maxBytes: -10, maxLines: -1 })).toMatchObject({
+			content: "",
+			truncated: false,
+			truncatedBy: null,
+			maxBytes: 0,
+			maxLines: 0,
+		});
+		expect(
+			truncateHead("hello\nworld", { maxBytes: Number.NaN, maxLines: Number.POSITIVE_INFINITY }),
+		).toMatchObject({
+			content: "hello\nworld",
+			truncated: false,
+			truncatedBy: null,
+		});
 	});
 
 	it("formats sizes", () => {

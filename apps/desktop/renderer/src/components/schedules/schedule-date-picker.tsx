@@ -45,7 +45,7 @@ export function ScheduleDatePicker({
       <PopoverTrigger
         disabled={disabled}
         aria-label={t("schedules:scheduleDatePicker.chooseARunDateAndTime")}
-        render={<Button variant="outline" size="row-compact" />}
+        render={<Button variant="secondary" size="row-compact" />}
       >
         <span className="min-w-0 flex-1 truncate text-xs tabular-nums">
           {selected.toLocaleDateString(currentFormatLocale(), {
@@ -123,7 +123,7 @@ export function ScheduleDatePicker({
                       : outside
                         ? "text-muted/60 hover:bg-contrast/[0.06]"
                         : "text-heading hover:bg-contrast/[0.07]",
-                    !isSelected && isToday && "ring-1 ring-inset ring-contrast/20",
+                    !isSelected && isToday && "bg-contrast/[0.08] font-semibold",
                   )}
                 >
                   {day.getDate()}
@@ -140,7 +140,7 @@ export function ScheduleDatePicker({
               <Input
                 id={timeId}
                 aria-label={t("schedules:scheduleDatePicker.runTime")}
-                variant="compact"
+                variant="tonal-compact"
                 inputMode="numeric"
                 placeholder="09:00"
                 pattern="([01][0-9]|2[0-3]):[0-5][0-9]"

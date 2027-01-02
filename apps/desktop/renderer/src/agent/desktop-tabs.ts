@@ -259,6 +259,35 @@ export class DesktopTabs {
     this.publish({ tabs, closed, activeId, history, historyIndex: history.length - 1 });
   }
 
+  /** Closes every open tab except `id`, preserving all closed tabs in the reopen stack. */
+  closeOthers(id: string) {
+    const target = this.state.tabs.find((tab) => tab.id === id);
+    if (!target || this.state.tabs.length <= 1) return;
+    const removed = this.state.tabs.filter((tab) => tab.id !== id);
+    const closed = [...this.state.closed, ...removed].slice(-20);
+    this.publish({
+      tabs: [target],
+      closed,
+      activeId: target.id,
+      history: [target.id],
+      historyIndex: 0,
+    });
+  }
+
+  /** Closes all tabs positioned to the right of `id`, preserving them in the reopen stack. */
+  closeToRight(id: string) {
+    const index = this.state.tabs.findIndex((tab) => tab.id === id);
+    if (index < 0 || index >= this.state.tabs.length - 1) return;
+    const removed = this.state.tabs.slice(index + 1);
+    const removedIds = new Set(removed.map((tab) => tab.id));
+    const tabs = this.state.tabs.slice(0, index + 1);
+    const closed = [...this.state.closed, ...removed].slice(-20);
+    const activeId = removedIds.has(this.state.activeId) ? tabs[index]!.id : this.state.activeId;
+    const history = this.state.history.filter((entry) => !removedIds.has(entry));
+    if (history.at(-1) !== activeId) history.push(activeId);
+    this.publish({ tabs, closed, activeId, history, historyIndex: history.length - 1 });
+  }
+
   /** Catalog updates remove deleted conversations from both open and recently closed tabs. */
   reconcileThreads(
     threads: readonly { id: string; workspaceId: string }[],

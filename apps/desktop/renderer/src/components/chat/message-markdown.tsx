@@ -55,7 +55,7 @@ function MarkdownInlineCode({
   return (
     <code
       {...props}
-      className="rounded-[5px] border border-border-soft bg-surface-subtle/80 px-1.5 py-px font-mono text-[0.87em] text-heading"
+      className="rounded-[5px] bg-contrast/[0.06] px-1.5 py-px font-mono text-[0.87em] text-heading"
     >
       {children}
     </code>
@@ -93,11 +93,11 @@ function createMarkdownComponents(preview: boolean): Components {
     th: ({ node: _node, ...props }) => (
       <th
         {...props}
-        className="min-w-24 border-b border-border-strong py-2 pr-4 align-bottom text-xs font-medium text-subtle"
+        className="min-w-24 border-b border-contrast/[0.12] py-2 pr-4 align-bottom text-[11px] font-medium text-subtle"
       />
     ),
     td: ({ node: _node, ...props }) => (
-      <td {...props} className="border-b border-border-soft py-2 pr-4 align-top" />
+      <td {...props} className="border-b border-contrast/[0.06] py-2 pr-4 align-top" />
     ),
     a: ({ node: _node, href, children }) => {
       const target = classifyMarkdownLink(href);

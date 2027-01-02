@@ -4,6 +4,7 @@ import { t } from "@/i18n";
 import type { ThreadVisit } from "@/agent/thread-recents";
 import { sortThreadsWithPins } from "@/agent/thread-pins";
 import type { ThreadActivityDetail } from "@/agent/thread-activity";
+import type { ThreadUnreadKind } from "@/agent/thread-unread";
 import { RecentThreads } from "./sidebar/recent-threads";
 import type { SchedulesController } from "@/agent/use-schedules";
 import { ScheduleSidebar } from "./schedules/schedule-sidebar";
@@ -39,6 +40,7 @@ interface Props {
   threadActivities?: ReadonlyMap<string, ThreadActivityDetail>;
   pinnedThreadIds?: ReadonlySet<string>;
   pinnedThreadOrder?: ReadonlyMap<string, number>;
+  unreadThreads?: ReadonlyMap<string, ThreadUnreadKind>;
   onTogglePinChat?: () => void;
   visits?: readonly ThreadVisit[];
   previews?: ReadonlyMap<string, string>;
@@ -369,6 +371,7 @@ export function DesktopSidebar(props: Props) {
                     worktrees={worktreeThreadIds}
                     pinned={props.pinnedThreadIds}
                     pinnedOrder={props.pinnedThreadOrder}
+                    unreadThreads={props.unreadThreads}
                     onSelect={props.onSelect}
                   />
                 ) : (
@@ -406,6 +409,7 @@ export function DesktopSidebar(props: Props) {
                               scheduledThreadIds={scheduledThreadIds}
                               worktreeThreadIds={worktreeThreadIds}
                               pinnedThreadIds={props.pinnedThreadIds}
+                              unreadThreads={props.unreadThreads}
                               archived={false}
                               sidebarCollapsed={props.collapsed}
                               editors={props.editors}
@@ -438,6 +442,7 @@ export function DesktopSidebar(props: Props) {
                                 scheduled={scheduledThreadIds.has(thread.id)}
                                 worktree={worktreeThreadIds.has(thread.id)}
                                 pinned={props.pinnedThreadIds?.has(thread.id) ?? false}
+                                unread={props.unreadThreads?.get(thread.id)}
                               />
                             </Button>
                           </ThreadContextMenu>
@@ -469,6 +474,7 @@ export function DesktopSidebar(props: Props) {
         scheduledThreadIds={scheduledThreadIds}
         pinnedThreadIds={props.pinnedThreadIds}
         pinnedThreadOrder={props.pinnedThreadOrder}
+        unreadThreads={props.unreadThreads}
         activeThreadPinned={Boolean(props.threadId && props.pinnedThreadIds?.has(props.threadId))}
         theme={props.library?.settings.theme ?? "system"}
         onThemeChange={props.onThemeChange}
