@@ -238,7 +238,7 @@ export function SubagentSettings({
           )}
         >
           <Button
-            variant="ghost"
+            variant="secondary"
             size="compact"
             disabled={configurationLocked}
             onClick={() => edit()}
@@ -253,7 +253,7 @@ export function SubagentSettings({
             description={`${thinkingOptions().find((option) => option.value === preset.thinkingLevel)?.label ?? preset.thinkingLevel} · ${modelLabel(preset.models, t("settings:subagentSettings.useTheMainModel"))}`}
           >
             <Button
-              variant="ghost"
+              variant="ghost-muted"
               size="compact"
               disabled={configurationLocked}
               onClick={() => edit(preset)}
@@ -276,93 +276,103 @@ export function SubagentSettings({
           </SettingsRow>
         ))}
         {editing !== undefined && (
-          <form
-            className="py-3"
-            onSubmit={(event) => {
-              event.preventDefault();
-              const preset = {
-                name: name.trim(),
-                instructions,
-                thinkingLevel,
-                models,
-                canDelegate,
-              };
-              void save({
-                ...policy,
-                presets: [...policy.presets.filter((preset) => preset.name !== editing), preset],
-              })
-                .then(() => setEditing(undefined))
-                .catch(() => {});
-            }}
-          >
-            <div className="mb-3 grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3">
-              <Input
-                variant="compact"
-                aria-label={t("settings:subagentSettings.presetName")}
-                placeholder={t("settings:subagentSettings.presetNameSuchAsQuickOrReviewer")}
-                value={name}
-                onValueChange={setName}
-                disabled={configurationLocked}
-              />
-              <Select
-                label={t("settings:subagentSettings.presetThinkingLevel")}
-                panelTitle={t("settings:subagentSettings.thinkingLevel")}
-                size="compact"
-                variant="menu"
-                value={thinkingLevel}
-                options={thinkingOptions()}
-                onValueChange={setThinkingLevel}
-                disabled={configurationLocked}
-              />
-            </div>
-            <div className="mb-2 rounded-lg bg-contrast/[0.04] px-3 py-2 focus-within:ring-2 focus-within:ring-focus-ring-400">
+          <div className="py-3">
+            <form
+              className="flex flex-col gap-2.5 rounded-xl bg-contrast/[0.03] p-3"
+              onSubmit={(event) => {
+                event.preventDefault();
+                const preset = {
+                  name: name.trim(),
+                  instructions,
+                  thinkingLevel,
+                  models,
+                  canDelegate,
+                };
+                void save({
+                  ...policy,
+                  presets: [...policy.presets.filter((preset) => preset.name !== editing), preset],
+                })
+                  .then(() => setEditing(undefined))
+                  .catch(() => {});
+              }}
+            >
+              <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2">
+                <Input
+                  variant="compact"
+                  aria-label={t("settings:subagentSettings.presetName")}
+                  placeholder={t("settings:subagentSettings.presetNameSuchAsQuickOrReviewer")}
+                  value={name}
+                  onValueChange={setName}
+                  disabled={configurationLocked}
+                />
+                <Select
+                  label={t("settings:subagentSettings.presetThinkingLevel")}
+                  panelTitle={t("settings:subagentSettings.thinkingLevel")}
+                  size="compact"
+                  variant="menu"
+                  value={thinkingLevel}
+                  options={thinkingOptions()}
+                  onValueChange={setThinkingLevel}
+                  disabled={configurationLocked}
+                />
+              </div>
               <Textarea
+                variant="field"
                 aria-label={t("settings:subagentSettings.presetInstructions")}
                 placeholder={t("settings:subagentSettings.taskResponsibilitiesAndConstraints")}
                 value={instructions}
                 onChange={(event) => setInstructions(event.target.value)}
                 disabled={configurationLocked}
               />
-            </div>
-            <SettingsRow
-              title={t("settings:subagentSettings.allowFurtherDelegation")}
-              description={t("settings:subagentSettings.enableForPresetsThatCoordinateOtherAgents")}
-            >
-              <Switch
-                aria-label={t("settings:subagentSettings.allowThePresetToDelegateFurther")}
-                checked={canDelegate}
-                disabled={configurationLocked}
-                onCheckedChange={setCanDelegate}
-              />
-            </SettingsRow>
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <ModelPicker
-                models={enabledCatalog}
-                providers={library.providers}
-                showThinking={false}
-                side="bottom"
-                disabled={configurationLocked}
-                selection={{
-                  models,
-                  label: modelLabel(models, t("settings:subagentSettings.useTheMainModel")),
-                  onChange: setModels,
-                }}
-              />
-              <div className="flex gap-1">
-                <Button
-                  variant="ghost"
-                  size="compact"
-                  disabled={locked}
-                  onClick={() => setEditing(undefined)}
-                >
-                  {t("settings:subagentSettings.cancel")}
-                </Button>
-                <Button type="submit" size="compact" disabled={configurationLocked || !name.trim()}>
-                  {t("settings:subagentSettings.save")}
-                </Button>
+              <div className="flex items-center justify-between gap-3 py-1">
+                <div className="min-w-0">
+                  <p className="text-xs font-medium text-heading">
+                    {t("settings:subagentSettings.allowFurtherDelegation")}
+                  </p>
+                  <p className="mt-0.5 text-[11px]/4 text-muted">
+                    {t("settings:subagentSettings.enableForPresetsThatCoordinateOtherAgents")}
+                  </p>
+                </div>
+                <Switch
+                  aria-label={t("settings:subagentSettings.allowThePresetToDelegateFurther")}
+                  checked={canDelegate}
+                  disabled={configurationLocked}
+                  onCheckedChange={setCanDelegate}
+                />
               </div>
-            </div>
-          </form>
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                <ModelPicker
+                  models={enabledCatalog}
+                  providers={library.providers}
+                  showThinking={false}
+                  side="bottom"
+                  disabled={configurationLocked}
+                  selection={{
+                    models,
+                    label: modelLabel(models, t("settings:subagentSettings.useTheMainModel")),
+                    onChange: setModels,
+                  }}
+                />
+                <div className="flex gap-1.5">
+                  <Button
+                    variant="ghost-muted"
+                    size="compact"
+                    disabled={locked}
+                    onClick={() => setEditing(undefined)}
+                  >
+                    {t("settings:subagentSettings.cancel")}
+                  </Button>
+                  <Button
+                    type="submit"
+                    size="compact"
+                    disabled={configurationLocked || !name.trim()}
+                  >
+                    {t("settings:subagentSettings.save")}
+                  </Button>
+                </div>
+              </div>
+            </form>
+          </div>
         )}
       </SettingsSection>
     </>

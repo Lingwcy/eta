@@ -58,7 +58,7 @@ export function TabContextMenu({
   return (
     <ContextMenu onOpenChange={handleOpenChange}>
       <ContextMenuTrigger render={children} />
-      <ContextMenuContent>
+      <ContextMenuContent size="auto">
         {browserUrl && (
           <>
             <ContextMenuItem
@@ -66,27 +66,27 @@ export function TabContextMenu({
                 void navigator.clipboard?.writeText(browserUrl).catch(() => {});
               }}
             >
-              <Copy size={16} aria-hidden="true" />
+              <Copy size={14} aria-hidden="true" />
               {t("navigation:tabContextMenu.copyUrl")}
             </ContextMenuItem>
             <ContextMenuSeparator />
           </>
         )}
         <ContextMenuItem onClick={() => tabs.close(tab.id)}>
-          <X size={16} aria-hidden="true" />
+          <X size={14} aria-hidden="true" />
           {t("navigation:tabContextMenu.closeTab")}
         </ContextMenuItem>
         <ContextMenuItem disabled={!canCloseOthers} onClick={() => tabs.closeOthers(tab.id)}>
-          <CircleX size={16} aria-hidden="true" />
+          <CircleX size={14} aria-hidden="true" />
           {t("navigation:tabContextMenu.closeOtherTabs")}
         </ContextMenuItem>
         <ContextMenuItem disabled={!canCloseToRight} onClick={() => tabs.closeToRight(tab.id)}>
-          <ArrowRightToLine size={16} aria-hidden="true" />
+          <ArrowRightToLine size={14} aria-hidden="true" />
           {t("navigation:tabContextMenu.closeTabsToRight")}
         </ContextMenuItem>
         <ContextMenuSeparator />
         <ContextMenuItem disabled={!canReopen} onClick={() => tabs.reopen()}>
-          <RotateCcw size={16} aria-hidden="true" />
+          <RotateCcw size={14} aria-hidden="true" />
           {t("navigation:tabContextMenu.reopenClosedTab")}
         </ContextMenuItem>
         {hasThreadActions && (

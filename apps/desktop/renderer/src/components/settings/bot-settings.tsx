@@ -43,7 +43,7 @@ export function BotSettings({ bot, refresh }: { bot?: BotState; refresh: () => P
       />
       <SettingsSection title={t("settings:botSettings.botConnection")}>
         <form
-          className="divide-y divide-border-soft"
+          className="divide-y divide-contrast/[0.06]"
           onSubmit={(event) => {
             event.preventDefault();
             void act(() => window.eta.connectBot({ url: url.trim(), token: token.trim() }));

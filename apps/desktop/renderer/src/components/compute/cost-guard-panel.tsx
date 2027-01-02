@@ -119,9 +119,9 @@ export function CostGuardPanel({
         </SettingsRow>
       </Card>
 
-      <div className="flex justify-end gap-2">
+      <div className="flex justify-end gap-1.5">
         <Button
-          variant="ghost-muted"
+          variant="secondary"
           size="compact"
           disabled={busy}
           onClick={() => void onCheckNow()}
@@ -135,7 +135,9 @@ export function CostGuardPanel({
 
       {accountEvents.length > 0 && (
         <section>
-          <h3 className="mb-2.5 text-sm font-medium text-heading">{t("compute:guard.activity")}</h3>
+          <h3 className="mb-2 px-1 text-xs font-medium text-subtle">
+            {t("compute:guard.activity")}
+          </h3>
           <Card>
             {accountEvents.map((event) => (
               <div key={event.id} className="flex items-baseline gap-3 py-2 text-xs">
@@ -189,7 +191,7 @@ function LimitInput({
           onChange={(event) => onChange(event.target.value)}
         />
       </span>
-      <span className="w-8 text-xs text-subtle">{unit}</span>
+      <span className="min-w-8 shrink-0 text-xs text-subtle">{unit}</span>
     </span>
   );
 }

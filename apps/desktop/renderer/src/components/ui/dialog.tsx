@@ -60,7 +60,7 @@ export function DialogHeader({
 
 export function DialogFooter({ children }: { children: ReactNode }) {
   return (
-    <div className="flex items-center justify-end gap-1.5 border-t border-border-soft pt-3">
+    <div className="flex items-center justify-end gap-1.5 border-t border-contrast/[0.06] pt-3">
       {children}
     </div>
   );

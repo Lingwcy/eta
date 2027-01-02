@@ -212,13 +212,15 @@ export function SubscriptionQuota({
         <div className="flex flex-col gap-1.5">
           {groups.map((section, sectionIndex) => (
             <div key={section.group ?? sectionIndex} className="flex flex-col gap-0.5">
-              {section.group && <span className="font-medium">{section.group}</span>}
+              {section.group && (
+                <span className="text-[10.5px] font-medium text-subtle">{section.group}</span>
+              )}
               {section.windows.map((window, index) => (
-                <div key={window.id} className="flex items-baseline gap-2">
+                <div key={window.id} className="flex items-baseline gap-2 font-normal tabular-nums">
                   <span className={colors[index % colors.length]}>{quotaWindowName(window)}</span>
-                  <span>{quotaRemainingText(window)}</span>
+                  <span className="font-medium text-heading">{quotaRemainingText(window)}</span>
                   {window.resetsAt !== undefined && (
-                    <span className="text-disabled">{quotaResetText(window.resetsAt, now)}</span>
+                    <span className="text-subtle">{quotaResetText(window.resetsAt, now)}</span>
                   )}
                 </div>
               ))}
@@ -235,7 +237,7 @@ export function SubscriptionQuota({
             </span>
           )}
           {error && quota?.readAt !== undefined && (
-            <span className="text-disabled">
+            <span className="font-normal text-subtle tabular-nums">
               {t("settings:subscriptionQuota.lastUpdated", {
                 time: new Intl.DateTimeFormat(currentFormatLocale(), {
                   dateStyle: "medium",
